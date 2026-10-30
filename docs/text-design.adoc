@@ -1,0 +1,333 @@
+= Text Design
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+:revdate: 2026-10-30
+
+[NOTE]
+====
+*Status: draft for review.*  Part of the toolkit design; see
+link:design-overview.adoc[Design Overview].  Covers decisions D5 and D6.
+====
+
+== Purpose
+
+Text is where a "no dependencies" toolkit is hardest to build, and where a
+"universal look" is most visible.  fpGUI drew text with each platform's font
+stack (Xft and FreeType on X11, GDI on Windows, Cocoa on macOS), so the same
+form looked different on each platform.  This document specifies a text
+stack the toolkit owns end to end, and states plainly where it stops.
+
+----
+ font discovery  ->  font parsing  ->  itemisation  ->  shaping
+       (cui.text.fonts)    (cui.text.opentype)   (bidi, script, fallback)
+                                                          |
+ editing & IME  <-  text layout  <-  line breaking  <-----+
+ (cui.toolkit)      (cui.text.layout)
+                         |
+                         v
+            glyph rasterisation + atlas  ->  canvas (DrawGlyphRun)
+                 (cui.text.raster)
+----
+
+== Decisions
+
+=== D5: the toolkit parses and rasterises fonts itself
+
+==== Decision
+
+The toolkit reads OpenType and TrueType files directly and rasterises glyph
+outlines with its own rasteriser.  A default font family is embedded in the
+toolkit with `{$EMBED}`.  Glyphs are rendered *unhinted*, with *grayscale*
+anti-aliasing only.
+
+==== Alternatives rejected
+
+* *Platform font rendering* (fpGUI's approach).  Different hinting, gamma and
+  metrics on each platform break the universal look, and the toolkit cannot
+  test text rendering deterministically.
+* *FreeType.*  Violates the dependency policy.
+* *TrueType bytecode hinting.*  The interpreter is large, the results differ
+  between fonts, and the benefit has largely disappeared on HiDPI displays.
+  macOS has rendered unhinted text for years.
+* *Subpixel (LCD) anti-aliasing.*  It depends on the panel's subpixel order,
+  breaks on rotated or translucent layers and under scaling, and complicates
+  compositing and the GPU path.  macOS dropped it in 10.14.
+
+==== Rationale
+
+Embedding a default family is what makes the universal look real: with no
+font configuration at all, every platform renders the same glyphs with the
+same metrics.  Applications can still use system fonts.  The cost of
+unhinted rendering is slightly softer text on 1× displays; this is mitigated
+by optional stem darkening at small sizes and a tuned coverage gamma, both
+applied identically on every platform.
+
+=== D6: shaping goes through an interface
+
+==== Decision
+
+Shaping (turning characters into positioned glyphs) goes through
+`ITextShaper`.  The toolkit ships `TBasicShaper`, written in Blaise, which
+covers scripts that need no contextual reordering.  Other shapers are
+plug-ins.
+
+==== Rationale
+
+Complete OpenType shaping for Arabic, the Indic scripts, Thai, Khmer and
+Myanmar is a project the size of HarfBuzz.  Promising it in Blaise in the
+first version would either stall the toolkit or ship something broken.
+The interface keeps the door open:
+
+* `TBasicShaper` (built in): Latin, Greek, Cyrillic, CJK, Hebrew, and other
+  scripts whose shaping is substitution, ligatures, kerning and mark
+  positioning.
+* Platform shapers as plug-ins: CoreText on macOS and DirectWrite on Windows
+  are system interfaces and therefore allowed.
+* A HarfBuzz plug-in for Linux, optional and never default (see the open
+  question in the overview).
+* The basic shaper can grow over time.  Arabic joining is tractable and is
+  the most likely next step; the Universal Shaping Engine is not planned.
+
+== Font discovery
+
+There is no fontconfig.  Discovery is done by `TFontCatalog`:
+
+. *Embedded fonts.*  The default family (regular, italic, bold, bold italic,
+  or one variable font) and a monospace family, embedded with `{$EMBED}`.
+. *Application fonts.*  A `fonts/` folder next to the executable (or inside
+  the macOS bundle's `Resources`), as fpGUI now supports.
+. *System fonts.*  Known directories are scanned:
+  `/usr/share/fonts`, `/usr/local/share/fonts` and `~/.local/share/fonts`
+  on Linux and FreeBSD; `/System/Library/Fonts`, `/Library/Fonts` and
+  `~/Library/Fonts` on macOS; `%WINDIR%\Fonts` and the per-user fonts folder
+  on Windows.
+
+Only the `name`, `OS/2`, `head` and `cmap` tables are read during the scan.
+The resulting index (family, style, weight, width, coverage summary, file
+path, file size and modification time) is cached on disk, so later start-ups
+read one file.  Changed files are re-scanned in the background.
+
+=== Font matching
+
+`TFontCatalog.Match(Family, Weight, Width, Slope)` follows the CSS font
+matching rules, which are well specified and familiar.  Generic families
+(`sans-serif`, `serif`, `monospace`, `ui`) map to the embedded fonts unless
+the theme overrides them.
+
+=== Fallback
+
+When the chosen font has no glyph for a character, itemisation (below) asks
+the catalog for a fallback.  The fallback order is:
+
+. the theme's explicit fallback list;
+. fonts known to cover the character's script, preferring Noto families when
+  installed;
+. any font whose coverage summary includes the character.
+
+Fallback results are cached per (primary font, script).
+
+== Font parsing
+
+`cui.text.opentype` reads the tables below.  Every read is bounds-checked;
+a malformed font fails to load with an exception rather than reading out of
+range.  Font files are memory-mapped where the OS allows it.
+
+[cols="1,1,3", options="header"]
+|===
+| Tables | Milestone | Purpose
+
+| `head`, `hhea`, `hmtx`, `maxp`, `OS/2`, `name`, `post` | M2 | Metrics and naming.
+| `cmap` formats 4 and 12 | M2 | Character to glyph mapping.
+| `cmap` format 14 | M6 | Variation selectors.
+| `loca`, `glyf` | M2 | TrueType quadratic outlines, including composite glyphs.
+| `kern` | M2 | Legacy kerning, for fonts without `GPOS`.
+| `GSUB` lookup types 1, 2, 3, 4, 6 | M6 | Single, multiple, alternate, ligature and chained substitution.
+| `GPOS` lookup types 1, 2, 4, 5, 6, 8 | M6 | Single and pair adjustment, mark attachment, chained positioning.
+| `GDEF` | M6 | Glyph classes and mark filtering.
+| `CFF`, `CFF2` | M6 | Cubic outlines (Type 2 charstrings).  Many system fonts use CFF.
+| `fvar`, `gvar`, `avar`, `HVAR` | later | Variable fonts.
+| `COLR`/`CPAL` v0 and v1 | later | Colour emoji and icons drawn with the vector renderer.
+| `sbix`, `CBDT`/`CBLC` | later | Bitmap colour emoji (Apple, older Noto).
+| TrueType collections (`.ttc`) | M2 | Several faces in one file.
+|===
+
+== Glyph rasterisation and the atlas
+
+* Outlines are converted to `TPath` in device space and rasterised by the
+  same coverage rasteriser as all other paths (see
+  link:rendering-design.adoc[Rendering]), producing 8-bit masks.
+* Masks are stored in a *glyph atlas*: a set of 1024×1024 8-bit pages packed
+  with a skyline allocator.  Colour glyphs go to a separate RGBA atlas.
+* The cache key is (font face, glyph id, size in device pixels quantised to
+  1/4 px, horizontal subpixel offset quantised to 1/4 px, synthetic
+  emboldening).  Subpixel *positioning* keeps glyph spacing even, which
+  matters more for unhinted text than hinting would.
+* Pages are evicted least-recently-used when the atlas exceeds its budget.
+* *Coverage gamma* and optional *stem darkening* below about 14 device
+  pixels are applied when the mask is produced, identically on all
+  platforms.
+* Synthetic bold (outline emboldening) and synthetic oblique (shear) are
+  available when a family lacks those faces.
+
+== Unicode data and segmentation
+
+The stack needs Unicode character properties and the standard segmentation
+algorithms.  They are general-purpose and are candidates for the Blaise
+stdlib (see link:design-overview.adoc#blaise-requirements[Design Overview]).
+
+* *Data:* general category, script and script extensions, bidi class and
+  paired brackets, line-break class, grapheme-cluster-break and word-break
+  properties, East Asian width, emoji properties, and simple case mappings.
+* *Generation:* a tool in `tools/` reads the Unicode Character Database files
+  and writes compact two-stage lookup tables as binary files, embedded with
+  `{$EMBED}`.  The Unicode version is pinned and updated deliberately.
+* *Algorithms:*
+** grapheme clusters (UAX #29), for caret movement and deletion;
+** word boundaries (UAX #29), for double-click selection and word movement;
+** line breaking (UAX #14), with dictionary-free handling of Thai and similar
+   scripts treated as a known limitation;
+** the full bidirectional algorithm (UAX #9), including paired brackets.
+* *Conformance:* each algorithm runs the official test files
+  (`GraphemeBreakTest.txt`, `WordBreakTest.txt`, `LineBreakTest.txt`,
+  `BidiTest.txt`, `BidiCharacterTest.txt`) in CI.
+
+== Itemisation and shaping
+
+Before shaping, text is split into *runs* that share one bidi level, one
+script, one font (after fallback) and one style.
+
+[source,pascal]
+----
+type
+  TTextDirection = (tdLeftToRight, tdRightToLeft);
+
+  TShapeRequest = record
+    Text: string;            { the whole paragraph }
+    Start, Length: Int32;    { byte range of this run }
+    Face: TFontFace;
+    SizePx: Float32;
+    Script: TScript;
+    Language: string;        { BCP 47, e.g. 'en', 'tr' }
+    Direction: TTextDirection;
+    Features: array of TFontFeature;   { e.g. 'liga' off, 'tnum' on }
+  end;
+
+  TShapedGlyph = record
+    GlyphId: UInt32;
+    Cluster: Int32;          { byte offset of the first character of the cluster }
+    Advance: TPointF;
+    Offset: TPointF;
+  end;
+
+  ITextShaper = interface
+    function CanShape(AScript: TScript): Boolean;
+    procedure Shape(const ARequest: TShapeRequest; var AGlyphs: array of TShapedGlyph;
+      out ACount: Int32);
+  end;
+----
+
+The shaper is chosen per run: the first registered shaper whose `CanShape`
+returns true for the run's script.  Runs whose script no shaper supports are
+shaped by `TBasicShaper` anyway, which gives readable but imperfect output
+rather than missing text.
+
+== Text layout
+
+`TTextLayout` turns attributed text into positioned lines.
+
+=== Input
+
+* Text as a Blaise string, plus style spans (font family, size, weight,
+  slope, colour, underline, strike-through, background, letter spacing,
+  OpenType features), each covering a byte range.
+* Paragraph properties: width constraint (or unbounded), alignment (start,
+  end, centre, justify), base direction (auto, left-to-right,
+  right-to-left), line height, wrapping (none, word, character), maximum
+  line count, and ellipsis position (end or middle).
+
+=== Output and queries
+
+* Lines, each with its glyph runs in visual order, baseline, ascent,
+  descent and width; the overall size.
+* `HitTest(Point): TTextPosition` maps a point to a position.
+* `CaretRect(Position): TRectF`, including split carets at bidi boundaries.
+* `SelectionRects(Range): array of TRectF`, which may be several rectangles
+  per line in mixed-direction text.
+* `NextPosition`/`PreviousPosition` by grapheme, word and line, in logical
+  or visual order.
+
+=== Positions
+
+A `TTextPosition` is a 0-based *byte offset* into the Blaise string plus an
+*affinity* (upstream or downstream), which disambiguates the caret at line
+ends and bidi boundaries.  Offsets always fall on grapheme-cluster
+boundaries.  This matches Blaise's string model directly: no index
+conversion is needed between layout and the string.
+
+=== Caching
+
+Layouts are immutable once built.  Widgets keep their layout and rebuild it
+when text, style or width changes.  Shaped runs are cached by (text, face,
+size, features, direction), so re-wrapping a paragraph at a new width
+re-uses its shaping.
+
+== Editing
+
+The editing model is shared by single-line edits, multi-line memos and the
+code-editor widget.
+
+* *Storage:* a `ITextStorage` interface with two implementations: a plain
+  string for short text, and a piece table for large documents, so inserts in
+  a multi-megabyte file do not copy it.
+* *Paragraph layouts* are built lazily, only for visible paragraphs, and
+  cached by paragraph; the code editor virtualises by line.
+* *Commands:* insert, delete by grapheme or word, move by grapheme, word,
+  line, paragraph and page, select, cut, copy, paste, undo and redo.  Each is
+  a command, so key bindings are data.
+* *Undo:* an undo stack of edit records, coalescing consecutive typing into
+  one step.
+
+== Input methods
+
+Composition (pre-edit) text is part of the editing model, not a backend
+special case.
+
+* Edit widgets implement `ITextInputClient`: set and clear the composition
+  string with its own cursor and highlighted segments; commit text; report
+  the caret rectangle in screen coordinates so the IME positions its
+  candidate window; report surrounding text.
+* Backends translate their IME protocol into these calls:
+
+[cols="1,3", options="header"]
+|===
+| Backend | IME protocol
+
+| Cocoa | `NSTextInputClient` implemented on the toolkit's view class.
+| Wayland | `zwp_text_input_v3`.
+| X11 | XIM over the wire protocol is complex and fragile.  Preferred: the
+  IBus D-Bus interface directly, with XIM as a fallback.  See the risk below.
+| Win32 | IMM32 first; Text Services Framework later if needed.
+|===
+
+== Risks
+
+* *X11 input methods.*  Implementing XIM without Xlib is the least certain
+  piece of the X11 backend.  If IBus over D-Bus covers the common
+  configurations, XIM may not be needed at all.
+* *CFF.*  Many system fonts on macOS and Linux use CFF outlines.  Until M6,
+  such fonts are skipped by the catalog, so applications that request them
+  fall back to TrueType-outline fonts.
+* *Complex scripts* depend on a plug-in shaper until the basic shaper grows.
+  This is stated in the documentation rather than hidden.
+
+== Open questions
+
+. Which default family?  The choice sets the look of every application.
+. Should the embedded default be a variable font (one file, every weight)
+  even though variable-font support arrives later than M2?  The answer
+  decides whether M2 needs `gvar` or whether static instances are embedded.
+. Should emoji be in scope for the first widget set (M7), which pulls in
+  colour fonts earlier?

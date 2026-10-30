@@ -1,0 +1,452 @@
+= Platform Backends Design
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+:revdate: 2026-10-30
+
+[NOTE]
+====
+*Status: draft for review.*  Part of the toolkit design; see
+link:design-overview.adoc[Design Overview].  Covers decisions D7, D8 and D9.
+====
+
+== Purpose
+
+This document specifies the contract between the toolkit and each operating
+system, the event loop and threading model built on it, how modal dialogs
+work without nested event loops, and the design of each backend.
+
+The guiding rule (G7): a backend creates windows, presents pixel buffers,
+delivers input and exposes a few system services.  Everything that can be
+shared is shared.
+
+== Decisions
+
+=== D7: wire protocols on Linux, the Objective-C runtime on macOS
+
+==== Decision
+
+* The *Wayland* and *X11* backends speak their protocols directly over the
+  display socket, in Blaise.  Neither links `libwayland-client`, `libX11` nor
+  `libxcb`.
+* The *Cocoa* backend calls AppKit through the Objective-C runtime's C API
+  (`objc_getClass`, `sel_registerName`, `objc_msgSend` cast to typed
+  procedural pointers, `objc_allocateClassPair`, `class_addMethod`).
+* The *Win32* backend calls `user32`, `gdi32`, `imm32` and `ole32` directly.
+
+==== Alternatives rejected
+
+* *Xlib through the existing `x11.pas` bindings.*  Workable, but it ties the
+  toolkit to libX11 and its threading quirks, and the X11 wire protocol is
+  small for what a toolkit needs.  Using the wire protocol also keeps the X11
+  and Wayland backends structurally alike.
+* *`libwayland-client`.*  A C library outside the dependency policy.  The
+  Wayland wire format is simple; the protocol descriptions are XML files from
+  which marshalling code can be generated.
+* *Objective-C support in the compiler.*  A large language feature for one
+  backend.  The runtime C API is stable, documented and sufficient.
+
+==== Rationale
+
+Each backend becomes ordinary Blaise code that can be read, debugged and
+tested.  A Wayland or X11 connection is a Unix socket plus a message encoder;
+Blaise already has sockets, and the stdlib's XML parser can drive the
+Wayland protocol generator.
+
+=== D8: one UI thread, with explicit cross-thread entry
+
+==== Decision
+
+All widget code runs on one UI thread.  Other threads reach it only through
+`InvokeLater`, which enqueues a closure and wakes the event loop through a
+wake channel.  The event loop can also drive Blaise fibres on the UI thread.
+
+==== Rationale
+
+Every mainstream toolkit makes this choice, and every OS windowing API
+assumes it (AppKit requires the main thread).  fpGUI's `IWakeChannel` and
+`fpgInvokeLater` are the right shape and carry over; closures make the
+queued work far simpler to write than method-pointer queue items.
+
+=== D9: no nested event loops
+
+==== Decision
+
+The toolkit never runs a nested event loop of its own.  A modal dialog
+blocks input to its parent window and reports its result through a
+completion closure.  An optional fibre-based form lets code read
+sequentially without nesting the loop.
+
+==== Alternatives rejected
+
+* *Nested loops* (`ShowModal` that returns a result), as in fpGUI, the VCL
+  and the LCL.  Simple to call, but re-entrancy is a constant source of bugs:
+  timers, `InvokeLater` work and other windows' events run inside an
+  arbitrary call stack, and closing the parent while its modal child runs
+  needs special cases throughout.
+
+==== Rationale
+
+Asynchronous completion is how Cocoa sheets, the web and modern toolkits
+work.  Blaise closures make it pleasant:
+
+[source,pascal]
+----
+Dlg.ShowModal(procedure(R: TModalResult)
+  begin
+    if R = mrOK then
+      SaveDocument(Dlg.FileName);
+  end);
+----
+
+The fibre form is described in <<fibre-modal>>.
+
+== The backend contract
+
+`cui.platform` defines the interfaces below.  The shapes are illustrative.
+
+[source,pascal]
+----
+type
+  IPlatform = interface
+    function CreateWindow(const AOptions: TWindowOptions): IPlatformWindow;
+    function Screens(): array of TScreenInfo;
+    function Clipboard(AKind: TClipboardKind): IPlatformClipboard;   { Standard or Primary }
+    function CreateCursor(AShape: TCursorShape): IPlatformCursor;
+    function Settings(): TSystemSettings;   { dark mode, accent, double-click time,
+                                              caret blink, scroll and text scaling,
+                                              reduced motion, high contrast }
+    function WakeChannel(): IWakeChannel;
+    procedure Run(ASink: IPlatformAppSink);   { the event loop; returns on Quit }
+    procedure Quit();
+    procedure OpenUrl(const AUrl: string);
+    function Capabilities(): TPlatformCapabilities;   { e.g. pcWindowPosition,
+                                                        pcServerDecorations }
+  end;
+
+  IPlatformWindow = interface
+    procedure SetSink(ASink: IPlatformWindowSink);
+    procedure Show();
+    procedure Hide();
+    procedure SetTitle(const ATitle: string);
+    procedure SetSize(const ASize: TSizeF);                 { logical units }
+    procedure SetPosition(const APos: TPointF);             { ignored without pcWindowPosition }
+    procedure SetState(AState: TWindowState);               { normal, minimised, maximised, full screen }
+    procedure SetMinMaxSize(const AMin, AMax: TSizeF);
+    function ScaleFactor(): Float32;
+    procedure RequestFrame();
+    function AcquireSurface(): IPlatformSurface;
+    procedure Present(ASurface: IPlatformSurface; const ADamage: array of TRectI);
+    procedure SetCursor(ACursor: IPlatformCursor);
+    procedure BeginMove();                                  { client-side decorations }
+    procedure BeginResize(AEdge: TWindowEdge);
+    procedure SetTextInputState(const AState: TTextInputState);   { IME enable, caret rect }
+    procedure SetModalParent(AParent: IPlatformWindow);
+    procedure StartDrag(const AData: TDragData; AAllowed: TDropActions);
+  end;
+
+  IPlatformWindowSink = interface
+    procedure Pointer(const E: TPointerEvent);
+    procedure Wheel(const E: TWheelEvent);
+    procedure Key(const E: TKeyEvent);
+    procedure TextInput(const E: TTextInputEvent);          { commit and composition }
+    procedure Resized(const ASize: TSizeF);
+    procedure ScaleChanged(AScale: Float32);
+    procedure Frame(ATimestampNs: Int64);
+    procedure FocusChanged(AFocused: Boolean);
+    procedure CloseRequested();
+    procedure Drop(const E: TDropEvent);
+    function AccessibilityRoot(): IAccessibleNode;
+  end;
+----
+
+The toolkit implements the sink interfaces.  Backends know nothing of
+widgets.
+
+=== Input events
+
+* *Pointer events are unified* across mouse, pen and touch: a pointer id,
+  kind, phase (down, move, up, cancel, enter, leave), position in logical
+  window coordinates, buttons, modifiers, pressure and tilt when available,
+  and a timestamp.
+* *Wheel events* carry deltas in logical units *and* whether the source is
+  a precise device (touchpad) or a notched wheel, plus the gesture phase for
+  momentum scrolling.
+* *Key events* carry the *physical key* (an enumeration based on USB HID
+  usage codes, independent of layout), the *logical key* (the key symbol
+  under the current layout), modifiers, and whether the event is a repeat.
+  Text arrives separately as `TextInput`.  Shortcuts match on logical keys;
+  games and key-position bindings use physical keys.
+
+=== Capabilities
+
+Backends differ in what they allow, so the toolkit asks rather than assumes.
+Wayland does not let clients position top-level windows; GNOME's compositor
+does not draw decorations; X11 has a primary selection; macOS has a global
+menu bar.  `TPlatformCapabilities` makes these explicit.
+
+== The event loop
+
+----
+ loop
+   compute timeout = min(next timer, frame deadline)    (or infinite)
+   wait on: display connection fd, wake fd, reactor fds  (epoll / kqueue)
+   read and dispatch platform events  ->  sinks  ->  widgets
+   run due timers
+   drain the InvokeLater queue
+   run ready UI fibres until none is ready
+   for each window with a pending frame callback: run its frame
+ until Quit
+----
+
+* Timers are kept in a min-heap keyed by monotonic deadline.
+* `InvokeLater(AProc: TProc)` is safe from any thread: it pushes onto a
+  lock-free multi-producer queue and signals the wake channel.  On the UI
+  thread it simply enqueues.
+* Wake channels: `eventfd` on Linux, `EVFILT_USER` on FreeBSD,
+  `CFRunLoopSource` signalling on macOS, `PostMessage` on Windows.
+
+=== Fibres on the UI thread
+
+The loop registers its file descriptors with a Blaise reactor (epoll on
+Linux, kqueue on FreeBSD and macOS), so fibres spawned on the UI thread can
+perform non-blocking I/O using the stdlib's fibre-aware networking:
+
+[source,pascal]
+----
+RunInUiFiber(procedure
+  var
+    Body: string;
+  begin
+    StatusLabel.Text := 'Loading…';
+    Body := FetchText('https://example.com/data.json');  { illustrative fibre-aware call:
+                                                           parks this fibre, not the loop }
+    StatusLabel.Text := 'Loaded ' + IntToStr(Length(Body)) + ' bytes';
+  end);
+----
+
+The fibre runs on the UI thread, so it may touch widgets directly; while it
+is parked, the loop keeps dispatching events.  Exceptions escaping a UI fibre
+are routed to the application's unhandled-exception handler.
+
+*To verify:* integrating the toolkit's loop with the `async.fibers`
+scheduler (the scheduler is driven by `RunScheduler` today) and with the
+macOS run loop.
+
+=== Background work
+
+`TBackgroundTask<T>` carries over fpGUI's `TfpgAsyncTask`:
+
+[source,pascal]
+----
+Task := TBackgroundTask<TThumbnail>.Run(
+  function(const Ctx: TTaskContext): TThumbnail
+  begin
+    Result := DecodeThumbnail(Path, Ctx);   { worker thread; checks Ctx.Cancelled }
+  end);
+Task.Progress.Connect(...);                 { delivered on the UI thread }
+Task.Completed.Connect(...);                { UI thread; result or exception }
+Task.Cancel();
+----
+
+It runs on a shared worker pool and delivers progress and completion through
+`InvokeLater`.
+
+[[fibre-modal]]
+=== Modal dialogs
+
+* `ShowModal(ACompletion)` is the primary form (D9).  The dialog's parent is
+  marked modal-blocked; input to it is refused and its windows are
+  disabled at the platform level where the OS supports that.
+* `ExecModal(): TModalResult` is the fibre form.  It may be called only from
+  inside a UI fibre: it starts the dialog, parks the calling fibre, and
+  resumes it with the result.  The event loop is never nested.
+  Event handlers are not fibres by default, so a handler that wants this form
+  wraps its body in `RunInUiFiber`.  This form is *experimental* until the
+  fibre integration above is verified.
+
+=== Unavoidable nested loops
+
+Some OS operations run their own loop: macOS menu tracking and live window
+resizing, Windows' modal move and resize loop and `DoDragDrop`.  The backends
+keep the toolkit running during these by servicing timers, `InvokeLater` work
+and frames from inside the OS loop (a `CFRunLoopTimer` in the common modes on
+macOS, a `WM_TIMER` on Windows).  This is backend code; widgets never see a
+nested loop.
+
+== Backends
+
+=== Headless (M0)
+
+The first backend and the basis of every widget test.
+
+* Windows are memory buffers with a configurable size and scale factor.
+* Input is synthesised by tests through a driver API.
+* Time is a *virtual clock* that tests advance explicitly, so animations,
+  caret blink and timers are deterministic.
+* Clipboard, screens and settings are in-memory fakes that tests configure.
+
+See link:testing-design.adoc[Testing].
+
+=== Cocoa (M3)
+
+* *Objective-C layer.*  A small unit (`cui.platform.cocoa.objc`) wraps class
+  and selector lookup and declares typed procedural types for each
+  `objc_msgSend` signature used.  On arm64 every call must go through a
+  correctly-typed pointer; on x86-64, methods returning large structures need
+  `objc_msgSend_stret`.  An early probe program verifies both (see
+  link:design-overview.adoc#blaise-requirements[Design Overview]).
+* *Classes created at run time:* an `NSView` subclass (layer-backed; input,
+  `NSTextInputClient`, drag destination), a window delegate, and an
+  application delegate.  Their methods are Blaise `cdecl` routines registered
+  with `class_addMethod`.
+* *Memory:* Cocoa objects are retained and released explicitly through the
+  wrapper; the wrapper's Blaise objects own one retain each, so ARC on the
+  Blaise side drives the Cocoa lifetime.
+* *Presentation:* see link:rendering-design.adoc[Rendering].
+* *Frames:* `CVDisplayLink` (or `CADisplayLink` on macOS 14 and later)
+  signals the UI thread through the wake channel.
+* *Scale:* `backingScaleFactor`, updated on
+  `viewDidChangeBackingProperties`.
+* *Menus:* the application menu bar is built from the toolkit's menu model
+  as a real `NSMenu`, since macOS users expect the global menu.  In-window
+  menus remain toolkit-drawn on other platforms.
+* *Event loop:* the toolkit loop drives `nextEventMatchingMask:untilDate:`
+  with the computed timeout and dispatches through `sendEvent:`.
+
+=== Wayland (M5)
+
+* *Connection:* a Unix socket to `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`.  File
+  descriptors (keymaps, shared-memory pools, clipboard pipes) pass via
+  `sendmsg`/`recvmsg` with `SCM_RIGHTS`, through libc bindings.
+* *Generated code:* a tool in `tools/` reads protocol XML files with the
+  stdlib's XML parser and generates typed Blaise units: one class per
+  interface, request methods that marshal arguments, and event dispatch
+  into signals or interface callbacks.
+* *Protocols used:*
+
+[cols="2,3", options="header"]
+|===
+| Protocol | Purpose
+
+| `wl_compositor`, `wl_shm`, `wl_seat`, `wl_output` | Core: surfaces, buffers, input devices, outputs.
+| `xdg_wm_base` (`xdg-shell`) | Top-level windows and popups (menus, tooltips).
+| `xdg-decoration-unstable-v1` | Request server-side decorations where offered (KDE, wlroots).
+| `wp_viewporter`, `wp_fractional_scale_v1` | Fractional scaling.
+| `wp_cursor_shape_v1` | Named cursors without loading cursor themes.
+| `zwp_text_input_v3` | Input methods.
+| `wl_data_device`, `zwp_primary_selection_v1` | Clipboard, primary selection, drag and drop.
+| `xdg_activation_v1` | Focus requests.
+| `wp_presentation` | Presentation timing.
+|===
+
+* *Decorations:* when the compositor does not draw decorations (GNOME), the
+  toolkit draws them itself with a `TWindowFrame` widget and calls
+  `BeginMove`/`BeginResize`.  Applications may also choose client-side
+  decorations deliberately, for a custom title bar.
+* *Cursors:* `wp_cursor_shape_v1` where available; otherwise the toolkit
+  draws cursors from built-in HVIF icons into a cursor surface.
+
+[[wayland-keymap]]
+==== The keyboard map
+
+The compositor sends the keyboard layout as an XKB keymap in text form.
+Turning key codes into key symbols and text requires interpreting it: key
+types, levels, modifier mapping, groups and compose sequences.  This is what
+`libxkbcommon` does, and it is a substantial piece of work.
+
+Options:
+
+. Use `libxkbcommon` through `cdecl` bindings.  It is present on every
+  system that runs Wayland, so it can be argued to be a platform library.
+. Write a Blaise parser for the subset of the XKB format that compositors
+  emit (they emit fully compiled keymaps, which avoids the include
+  machinery), plus a compose-table reader.
+
+Recommendation: option 1 to unblock M5, with option 2 as a tracked task that
+removes the dependency.  This is an open question for review.
+
+=== X11 (M5)
+
+* *Connection:* a Unix socket (or TCP) to `$DISPLAY`, authenticated with
+  `MIT-MAGIC-COOKIE-1` from `$XAUTHORITY`.
+* *Requests used:* window creation and properties (ICCCM and EWMH atoms),
+  `MIT-SHM` and `PutImage`, `XInputExtension` 2 for precise scrolling and
+  touch, `RandR` for monitors, `XFIXES` for cursor and selection events,
+  `XKB` for keyboard state and layout changes.
+* *Keyboard mapping:* the core `GetKeyboardMapping` request gives key symbols
+  per key code, which is enough without parsing XKB text.
+* *Scale:* from `Xft.dpi` in `XSETTINGS` or the root window resources.
+* *Clipboard:* `CLIPBOARD` and `PRIMARY` selections, including `INCR`
+  transfers for large data.
+* *Drag and drop:* the XDND protocol.
+* *Input methods:* IBus over D-Bus first, XIM as a fallback; see the risk in
+  link:text-design.adoc[Text].
+
+=== Win32 (M9)
+
+Waits for the Blaise Windows target.
+
+* A window class with a `WndProc` written in Blaise; per-monitor DPI
+  awareness v2.
+* UTF-16 conversion at every API boundary, through the Blaise RTL helper;
+  toolkit strings stay UTF-8.
+* IMM32 for input methods.
+* OLE drag and drop with COM interfaces built as hand-made vtable records of
+  `stdcall` function pointers, since Blaise interfaces have no COM layout.
+  fpGUI's `fpg_oledragdrop` is the reference for behaviour.
+* UI Automation for accessibility, with the same COM approach.
+
+== Shared system services
+
+=== D-Bus
+
+On Linux and FreeBSD, several services the toolkit needs speak D-Bus: AT-SPI
+accessibility, the desktop portal (settings such as dark mode and accent
+colour, the file chooser, opening URLs in sandboxed apps), IBus input methods
+and notifications.  A D-Bus client written in Blaise (wire format,
+authentication with `EXTERNAL`, method calls, signals and properties) is
+therefore a shared component in `cui.core`.  It is also a candidate for the
+Blaise stdlib.
+
+=== File dialogs
+
+The toolkit has its own file dialog, which matches the toolkit's look and
+works everywhere.  Native dialogs are an option per call: `NSOpenPanel` on
+macOS, `IFileDialog` on Windows, and the desktop portal's `FileChooser` on
+Linux.  Inside a Flatpak sandbox the portal is mandatory, so it is used
+automatically there.
+
+=== Clipboard and drag and drop
+
+Data is offered and read as MIME-typed items.  Wayland and X11 clipboards are
+asynchronous, so reading is asynchronous everywhere:
+
+[source,pascal]
+----
+App.Clipboard.ReadText(procedure(const AText: string)
+  begin
+    Editor.InsertText(AText);
+  end);
+----
+
+Writes are synchronous: the toolkit keeps the data and serves requests.  Drag
+and drop uses the same data model, with a drag image rendered by the
+toolkit.
+
+=== Screens and window placement
+
+`Screens()` reports each output's logical bounds, work area, scale factor and
+refresh rate.  Window placement (centring dialogs, restoring saved positions)
+is best-effort, because Wayland does not allow it; dialogs instead use
+`SetModalParent` so the compositor can place them.
+
+== Open questions
+
+. `libxkbcommon` as a platform library on Wayland, or a Blaise keymap parser
+  first?
+. Is X11 still a first-class target, or is XWayland coverage enough?
+. Should the fibre-based `ExecModal` become the recommended form once
+  verified?

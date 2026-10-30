@@ -1,0 +1,191 @@
+= Testing Design
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+:revdate: 2026-10-30
+
+[NOTE]
+====
+*Status: draft for review.*  Part of the toolkit design; see
+link:design-overview.adoc[Design Overview].  Covers decision D15.
+====
+
+== Purpose
+
+The toolkit's central promise, the same pixels on every platform (G2), is
+only worth making if it is tested.  This document specifies the test levels,
+the requirements that make rendering deterministic, the headless test
+driver, and the developer tools that make visual bugs diagnosable.
+
+Tests use `blaise.testing` and run with `pasbuild test` in each module, in
+CI on macOS, Linux and FreeBSD, as the Blaise repository does.
+
+== D15: headless first, deterministic rendering, exact goldens
+
+=== Decision
+
+* The headless backend is the first backend written (M0).
+* The software renderer produces *bit-identical* output on every platform
+  and CPU architecture.
+* Golden images from the software renderer are compared *exactly*.
+
+=== Rationale
+
+Exact comparison means any change in output is visible in review, and a
+golden image generated on macOS arm64 must match on Linux x86-64.  That is
+the universal-look claim as an automated test.  Tolerance-based comparison
+would hide exactly the drift it is meant to catch.
+
+[[determinism]]
+== Determinism requirements
+
+Bit-identical output across x86-64 and arm64 holds only if the renderer and
+text stack follow these rules:
+
+. *IEEE 754 single and double arithmetic only*: `+`, `-`, `*`, `/` and
+  `Sqrt` are correctly rounded on both architectures, so they agree.
+. *No fused multiply-add contraction.*  `a * b + c` must round twice on
+  every target.  If Blaise ever contracts to FMA on arm64 but not on x86-64,
+  output diverges.  The Blaise backends should guarantee no implicit
+  contraction (or offer a directive that forbids it); this is listed as an
+  item to verify in the overview.
+. *No libm transcendental functions on rendering paths.*  `Sin`, `Cos`,
+  `ArcTan2`, `Power` and `Exp` may differ in the last bit between platform
+  libraries.  The rasteriser, stroker and gradient code use toolkit-owned
+  implementations (polynomial approximations), or avoid these functions.
+. *No platform-dependent integer behaviour*: explicit widths (`Int32`,
+  `UInt8`) everywhere in pixel code.
+. *Deterministic iteration order*: no hash-order dependence in anything that
+  affects output.
+. *SIMD paths match scalar paths exactly*, verified by running every golden
+  test with SIMD on and off.
+. *Fonts are part of the input*: tests use fonts from the repository's
+  `data/` directory, never system fonts.
+
+== Test levels
+
+[cols="1,3", options="header"]
+|===
+| Level | What it covers
+
+| Unit
+| Geometry and colour types, path flattening, the stroker, the coverage
+  rasteriser on known shapes (exact coverage values), inflate and deflate,
+  font table parsing, `cmap` lookups, the glyph atlas allocator, layout
+  containers, signals, the timer heap, the `InvokeLater` queue.
+
+| Conformance
+| Unicode `GraphemeBreakTest`, `WordBreakTest`, `LineBreakTest`,
+  `BidiTest` and `BidiCharacterTest`; the PNG suite (`PngSuite`) for the
+  decoder; round-trip encode-decode tests.
+
+| Golden image
+| Canvas operations and text samples rendered by the software renderer and
+  compared with PNG files in `tests/golden/`.  One golden per scenario per
+  scale factor (1×, 1.25×, 1.5×, 2×).
+
+| Display list
+| A widget's recorded display list, dumped as text and compared with an
+  expected file.  Cheaper and easier to review than pixels for most widget
+  tests.
+
+| Layout
+| The laid-out tree, dumped with bounds, compared with expected text.
+
+| Widget behaviour
+| Complete windows on the headless backend, driven by synthetic input
+  through the semantic tree (below).
+
+| Fuzzing
+| Font files, PNG, JPEG and HVIF decoders, and the Wayland and X11 message
+  parsers, fed mutated inputs.  Must never read out of bounds or hang.
+
+| Backend smoke tests
+| A small scripted application per real backend, run in CI where a display
+  server is available (Xvfb and a headless Wayland compositor such as
+  `weston --backend=headless` on Linux).
+|===
+
+== The headless test driver
+
+Widget tests use a driver that works through the semantic tree:
+
+[source,pascal]
+----
+procedure TGreeterTests.GreetsByName();
+var
+  W: TGreeterWindow;
+  D: TTestDriver;
+begin
+  W := TGreeterWindow.Create();
+  D := TTestDriver.Create(W, TSizeF.Create(400, 300), 1.0);
+
+  D.Find(roTextField, 'Your name').TypeText('Graeme');
+  D.Find(roButton, 'Greet').Click();
+  D.RunFrames(1);
+
+  AssertTrue(D.Exists(roLabel, 'Hello, Graeme'));
+  D.AssertMatchesGolden('greeter-after-click');
+end;
+----
+
+The driver provides:
+
+* `Find(Role, Name)`, `Exists(Role, Name)` and path queries over the semantic tree;
+* pointer and keyboard synthesis (click, drag, hover, type text, key
+  chords), delivered through the same sink interface a real backend uses;
+* `AdvanceTime(Ms)` and `RunFrames(N)` on the virtual clock;
+* clipboard and system-settings fakes (dark mode, reduced motion, scale
+  changes);
+* `AssertMatchesGolden`, `AssertDisplayList`, `AssertLayout` and
+  `AssertSemanticTree`.
+
+== Golden image workflow
+
+* Goldens are PNG files written by the toolkit's own encoder, so the
+  repository needs no external image tool.
+* A failing comparison writes the actual image and a difference image next
+  to the expected one under the test output directory.
+* Goldens are regenerated deliberately with a `--update-goldens` test-runner
+  option, and the diff is reviewed like code.
+* GPU renderer goldens (M10) compare against the software golden with a
+  small per-channel tolerance and a maximum count of differing pixels.
+
+== Performance tests
+
+Benchmarks run separately from the test suite and record results over time:
+
+* full-window repaint of reference forms at 1× and 2×;
+* damage-limited frames (caret blink, hover);
+* text layout of a 1 MB document and scrolling through it;
+* list views with 100,000 rows;
+* a video-timeline scenario with continuous scrubbing.
+
+A regression beyond a set threshold fails the benchmark job, not the test
+job, so noisy timings do not block ordinary changes.
+
+== Developer tools
+
+[cols="1,3", options="header"]
+|===
+| Tool | Purpose
+
+| Damage flash
+| Briefly tints each repainted rectangle, to find over-invalidation.
+
+| Frame HUD
+| Layout, paint and rasterisation times per frame, and frames dropped.
+
+| Layout overlay
+| Widget bounds, margins and padding.
+
+| Inspector
+| A separate window listing the widget tree and semantic tree of a running
+  application, with properties and style tokens of the selected widget.
+
+| Dumpers
+| Display list, layout and semantic tree as text, callable from a debugger
+  or a key chord.
+|===

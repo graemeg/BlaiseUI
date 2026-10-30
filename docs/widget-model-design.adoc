@@ -1,0 +1,411 @@
+= Widget Model Design
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+:revdate: 2026-10-30
+
+[NOTE]
+====
+*Status: draft for review.*  Part of the toolkit design; see
+link:design-overview.adoc[Design Overview].  Covers decisions D10, D11, D12
+and D16.
+====
+
+== Purpose
+
+This document specifies what a widget is, who owns it, how it receives
+events and reports changes, how it paints, how its appearance is themed,
+how data-heavy widgets bind to models, and which widgets the first version
+provides.  Everything here lives in `+cui.toolkit.*+` and `+cui.widgets.*+`.
+
+== The widget base
+
+`TWidget` is deliberately thin.  Behaviour that only some widgets need
+(text input, scrolling, drag and drop) is provided through interfaces a
+widget implements, not through fields every widget carries.
+
+[source,pascal]
+----
+type
+  TWidget = class
+  private
+    [Weak] FParent: TWidget;
+    FChildren: TList<TWidget>;          { strong: the tree owns its widgets }
+    FBounds: TRectF;                    { in parent coordinates, logical units }
+    FFlags: TWidgetFlags;               { Visible, Enabled, NeedsLayout, NeedsPaint, ... }
+    FLayoutParams: TLayoutParams;
+    FStyleClass: string;
+    FName: string;
+  protected
+    procedure Paint(const ACanvas: ICanvas); virtual;
+    procedure PaintOverlay(const ACanvas: ICanvas); virtual;   { after children }
+    function Measure(const AConstraints: TSizeConstraints): TSizeF; virtual;
+    procedure Arrange(const ABounds: TRectF); virtual;
+    function HitTest(const APoint: TPointF): Boolean; virtual;
+    procedure HandleEvent(var AEvent: TEvent); virtual;
+    procedure Describe(var ANode: TSemanticNode); virtual;     { accessibility }
+  public
+    constructor Create(AParent: TWidget);
+    procedure Invalidate(); overload;
+    procedure Invalidate(const ARect: TRectF); overload;
+    procedure RequestLayout();
+    procedure SetFocus();
+    function Window(): TWindow;
+    property Parent: TWidget read FParent;
+    property Bounds: TRectF read FBounds;
+    property Name: string read FName write FName;
+    property StyleClass: string read FStyleClass write FStyleClass;
+  end;
+----
+
+== Ownership under ARC (D10)
+
+=== Decision
+
+* A parent holds its children *strongly*.  A window holds its root widget;
+  the application holds its open windows.
+* Every reference *up* the tree, or *sideways* to a widget the holder does
+  not own, is `[Weak]`.  This covers `Parent`, a label's buddy, a scroll bar's
+  target, a focus chain link, and a layout's reference to its host.
+* There is no separate owner.  Creating a widget with a parent inserts it
+  into the tree; removing it from its parent releases it.
+* Closing a window removes it from the application, which releases the whole
+  tree.
+
+=== Alternatives rejected
+
+* *`TComponent` owner plus parent* (fpGUI, the VCL, the LCL).  Two
+  relationships that usually coincide exist only because manual memory
+  management needed an owner to free things.  Under ARC the tree already
+  determines lifetime, and a second strong relationship invites cycles.
+
+=== Rules for application code
+
+* A window class may keep fields referencing its own child widgets.  Those
+  are strong references, but they point *down* the tree, so they form no
+  cycle.
+* Code outside the window that keeps a reference to a widget inside it
+  should use `[Weak]`, so a closed window is not kept alive.
+* Caches and registries that index widgets (focus history, hover tracking,
+  tooltip owners) hold `[Weak]` references.
+
+== Signals (D11)
+
+=== Decision
+
+Widgets report changes through typed signals instead of single `OnXxx`
+method-pointer properties.
+
+[source,pascal]
+----
+type
+  TSignal<T> = class
+  public
+    function Connect(AHandler: TAction<T>): TConnection;            { closure }
+    function ConnectMethod(AHandler: TSignalMethod<T>): TConnection; { of object }
+    procedure Disconnect(AConnection: TConnection);
+    procedure DisconnectAll();
+    procedure Emit(const AValue: T);
+  end;
+
+  TButton = class(TWidget)
+  public
+    Clicked: TSignal<TButton>;
+  end;
+----
+
+* A signal can have several handlers.  This removes the "chain the previous
+  handler" problem of single-slot events.
+* `TConnection` is a small handle; disconnecting by handle is safe during
+  emission (the handler list is copied on write).
+* Emission runs handlers in connection order, synchronously, on the UI
+  thread.
+
+=== Cycles and how they are avoided
+
+Blaise gives the two connection kinds different lifetimes, and the design
+uses both deliberately:
+
+* An `of object` method pointer holds its receiver *unretained*.  Connecting
+  a window's method to a child's signal (`OK.Clicked.ConnectMethod(@Self.OKClicked)`)
+  creates no cycle.  This is the recommended form for a window handling its
+  own children.  The signal also keeps a `[Weak]` copy of the receiver and
+  skips the handler once the receiver is gone.  (Reading the receiver from a
+  method pointer is an item to verify; see
+  link:design-overview.adoc#blaise-requirements[Design Overview].)
+* A closure *retains* what it captures.  A closure that captures `Self` and
+  is connected to a signal of `Self`'s own child forms a cycle: window →
+  child → signal → closure environment → window.  Two mechanisms prevent the
+  leak:
+.. `[Weak Self]` capture, which the documentation recommends for any closure
+   connected to a descendant's signal;
+.. *window teardown*: when a window closes, the toolkit walks its tree and
+   calls `DisconnectAll` on every signal, which breaks any remaining cycle
+   deterministically.
+* Debug builds can report windows still alive some time after they close,
+  using Blaise's leak checking, so a missed cycle is found in development.
+
+== Event dispatch
+
+=== Hit-testing and routing
+
+. The window receives a pointer event from its backend sink.
+. If a widget has *pointer capture* (set implicitly on button press), the
+  event goes to it.
+. Otherwise the tree is hit-tested from the root, visiting children in
+  reverse paint order; `HitTest` may be overridden for non-rectangular
+  widgets.
+. The event is delivered to the target and then *bubbles* to its ancestors
+  until a handler sets `Handled`.
+
+Keyboard events go to the focused widget and bubble the same way.  Before
+that, the window's *shortcut map* is consulted (see <<commands>>), so
+shortcuts work regardless of which widget has focus, unless a focused text
+widget claims the key (for example `Ctrl+A` in an edit).
+
+=== Enter, leave and hover
+
+The window tracks the widget under each pointer and sends `Enter` and
+`Leave` when it changes, including on scroll and layout changes that move
+widgets under a stationary pointer.  Hover state feeds the theme's state
+styling.
+
+=== Drag and drop
+
+Widgets that accept drops implement `IDropTarget` (`DragEnter`, `DragOver`
+returning the accepted action and an optional drop indicator, `DragLeave`,
+`Drop`).  Internal and external drags use the same interface and data model.
+
+== Focus
+
+* The focus chain is tree order, adjustable with a `TabOrder` value per
+  widget.
+* *Focus scopes* (windows, dialogs, popups, and composite widgets such as a
+  toolbar) keep their own remembered focus and restore it when re-entered.
+* Arrow-key navigation within composite widgets (radio groups, toolbars,
+  tab bars) is the composite's responsibility, following platform
+  conventions.
+* A visible focus ring is drawn for keyboard focus only (not after a mouse
+  click), following the `:focus-visible` convention, and always when the
+  system's keyboard-navigation setting asks for it.
+
+[[commands]]
+== Commands
+
+fpGUI's command pattern carries over as `TCommand`.  (The name `TAction` is
+avoided because the Blaise stdlib's `Functional` unit already defines the
+closure type `TAction<T>`.)
+
+* properties: `Text` (with mnemonic marker), `Icon`, `Shortcut` (one or
+  more), `Tooltip`, `Enabled`, `Checked`, `Visible`;
+* signals: `Triggered`, and `Changed` when any property changes;
+* buttons, menu items and toolbar items bind to a command and follow its
+  state;
+* the window's shortcut map is built from the commands of its widgets and
+  menus, and conflicts are reported in debug builds;
+* an optional *update* closure runs before menus open and on idle, to
+  compute `Enabled` and `Checked` from application state.
+
+== Painting
+
+* `Paint` draws the widget's own content in local coordinates; the toolkit
+  then paints children (clipped to the widget's bounds unless
+  `ClipChildren` is off), then calls `PaintOverlay`.
+* Widgets never paint outside a frame.  `Invalidate` only records damage.
+* `CacheDisplayList` and `CacheAsLayer` are per-widget switches (see
+  link:rendering-design.adoc[Rendering]).
+* Widgets query the theme for every colour and metric; hard-coded colours
+  are a review error.
+
+== Theming (D12)
+
+=== Decision
+
+A theme is *data* (design tokens) plus a set of *painters*.  Widgets ask the
+theme for tokens by role and state, and delegate drawing of standard parts
+to painters.
+
+=== Alternatives rejected
+
+* *A style class per look* (fpGUI's `TfpgStyle` subclasses: Win2k, Motif,
+  Carbon, Fusion, Plastic, Win8).  Every new look duplicates drawing code,
+  and small adjustments (a colour, a radius) require a subclass.
+
+=== Tokens
+
+[cols="1,3", options="header"]
+|===
+| Group | Examples
+
+| Colour roles
+| `Window`, `Surface`, `SurfaceRaised`, `Text`, `TextSecondary`,
+  `TextDisabled`, `Accent`, `OnAccent`, `Border`, `BorderStrong`,
+  `FocusRing`, `Selection`, `SelectionText`, `Error`, `Warning`,
+  `Success`, `Link`, `Shadow`
+| Metrics
+| `ControlHeight`, `CornerRadius`, `BorderWidth`, `FocusRingWidth`,
+  `Padding`, `Spacing`, `ScrollBarWidth`, `IconSize`
+| Typography
+| `Body`, `BodyStrong`, `Caption`, `Heading1`..`Heading3`, `Monospace`
+  (family, size, weight, line height)
+| Motion
+| `HoverFadeMs`, `PressMs`, `PopupMs`; all zero when the system asks for
+  reduced motion
+| Density
+| Compact and comfortable variants that scale metrics
+|===
+
+Tokens can be overridden per *style class* (`'primary'`, `'danger'`,
+`'flat'`), so a button becomes a primary button by setting `StyleClass`
+rather than by subclassing.
+
+=== States
+
+Widgets report a state set (hover, pressed, focused, focus-visible,
+disabled, checked, selected, invalid).  Painters and token lookups take the
+state set, so state styling lives in the theme.
+
+=== Light, dark and system integration
+
+Each theme provides light and dark variants.  The toolkit follows the
+system's appearance setting by default (from `IPlatform.Settings()`) and
+updates live when it changes.  High-contrast mode selects a high-contrast
+variant; the system accent colour can feed `Accent`.
+
+=== Themes as files
+
+Themes load from JSON (the stdlib has a JSON reader), so a theme can be
+adjusted without recompiling.  The default theme is also compiled in, so an
+application with no theme files looks correct.
+
+== Animation
+
+* The window's frame callback provides a frame timestamp; `TAnimation`
+  instances registered with the window advance on each frame.
+* An animation interpolates a value with an easing curve and calls a
+  closure; it requests frames only while running.
+* Theme state transitions (hover fades, press feedback) use the same
+  mechanism, with durations from motion tokens.
+* The headless backend's virtual clock drives animations in tests.
+
+== Data binding
+
+The toolkit avoids reflection-based binding (D16).  Instead:
+
+* `TObservable<T>` holds a value and a `Changed: TSignal<T>`.
+* Widgets expose observable properties where binding is common (an edit's
+  text, a check box's state, a slider's value).
+* `Bind` helpers connect two observables one-way or two-way with optional
+  conversion closures, and return a connection that is disconnected with the
+  window.
+
+[source,pascal]
+----
+Bind(Model.Volume, VolumeSlider.Value);                        { two-way }
+BindOneWay(Model.Volume, VolumeLabel.Text,
+  (V) -> Format('%d%%', [Round(V * 100)]));                    { with conversion }
+----
+
+== Model/view
+
+Lists, trees and tables do not create a widget per item.
+
+* *Models* are interfaces: `IListModel`, `ITreeModel`, `ITableModel`.  Each
+  reports its size, provides item data by *role* (display text, icon,
+  tooltip, check state, sort key, custom roles), and emits change signals for
+  inserted, removed, moved and updated ranges, and reset.
+* *Views* (`TListView`, `TTreeView`, `TTableView`) virtualise: they lay out
+  and paint only visible rows, using fixed row heights where possible and a
+  height cache otherwise.
+* *Delegates* paint items and create a temporary *editor* widget for in-place
+  editing.  This keeps fpGUI's custom-draw flexibility (`OnDrawCell`) with a
+  clearer contract.
+* Selection is a separate `TSelectionModel`, so several views can share one.
+* Sorting and filtering are *proxy models* wrapping a source model.
+* Each visible item contributes a virtual node to the semantic tree (see
+  link:accessibility-design.adoc[Accessibility]).
+
+== Declarative descriptions and RTTI (D16)
+
+Nothing in the toolkit requires RTTI.  For a later visual designer, a UI
+description format (JSON) describes widget trees, properties, layout
+parameters and command bindings.  A build-time generator turns descriptions
+into Blaise units that construct the tree with ordinary code.  The designer
+reads and writes the description, never compiled code.  This replaces
+fpGUI's approach of a designer parsing generated Pascal source.
+
+== Example
+
+The syntax below is illustrative.
+
+[source,pascal]
+----
+type
+  TGreeterWindow = class(TWindow)
+  private
+    FName: TEdit;
+    FGreet: TButton;
+    FOutput: TLabel;
+    procedure GreetClicked(ASender: TButton);
+  public
+    constructor Create();
+  end;
+
+constructor TGreeterWindow.Create();
+var
+  Column: TVBox;
+begin
+  inherited Create();
+  Title := 'Greeter';
+
+  Column := TVBox.Create(Self);
+  Column.Spacing := 8;
+  Column.Padding := TInsets.Uniform(16);
+
+  FName := TEdit.Create(Column);
+  FName.Placeholder := 'Your name';
+
+  FGreet := TButton.Create(Column, 'Greet');
+  FGreet.StyleClass := 'primary';
+  FGreet.Clicked.ConnectMethod(@Self.GreetClicked);   { receiver held unretained: no cycle }
+
+  FOutput := TLabel.Create(Column);
+end;
+
+procedure TGreeterWindow.GreetClicked(ASender: TButton);
+begin
+  FOutput.Text := 'Hello, ' + FName.Text;
+end;
+----
+
+== Standard widget set
+
+[cols="1,3", options="header"]
+|===
+| Milestone | Widgets
+
+| M4
+| `TWindow`, `TLabel`, `TButton`, `TCheckBox`, `TEdit`, `TScrollArea`,
+  `TScrollBar`, `TVBox`/`THBox`, `TGrid`, `TStack`, `TImageView`
+
+| M6
+| `TMemo`, `TCodeEditor` (line-virtualised, with a gutter and syntax
+  highlighting hooks)
+
+| M7
+| `TRadioButton`, `TToggleButton`, `TSpinEdit`, `TComboBox`, `TSlider`,
+  `TProgressBar`, `TTabControl`, `TSplitter`, `TGroupBox`, `TListView`,
+  `TTreeView`, `TTableView`, `TMenuBar`, `TMenu`, `TContextMenu`,
+  `TToolBar`, `TStatusBar`, `TTooltip`, message, input, file, colour and
+  font dialogs, `TWindowFrame` (client-side decorations)
+|===
+
+== Open questions
+
+. Should signals be public fields (as shown) or read-only properties
+  returning the signal object?  Fields are simpler; properties allow lazy
+  creation, which saves memory on widgets whose signals are rarely used.
+. Is `TObservable<T>` worth having on every bindable widget property, or
+  only through explicit accessors?

@@ -1,0 +1,162 @@
+= Accessibility Design
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+:revdate: 2026-10-30
+
+[NOTE]
+====
+*Status: draft for review.*  Part of the toolkit design; see
+link:design-overview.adoc[Design Overview].  Covers decision D14.
+====
+
+== Purpose
+
+A custom-drawn toolkit is invisible to screen readers unless it describes
+itself.  Native widgets get accessibility from the OS; custom-drawn widgets
+must build it.  Toolkits that leave it until later usually find it needs
+information their widgets never kept.  fpGUI has no accessibility support.
+
+This document specifies the semantic tree every widget contributes to from
+the first milestone, and the bridges that expose it to each platform's
+assistive technology.
+
+== D14: a semantic tree from day one
+
+=== Decision
+
+From M4, every widget implements `Describe`, which fills a semantic node.
+The toolkit maintains the semantic tree alongside the widget tree, and the
+headless backend can query it.  Platform bridges come later (M8, M9) and need
+no widget changes.
+
+=== Rationale
+
+* The cost per widget is small if paid while writing the widget.
+* The semantic tree is also the best API for *UI tests*: tests find widgets
+  by role and name and operate them through semantic actions, exactly as a
+  screen reader would (see link:testing-design.adoc[Testing]).  This gives
+  the tree constant use long before any bridge exists, which keeps it
+  correct.
+
+== The semantic node
+
+[cols="1,3", options="header"]
+|===
+| Field | Contents
+
+| `Role`
+| An enumeration covering the common roles of all three platforms: window,
+  dialog, group, button, check box, radio button, toggle button, text field,
+  multi-line text, label, link, image, slider, spin button, progress bar,
+  scroll bar, combo box, list, list item, tree, tree item, table, row, cell,
+  column header, tab list, tab, tab panel, menu bar, menu, menu item, tool
+  bar, status bar, tooltip, separator, alert.
+
+| `Name`, `Description`
+| The accessible name (usually the visible label, or a buddy label's text)
+  and an optional longer description.
+
+| `Value`
+| Text value, or numeric value with minimum, maximum and step.
+
+| `States`
+| Focused, focusable, selected, selectable, checked (true, false, mixed),
+  expanded, collapsed, disabled, read-only, required, invalid, busy,
+  modal, multi-selectable, offscreen.
+
+| `Actions`
+| Press, toggle, increment, decrement, expand, collapse, scroll into view,
+  show menu, focus.
+
+| `Bounds`
+| In window coordinates; bridges convert to screen coordinates.
+
+| `Relations`
+| Labelled-by, described-by, controls, flows-to; held as `[Weak]` node
+  references.
+
+| Text interface
+| For text widgets: full text or ranges on demand, caret position,
+  selection ranges, character and line bounds, text attributes (font,
+  weight, colour) per range.
+
+| Table interface
+| Row and column counts, header cells, cell lookup by row and column.
+|===
+
+=== Virtual nodes
+
+Virtualised views (lists, trees, tables, the code editor) have no widget
+per item.  They supply *virtual nodes* on demand for their visible items,
+plus counts and position-in-set information so screen readers can report
+"item 5 of 2,000" without materialising every item.
+
+== Change notification
+
+The toolkit records semantic changes during each frame and delivers them to
+the active bridge after layout:
+
+* focus changed;
+* value, name or state changed;
+* children added or removed (structure changed);
+* text inserted, deleted or caret moved;
+* selection changed;
+* alert or live-region announcement.
+
+Notifications are coalesced per node per frame, so a slider dragged through
+hundreds of values does not flood the bridge.
+
+== Platform bridges
+
+[cols="1,1,3", options="header"]
+|===
+| Platform | Milestone | Approach
+
+| macOS
+| M8
+| `NSAccessibilityElement` subclasses created at run time through the
+  Objective-C runtime (as the Cocoa backend creates its view class),
+  implementing the `NSAccessibility` protocol methods by reading semantic
+  nodes.  Notifications via `NSAccessibilityPostNotification`.
+
+| Linux, FreeBSD
+| M8
+| AT-SPI2 over D-Bus, using the toolkit's D-Bus client: obtain the
+  accessibility bus address from `org.a11y.Bus`, register the application,
+  and export the `Accessible`, `Component`, `Action`, `Text`,
+  `EditableText`, `Value`, `Selection` and `Table` interfaces per node.
+
+| Windows
+| M9
+| UI Automation providers implemented as hand-built COM objects
+  (`IRawElementProviderSimple`, `IRawElementProviderFragment` and the
+  relevant patterns), returned from `WM_GETOBJECT`.
+|===
+
+Bridges are loaded only when assistive technology is active (on Linux,
+when the `org.a11y.Status` `IsEnabled` property is true), so applications
+pay nothing otherwise.
+
+== Keyboard and display requirements
+
+Accessibility is not only screen readers.  The toolkit also guarantees:
+
+* every control is operable from the keyboard, with a visible focus ring;
+* the system's text-size setting scales the theme's typography;
+* the reduced-motion setting disables non-essential animation;
+* high-contrast mode switches to a high-contrast theme variant;
+* no information is conveyed by colour alone in the built-in widgets.
+
+== Testing
+
+* The semantic tree is exercised by every widget test, through the test
+  driver.
+* Each standard widget has a test asserting its role, name, states and
+  actions.
+* `TSemanticDumper` writes the tree as text for snapshot tests.
+* Bridges are tested manually against VoiceOver, Orca and Narrator, with a
+  scripted checklist per widget, because automating screen readers in CI is
+  impractical.

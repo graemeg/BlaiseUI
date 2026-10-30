@@ -1,0 +1,518 @@
+= Design Overview
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+:revdate: 2026-10-30
+
+[NOTE]
+====
+*Status: draft for review.*  This is the top-level design of a new,
+from-scratch GUI toolkit written in Blaise.  It records goals, the decisions
+taken, the alternatives rejected and the reasons for each.  The detailed
+designs for each subsystem are in the companion documents listed in
+<<document-map>>.
+
+The toolkit has no final name yet.  This document calls it *the toolkit*, and
+uses `cui` (for "canvas UI", after the repository name) as the placeholder
+unit prefix.  See <<open-questions>>.
+====
+
+== Purpose
+
+fpGUI showed that a custom-drawn toolkit, written entirely in Object Pascal
+and talking directly to the windowing system, is practical and gives an
+application the same look on every platform.  It was started in 2006, for Free
+Pascal, and some of its foundations show their age:
+
+* about half of its 212k lines are AggPas, a third-party renderer written in
+  Delphi mode with old-style `object` types and `goto`;
+* coordinates are integer pixels, which makes HiDPI and fractional scaling a
+  retrofit;
+* text is drawn by each platform's own font stack (Xft/FreeType, GDI, Cocoa),
+  so text, the most visible part of any UI, is not actually identical across
+  platforms;
+* there is no accessibility support;
+* its ownership model was written for manual memory management.
+
+Blaise removes the reasons for several of those choices.  It has one UTF-8
+string type, ARC for every class, `[Weak]` and `[Unretained]` references,
+closures, reified generics, zero-GUID interfaces, a stackful fibre runtime,
+inline assembly, compile-time file embedding, and direct calls into C.  This
+design starts again from those foundations and keeps what fpGUI got right.
+
+== Goals
+
+G1. No third-party runtime dependencies::
+The toolkit depends only on the operating system's own interfaces (see
+<<dependency-policy>>).  No GTK, Qt, SDL, Cairo, Skia, FreeType, HarfBuzz,
+fontconfig, libpng or zlib.
+
+G2. A universal look::
+The same application renders the same pixels on every platform, given the same
+fonts, scale factor and theme.  This is a testable property (see
+link:testing-design.adoc[Testing]), not an aspiration.
+
+G3. Blaise-native::
+The API uses Blaise idioms: ARC ownership, closures for callbacks, generics
+for type-safe signals and models, interfaces for every replaceable component,
+0-based UTF-8 strings throughout.  It does not imitate the VCL or LCL where
+those idioms exist only for manual memory management or RTTI.
+
+G4. HiDPI from the first line of code::
+Logical coordinates are floating point, scale factors may be fractional, and
+the scale factor can change while a window is open.
+
+G5. Accessible by design::
+Every widget exposes a semantic description from the start, so that platform
+accessibility bridges can be added without restructuring the toolkit.
+
+G6. Testable without a display::
+A headless backend and a deterministic software renderer make every layer,
+including complete windows, testable in CI on every platform.
+
+G7. Small, replaceable backends::
+A platform backend creates windows, presents pixel buffers and delivers input.
+Everything else is shared code.
+
+G8. Fast enough for demanding applications::
+The target workloads are an IDE-class code editor and a video editor:
+large documents, high-frequency repaint (timeline scrubbing, playback),
+thousands of widgets, and displaying decoded video frames.  The architecture
+must allow a GPU renderer later without changing widget code.
+
+== Non-goals
+
+* *A native look and feel.*  Native widgets are not wrapped, and the toolkit
+  does not try to imitate each platform's controls.  Themes may borrow
+  platform conventions, such as dialog button order.
+* *Mobile platforms* in the first version.  The input model (unified pointer
+  events, touch ids) does not preclude them.
+* *A web or WASM backend* in the first version.
+* *Complex-script shaping (Arabic, Indic and similar) implemented in pure
+  Blaise* in the first version.  It is supported through a pluggable shaper
+  interface instead (see link:text-design.adoc[Text]).
+* *A visual form designer* in the first version.  The API is code-first, and
+  a declarative description format is planned so that a designer can be added
+  later without RTTI.
+* *Compatibility with the fpGUI API.*  Concepts carry over; source code does
+  not.
+
+[[dependency-policy]]
+== Dependency policy
+
+The policy decides many later choices, so it is stated precisely.
+
+Allowed (system interfaces)::
+* The C library and kernel interfaces (libc, `libSystem`, `kernel32`).
+* Display server *protocols*: Wayland and X11, spoken directly over their
+  sockets.
+* Operating-system frameworks that every installation has: AppKit,
+  CoreFoundation and QuartzCore on macOS; `user32`, `gdi32`, `imm32`, `ole32`
+  on Windows.
+* GPU APIs supplied by the OS or its graphics driver (Metal, Direct3D,
+  Vulkan, OpenGL), and only for the optional GPU renderer.
+
+Not allowed as a requirement::
+Any third-party library, even a common one.  An application must be able to
+run with nothing but the executable and the OS.
+
+Allowed as an optional plug-in::
+A third-party library may sit behind a toolkit interface as an *optional*
+plug-in (for example a HarfBuzz shaper), provided the toolkit works fully
+without it.  Plug-ins live in separate modules and are never pulled in by
+default.
+
+Undecided::
+`libxkbcommon` on Wayland.  The compositor sends the keyboard map in XKB text
+format, and interpreting it is a substantial job.  `libxkbcommon` is present on
+every Wayland system, which makes it arguably a platform library.  See
+link:platform-design.adoc#wayland-keymap[Platform Backends] and
+<<open-questions>>.
+
+== Architecture
+
+=== Layers
+
+----
+ +---------------------------------------------------------------+
+ |  Application                                                  |
+ +---------------------------------------------------------------+
+ |  cui.widgets.*     standard widgets, dialogs, menus           |
+ +---------------------------------------------------------------+
+ |  cui.toolkit.*     widget base, event dispatch, focus,        |
+ |                    layout, theme, commands, animation,        |
+ |                    model/view, semantic (a11y) tree           |
+ +-------------------------------+-------------------------------+
+ |  cui.text.*                   |  cui.graphics.*               |
+ |  fonts, shaping, bidi,        |  canvas, display list,        |
+ |  line breaking, layout        |  rasteriser, images, codecs   |
+ +-------------------------------+-------------------------------+
+ |  cui.platform.*    backend contract + headless backend        |
+ |  cui.platform.cocoa | .wayland | .x11 | .win32                |
+ +---------------------------------------------------------------+
+ |  cui.core.*        geometry, colour, signals, unicode data,   |
+ |                    inflate, D-Bus, utilities                  |
+ +---------------------------------------------------------------+
+ |  Blaise RTL + stdlib          |  OS interfaces                |
+ +---------------------------------------------------------------+
+----
+
+Dependencies point strictly downwards.  In particular:
+
+* `cui.graphics` and `cui.text` know nothing about widgets.  They are usable on
+  their own, for example to render a chart to a PNG in a server process.
+* `cui.platform` knows nothing about widgets.  The toolkit implements a sink
+  interface that the backend calls (see link:platform-design.adoc[Platform
+  Backends]).
+* Only `cui.toolkit` and above know about widgets.
+
+=== Repository and module layout
+
+Each layer is a PasBuild module with its own `project.xml`, so the dependency
+rule is enforced by unit paths rather than by convention.
+
+----
+blaise-canvas-ui/
+  project.xml                  aggregator
+  docs/                        these documents
+  core/                        cui.core.*
+  graphics/                    cui.graphics.*
+  text/                        cui.text.*
+  platform/                    cui.platform.* + headless backend
+  platform-cocoa/              cui.platform.cocoa.*
+  platform-wayland/            cui.platform.wayland.*
+  platform-x11/                cui.platform.x11.*
+  platform-win32/              cui.platform.win32.*   (when Blaise targets Windows)
+  toolkit/                     cui.toolkit.*
+  widgets/                     cui.widgets.*
+  plugins/                     optional, never default: shaper-harfbuzz, ...
+  tools/                       code generators (Wayland protocols, Unicode tables)
+  data/                        default fonts, Unicode data, test fonts
+  examples/
+  tests/                       conformance data and golden images
+----
+
+Each module has `src/main/pascal` and `src/test/pascal`, following the Blaise
+repository conventions.
+
+=== Approximate size
+
+The figures below are estimates, intended to show where the effort goes.
+
+[cols="2,1,3", options="header"]
+|===
+| Module | Lines (est.) | Largest parts
+
+| core | 8–10k | Unicode tables and segmentation, inflate, D-Bus client
+| graphics | 8–12k | rasteriser, stroker, compositor, PNG/JPEG, HVIF
+| text | 12–18k | OpenType tables, CFF, basic shaper, bidi, layout
+| platform (+ headless) | 2–3k | contract, event loop, headless
+| platform-cocoa | 3–4k | Objective-C runtime layer, view, text input, a11y
+| platform-wayland | 5–7k | protocol generator output, keymap, clipboard, DnD
+| platform-x11 | 5–7k | wire protocol, ICCCM/EWMH, XDND, XIM/IBus
+| platform-win32 | 4–6k | messages, IME, OLE drag and drop, UIA
+| toolkit | 10–14k | dispatch, focus, layout, theme, model/view, a11y
+| widgets | 20–30k | text editor, grid, tree, menus, dialogs
+|===
+
+That is roughly 80–110k lines in total, against fpGUI's 212k (of which about
+101k is AggPas).
+
+== What carries over from fpGUI
+
+[cols="2,3", options="header"]
+|===
+| fpGUI idea | In the new toolkit
+
+| Custom-drawn widgets on a thin native layer
+| Kept.  It is the foundation of the design.
+
+| No GTK or Qt dependency
+| Kept, and extended to fonts, images and compression (<<dependency-policy>>).
+
+| `corelib` / `gui` split
+| Kept, as separate modules with enforced dependencies.
+
+| `IWakeChannel` and `fpgInvokeLater`
+| Kept, almost unchanged in concept.  Closures replace the method-pointer
+  queue items.
+
+| `TfpgAsyncTask` (SwingWorker pattern)
+| Kept as `TBackgroundTask<T>`, typed with generics.
+
+| `ICommand` / command pattern
+| Kept as `TCommand`, with text, icon, shortcut, enabled and checked state,
+  bound to menus, toolbars and buttons.
+
+| HVIF vector icons
+| Kept.  Vector icons suit fractional scaling.  The reader is ported onto the
+  new path API.
+
+| MiG layout, flow layout, border layout
+| Kept, re-expressed on the measure/arrange protocol.  MiG is a later port.
+
+| Application-local `fonts/` folder
+| Kept, as part of font discovery.
+
+| `.po` translations
+| Kept: gettext `.po` files parsed in Blaise.
+
+| AggPas renderer
+| *Replaced* by a small Blaise-native rasteriser.
+
+| Integer pixel coordinates
+| *Replaced* by floating-point logical coordinates.
+
+| Platform font rendering (Xft, GDI, Cocoa)
+| *Replaced* by the toolkit's own font parsing and rasterisation, with a
+  bundled default font.
+
+| Style classes (`TfpgStyle` subclasses per look)
+| *Replaced* by data-driven theme tokens plus swappable painters.
+
+| Xlib via the `x` units
+| *Replaced* by the X11 wire protocol spoken directly.
+
+| Nested modal event loops
+| *Replaced* by asynchronous modal dialogs (with an optional fibre-based
+  form).
+
+| `TComponent` owner plus parent
+| *Replaced* by a single ownership tree under ARC.
+|===
+
+== Decision log
+
+Each decision is detailed in the subsystem document named.
+
+[cols="1,4,2", options="header"]
+|===
+| # | Decision | Detail
+
+| D1 | Custom-drawn widgets; no native widget wrapping. | this document
+| D2 | A new Blaise-native renderer; AggPas is not ported. | link:rendering-design.adoc[Rendering]
+| D3 | Widgets paint into a display list, which a renderer executes. | link:rendering-design.adoc[Rendering]
+| D4 | `Float32` logical coordinates; per-window, possibly fractional, scale. | link:rendering-design.adoc[Rendering]
+| D5 | The toolkit parses and rasterises fonts itself; a default font is embedded; unhinted grayscale anti-aliasing. | link:text-design.adoc[Text]
+| D6 | Shaping goes through `ITextShaper`; a built-in basic shaper ships, others are plug-ins. | link:text-design.adoc[Text]
+| D7 | Wayland and X11 are spoken at the wire-protocol level; Cocoa is reached through the Objective-C runtime's C API. | link:platform-design.adoc[Platform Backends]
+| D8 | One UI thread; cross-thread work arrives through `InvokeLater` and a wake channel; the UI loop can drive Blaise fibres. | link:platform-design.adoc[Platform Backends]
+| D9 | No nested event loops; modal dialogs complete asynchronously. | link:platform-design.adoc[Platform Backends]
+| D10 | Parents own children strongly; every back reference is `[Weak]`; there is no separate owner. | link:widget-model-design.adoc[Widget Model]
+| D11 | Typed signals replace `OnXxx` properties; window teardown disconnects them. | link:widget-model-design.adoc[Widget Model]
+| D12 | Theming is data (tokens) plus painters, not subclassing. | link:widget-model-design.adoc[Widget Model]
+| D13 | A two-pass measure/arrange layout protocol underlies every layout. | link:layout-design.adoc[Layout]
+| D14 | Every widget contributes to a semantic tree from day one. | link:accessibility-design.adoc[Accessibility]
+| D15 | The headless backend is built first; the software renderer is deterministic across platforms; golden images are compared exactly. | link:testing-design.adoc[Testing]
+| D16 | Nothing depends on RTTI; declarative UI descriptions are data plus generated code. | link:widget-model-design.adoc[Widget Model]
+|===
+
+[[blaise-requirements]]
+== Blaise features this design relies on
+
+=== Available today
+
+[cols="2,3", options="header"]
+|===
+| Feature | Used for
+
+| ARC, `[Weak]`, `[Unretained]`
+| The widget tree, signal connections, caches and intrusive lists.
+
+| Closures (`reference to`), `[Weak Self]` capture, `->` lambdas
+| Signal handlers, `InvokeLater`, asynchronous completions, animations.
+
+| `of object` method pointers (receiver held unretained)
+| Cycle-free event connections from a window to its own child widgets.
+
+| Reified generics
+| `TSignal<T>`, `TObservable<T>`, models, caches, `TBackgroundTask<T>`.
+
+| Zero-GUID interfaces
+| `ICanvas`, `IPlatform`, `ITextShaper`, model interfaces, painters.
+
+| Records with methods and operators
+| `TPointF`, `TRectF`, `TMatrix2D`, `TColor`.
+
+| Fibres (`async.fibers`) and reactors (epoll, kqueue)
+| Optional fibre-based modal dialogs; non-blocking I/O on the UI thread.
+
+| Threads and atomics
+| Background tasks, the `InvokeLater` queue, later tile-parallel rendering.
+
+| Inline assembly
+| Optional SIMD blending loops, always with a Pascal fallback.
+
+| `{$EMBED}`
+| The default font, Unicode data tables, built-in icons.
+
+| `cdecl` externals and dynamic linking
+| Cocoa frameworks, libc calls (`sendmsg`, `memfd_create`, `mmap`).
+
+| `xml.parser` in the stdlib
+| The Wayland protocol code generator.
+|===
+
+=== Gaps and items to verify
+
+[cols="2,3", options="header"]
+|===
+| Item | Impact
+
+| Windows target not yet implemented
+| The Win32 backend waits for it.  The design does not depend on Windows for
+  any milestone before M9.
+
+| Linux arm64 target not yet implemented
+| No design impact; affects which machines can run Linux builds.
+
+| Calling `objc_msgSend` through typed procedural pointers
+| The Cocoa backend needs to cast `objc_msgSend` to exact function-pointer
+  types, including struct-returning and `Float64` arguments on arm64.
+  *To verify* with a probe program early in M3.
+
+| Registering Pascal routines as Objective-C method implementations
+| Needed to subclass `NSView` and implement `NSTextInputClient`.  Requires
+  `cdecl` routines whose address can be taken and passed to
+  `class_addMethod`.  *To verify.*
+
+| Reading the receiver of an `of object` value
+| Signals want to hold the receiver of a method-pointer connection as `[Weak]`,
+  so a destroyed receiver is skipped rather than called.  This needs a way to
+  read the `Data` half of a method pointer.  *To verify*; otherwise a
+  `Connect(AReceiver, @AReceiver.Method)` form is used.
+
+| No `TThread.Queue` / `Synchronize`
+| Not needed: the toolkit provides `InvokeLater`.
+
+| No fused multiply-add contraction
+| The determinism goal (G2) requires that `a * b + c` is never contracted
+  into an FMA on one target but not another.  Blaise does not appear to emit
+  FMA today; this should be a documented guarantee.  See
+  link:testing-design.adoc#determinism[Testing].
+
+| No `TypInfo` / RTTI
+| Not needed (D16).
+|===
+
+=== Candidates for the Blaise stdlib
+
+Several components are general-purpose and could live in the Blaise stdlib
+rather than in the toolkit: Unicode character data and segmentation (UAX #29,
+#14, #9), DEFLATE inflate and deflate, a D-Bus client, and the PNG codec.
+They are designed here as toolkit units with no toolkit dependencies, so that
+moving them later is a rename.
+
+== Internationalisation
+
+* All text is UTF-8 Blaise strings; text positions are 0-based byte offsets
+  that always fall on grapheme-cluster boundaries.
+* Translations use gettext `.po` files, as fpGUI does, loaded at start-up and
+  looked up by message id.
+* Layout supports right-to-left mirroring (see link:layout-design.adoc[Layout]).
+* Numbers, dates and dialog-button order come from a small locale record that
+  backends fill from system settings, with a neutral default.
+
+[[roadmap]]
+== Roadmap
+
+Each milestone ends with something that runs and is tested.  The order puts
+the headless backend and the renderer first, because every later milestone
+is tested through them.
+
+[cols="1,3,3", options="header"]
+|===
+| Milestone | Content | Exit criteria
+
+| M0 Foundations
+| Repository and PasBuild modules; geometry and colour types; `TSignal<T>`;
+  the platform contract; the headless backend; the test harness.
+| `pasbuild test` runs green on macOS, Linux and FreeBSD.
+
+| M1 Rendering
+| Path flattening, the coverage rasteriser, the stroker, the compositor,
+  `ICanvas`, display lists, PNG encode and decode.
+| Golden images byte-identical on all three CI platforms.
+
+| M2 Basic text
+| TrueType outlines (`glyf`), `cmap`, metrics, `kern`, the glyph atlas,
+  single-line layout, the embedded default font.
+| A rendered text sample matches its golden image on all platforms.
+
+| M3 First window
+| Cocoa backend: window, software presentation, pointer and keyboard input,
+  the event loop, wake channel and timers; scale-factor changes.
+| A demo window with live-resizing, animated content on macOS.
+
+| M4 Toolkit core
+| The widget tree, dispatch, focus, commands, measure/arrange with box, grid
+  and stack layouts, theme tokens; Label, Button, CheckBox, single-line Edit,
+  ScrollArea.
+| A form-style example works on macOS and headless; widget tests in CI.
+
+| M5 Linux
+| Wayland backend (including the keymap decision), then X11.
+| The M4 example runs on GNOME and KDE (Wayland) and on X11.
+
+| M6 Complete text
+| Bidi, line breaking, multi-line layout, font fallback, GSUB/GPOS basics,
+  CFF outlines, the multi-line editor, IME on macOS and Wayland.
+| Unicode conformance tests pass; Hebrew and CJK edit correctly.
+
+| M7 Widget set v1
+| Menus, toolbars, list, tree and table views, tabs, splitter, sliders,
+  dialogs (message, input, file, colour, font).
+| A small IDE-like demo application.
+
+| M8 Accessibility
+| D-Bus client; AT-SPI bridge; NSAccessibility bridge.
+| VoiceOver and Orca read and operate the M7 demo.
+
+| M9 Windows
+| Win32 backend, IME, OLE drag and drop, UIA bridge.
+| The M7 demo runs on Windows with Narrator support.
+
+| M10 Performance and GPU
+| Tile-parallel software rendering; Metal renderer; then Vulkan or GL;
+  external video-frame layers.
+| A video-timeline benchmark holds 60 frames per second at 4K on the
+  reference machines.
+|===
+
+[[open-questions]]
+== Open questions
+
+. *Name and unit prefix.*  `cui` is a placeholder.  The prefix should be short,
+  unlikely to clash with future stdlib units, and decided before M0 because it
+  appears in every unit name.
+. *Licence.*  fpGUI uses the modified LGPL; Blaise uses Apache-2.0 with a
+  runtime-library exception.  Which should the toolkit use?
+. *`libxkbcommon` on Wayland.*  Allow it as a platform library, or require a
+  Blaise XKB keymap parser before Wayland ships?
+. *Complex-script shaping.*  Is an optional HarfBuzz plug-in acceptable on
+  Linux, alongside CoreText and DirectWrite shapers on macOS and Windows?
+. *Default font.*  Which OFL-licensed family is embedded?  Inter and Noto Sans
+  are the main candidates; the choice affects the overall look more than any
+  other single decision.
+. *Backend order.*  This document proposes Cocoa first, because macOS arm64 is
+  the main Blaise development host, then Wayland, then X11.  Is X11 still
+  required, or is XWayland coverage enough?
+. *Fibre-based modal dialogs.*  Adopt the fibre form as a supported API, or
+  keep it experimental?
+. *Stdlib placement.*  Should Unicode data, inflate, D-Bus and PNG go into the
+  Blaise stdlib from the start?
+. *Minimum OS versions.*  For example macOS 12 or later, and Wayland
+  compositors supporting `xdg-shell` stable and `fractional-scale-v1`.
+
+[[document-map]]
+== Document map
+
+* link:rendering-design.adoc[Rendering]
+* link:text-design.adoc[Text]
+* link:platform-design.adoc[Platform Backends]
+* link:widget-model-design.adoc[Widget Model]
+* link:layout-design.adoc[Layout]
+* link:accessibility-design.adoc[Accessibility]
+* link:testing-design.adoc[Testing]

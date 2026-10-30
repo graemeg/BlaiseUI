@@ -1,0 +1,48 @@
+= Design Documents
+:icons: font
+
+These documents define the design of a new cross-platform GUI toolkit written
+in Blaise Object Pascal.  The toolkit is custom-drawn, has no third-party
+runtime dependencies, and renders identically on every supported platform.
+
+Status: *Draft for review* (2026-10-30).
+
+== Reading order
+
+[cols="1,3", options="header"]
+|===
+| Document | Covers
+
+| link:design-overview.adoc[Design Overview]
+| Goals, non-goals, the dependency policy, layering, module layout, lessons
+  carried over from fpGUI, the decision log, Blaise feature requirements,
+  roadmap and open questions.  *Start here.*
+
+| link:rendering-design.adoc[Rendering]
+| Coordinates and HiDPI, the canvas API, display lists, damage tracking, the
+  software rasteriser, compositing, images and codecs, and the later GPU path.
+
+| link:text-design.adoc[Text]
+| Font discovery and parsing, rasterisation and the glyph atlas, shaping,
+  Unicode segmentation, bidi, line breaking, text layout, editing and IME.
+
+| link:platform-design.adoc[Platform Backends]
+| The backend contract, the event loop and threading model, modal dialogs,
+  and the headless, Cocoa, Wayland, X11 and Win32 backends.
+
+| link:widget-model-design.adoc[Widget Model]
+| The widget tree, ARC ownership rules, signals, event dispatch, focus,
+  commands, painting, theming, animation, model/view and the standard widget
+  set.
+
+| link:layout-design.adoc[Layout]
+| The measure/arrange protocol, layout containers, pixel snapping and
+  right-to-left mirroring.
+
+| link:accessibility-design.adoc[Accessibility]
+| The semantic tree and the platform accessibility bridges.
+
+| link:testing-design.adoc[Testing]
+| Unit, conformance, golden-image and headless widget tests, determinism
+  requirements, and developer tooling.
+|===

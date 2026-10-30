@@ -1,0 +1,187 @@
+= Layout Design
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+:revdate: 2026-10-30
+
+[NOTE]
+====
+*Status: draft for review.*  Part of the toolkit design; see
+link:design-overview.adoc[Design Overview].  Covers decision D13.
+====
+
+== Purpose
+
+This document specifies how widgets get their sizes and positions: one
+protocol that every layout implements, the layout containers the toolkit
+provides, how sizes are snapped to device pixels, and how layouts mirror for
+right-to-left languages.
+
+== D13: one measure/arrange protocol
+
+=== Decision
+
+Every widget takes part in a two-pass protocol:
+
+. *Measure*: the parent passes size constraints; the widget returns the size
+  it wants within them.
+. *Arrange*: the parent assigns the widget its final bounds; a container
+  arranges its children within those bounds.
+
+Every layout (box, grid, stack, flow, border, anchor, MiG) is an
+implementation of this protocol.
+
+=== Alternatives rejected
+
+* *Several independent mechanisms* (fpGUI has `Align`, anchors, and layout
+  managers side by side).  Interactions between them are hard to predict and
+  each needs its own invalidation logic.
+* *A constraint solver for everything* (Cassowary, Auto Layout).  Powerful,
+  but slow to debug, and most UIs are boxes and grids.  MiG layout remains
+  available for constraint-style needs.
+
+=== Rationale
+
+Two-pass layout is what WPF, Flutter, Android and SwiftUI use.  It handles
+content-dependent sizes, including height-for-width text wrapping, with one
+small contract, and it caches well.
+
+== The protocol
+
+[source,pascal]
+----
+type
+  TSizeConstraints = record
+    MinWidth, MaxWidth: Float32;     { MaxWidth may be Infinity }
+    MinHeight, MaxHeight: Float32;
+    function Constrain(const S: TSizeF): TSizeF;
+    function Loosen(): TSizeConstraints;              { min -> 0 }
+    function Tight(const S: TSizeF): TSizeConstraints; static;
+  end;
+
+  { on TWidget }
+  function Measure(const AConstraints: TSizeConstraints): TSizeF; virtual;
+  procedure Arrange(const ABounds: TRectF); virtual;
+----
+
+Rules:
+
+* `Measure` must return a size that satisfies the constraints.
+* `Measure` must not change the widget's bounds or any child's bounds; it
+  may call `Measure` on children.
+* `Arrange` sets the widget's bounds and arranges its children.  It may
+  re-measure children with tight constraints.
+* Widgets with content (labels, buttons, edits) compute their natural size
+  from the theme and their text layout.  Height-for-width falls out
+  naturally: a label measured with a bounded width wraps and reports the
+  wrapped height.
+
+=== Layout parameters
+
+Each widget carries `TLayoutParams`, read by its parent's layout:
+
+[cols="1,3", options="header"]
+|===
+| Field | Meaning
+
+| `Margin` | Space outside the widget's bounds.
+| `MinSize`, `MaxSize` | Overrides of the measured size.
+| `HAlign`, `VAlign` | `Start`, `Centre`, `End`, `Stretch`, plus `Baseline` for `VAlign`.
+| `Stretch` | Share of extra space along the main axis (box layouts).
+| `Row`, `Column`, `RowSpan`, `ColumnSpan` | Grid placement.
+| `Anchors` | For the anchor layout.
+| `Constraint` | A MiG constraint string, for the MiG layout.
+|===
+
+=== Caching and invalidation
+
+* A widget caches its last measure result with the constraints that
+  produced it; measuring again with equal constraints returns the cached
+  size.
+* `RequestLayout` marks the widget and its ancestors as needing layout, up to
+  the nearest *layout boundary*: a widget whose own size cannot change as a
+  result (a fixed-size widget, a scroll area's content, a window's root).
+  This keeps typing in an edit from re-laying out the whole window.
+* Layout runs once per frame, before painting (see
+  link:rendering-design.adoc[Rendering]).
+
+== Layout containers
+
+[cols="1,1,3", options="header"]
+|===
+| Container | Milestone | Description
+
+| `THBox`, `TVBox` | M4
+| A row or column with spacing, padding, per-child stretch and alignment.
+  The 80% case.
+
+| `TGrid` | M4
+| Rows and columns sized `Auto` (to content), `Fixed(n)` or `Star(weight)`
+  (share of the remainder), with spans, spacing and per-cell alignment.
+  Baseline alignment within a row lines up labels with edits.
+
+| `TStack` | M4
+| Children overlap, each aligned within the stack's bounds; used for
+  overlays and badges.
+
+| `TFlow` | M7
+| Children placed left to right, wrapping to new lines (fpGUI's flow layout).
+
+| `TBorderLayout` | M7
+| North, south, east, west and centre regions (fpGUI's border layout).
+
+| `TAnchorLayout` | M7
+| Absolute positions with anchors to the parent's edges, for forms built by
+  a visual designer and for fpGUI-style layouts.
+
+| `TMigLayout` | later
+| A port of fpGUI's MiG layout implementation (about 10.5k lines) onto the
+  measure/arrange protocol: MiG's own size calculation becomes `Measure`,
+  its final placement becomes `Arrange`.
+|===
+
+== Pixel snapping
+
+Layout produces bounds in logical units.  To keep edges crisp at fractional
+scale factors:
+
+* after arranging, each widget's *edges* are snapped to device pixels in
+  *window* coordinates: left and top are rounded, and right and bottom are
+  rounded independently;
+* sizes are then derived from snapped edges, so two adjacent widgets share
+  the same pixel boundary, with no gap and no overlap;
+* snapping happens once, in the toolkit, so widgets never round their own
+  coordinates.
+
+At 1.25×, for example, three equal columns across 301 logical units come out
+as 125, 126 and 125 device pixels wide, with no gaps between them.
+
+== Scrolling
+
+`TScrollArea` measures its content with an *unbounded* constraint on each
+scrollable axis and with its own width or height on the other.  Content
+larger than the viewport is clipped and offset by the scroll position.
+Scrolling supports precise touchpad deltas with momentum, notched wheels
+with smooth animation, and keyboard paging.  Views with very large content
+(lists, tables, the code editor) implement scrolling themselves, so that
+virtualised content does not need a full-size measure.
+
+== Right-to-left layout
+
+* Each widget has a `LayoutDirection` (inherited; the application default
+  comes from the locale).
+* In right-to-left direction, box layouts reverse their main axis,
+  `Start`/`End` alignments swap, grid columns run right to left, and
+  margins and padding swap left and right.
+* Painting is not mirrored automatically.  Widgets with direction-dependent
+  graphics (a tree's expander arrow, a back button's icon) mirror them
+  explicitly, because mirroring text or logos would be wrong.
+
+== Debugging
+
+A debug overlay draws each widget's bounds, margins and padding, and a
+layout-invalidation counter per frame.  `TLayoutDumper` writes the tree with
+bounds as text, which layout tests compare against expected output (see
+link:testing-design.adoc[Testing]).

@@ -1,0 +1,481 @@
+= Rendering Design
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+:revdate: 2026-10-30
+
+[NOTE]
+====
+*Status: draft for review.*  Part of the toolkit design; see
+link:design-overview.adoc[Design Overview].  Covers decisions D2, D3 and D4.
+====
+
+== Purpose
+
+This document specifies how pixels are produced: the coordinate model, the
+drawing API widgets use, the display list between widgets and renderers, how
+damaged regions are tracked, the software rasteriser and compositor, images
+and their codecs, and the shape of the later GPU renderer.
+
+Everything here lives in `+cui.graphics.*+` and depends only on `cui.core`.
+Text rasterisation uses the same rasteriser but is specified in
+link:text-design.adoc[Text].
+
+== Decisions
+
+=== D2: a new renderer instead of AggPas
+
+==== Decision
+
+The toolkit has its own renderer, written for Blaise, of roughly 8–12k lines
+including image codecs.  AggPas is not ported.
+
+==== Alternatives rejected
+
+* *Port AggPas.*  It is about 101k lines, written in Delphi mode with about
+  420 old-style `object` declarations, about 970 virtual methods, about 4,000
+  lines of integer-cast pointer arithmetic and 53 `goto` statements (figures
+  from the fpGUI porting assessment).  Blaise supports none of `object`,
+  `goto` or Delphi-mode procedural assignment.  Porting it would cost more
+  than writing a renderer, and the result would still be code nobody on the
+  project wrote.
+* *Bind Skia, Cairo, Blend2D or ThorVG.*  Violates the dependency policy.
+* *Draw with each platform's 2D API (Core Graphics, Direct2D, Cairo).*  Gives
+  up the universal look: anti-aliasing, gradient interpolation and stroke
+  joins all differ between those APIs.
+
+==== Rationale
+
+A UI needs a much smaller feature set than a general vector library: filled
+and stroked paths with non-zero and even-odd rules, axis-aligned fast paths,
+rounded rectangles, linear and radial gradients, image drawing with bilinear
+sampling, rectangular and path clipping, opacity layers and box shadows.
+Modern sparse-coverage rasterisers implement that set in a few thousand
+lines, and owning the code makes deterministic output (G2) possible.
+
+=== D3: a display list between widgets and renderers
+
+==== Decision
+
+Widgets never draw to pixels directly.  They draw into a recording `ICanvas`
+that produces a `TDisplayList`, and a renderer executes display lists.
+
+==== Rationale
+
+* One widget code path serves the software renderer, a future GPU renderer,
+  the golden-image tests and a text dump for debugging.
+* A widget subtree whose display list has not changed can be replayed
+  without running any widget code.
+* Display lists can be built on the UI thread and rasterised on worker
+  threads, tile by tile, without widgets being thread-safe.
+* The cost is one level of indirection and memory for the command buffer.
+  The command buffer is a flat array, so the cost is small.
+
+=== D4: floating-point logical coordinates
+
+==== Decision
+
+All toolkit geometry is in *logical units* of type `Float32`.  A window has a
+scale factor (`Float32`, possibly fractional such as 1.25 or 1.5) that maps
+logical units to device pixels.  The scale factor can change while the
+window is open (for example when it moves to another monitor).
+
+==== Alternatives rejected
+
+* *Integer device pixels* (fpGUI).  Every widget must then scale its own
+  metrics, and fractional scales round inconsistently.
+* *Integer logical units with an integer scale.*  Cannot represent 125% or
+  150% scaling, which are the defaults on many Windows laptops and on GNOME
+  with fractional scaling enabled.
+* *`Float64`.*  Twice the memory in display lists and layout data with no
+  benefit at UI magnitudes.  `Float32` is exact for integers up to 2^24^,
+  far beyond any window size.
+
+== Coordinate model
+
+* The origin is top-left and *y* grows downwards.
+* A widget paints in its own local coordinates; `(0, 0)` is its top-left
+  corner.
+* Device pixel = logical unit × scale factor.  Pixel centres are at half-integer
+  device coordinates, as in most modern 2D APIs.
+* *Pixel snapping.*  Layout snaps widget *edges* (not sizes) to device pixels
+  in window coordinates, so adjacent widgets share an exact pixel edge with
+  no gap or overlap at any scale.  The canvas offers helpers that snap a
+  rectangle or a line to device pixels, so a one-pixel border stays crisp at
+  1.25×.  See link:layout-design.adoc[Layout].
+
+== Core value types
+
+These are records with methods and operators, in `cui.core.geometry` and
+`cui.core.colour`.
+
+[cols="1,3", options="header"]
+|===
+| Type | Description
+
+| `TPointF`, `TSizeF`
+| Two `Float32` fields with arithmetic operators.
+
+| `TRectI`
+| An integer rectangle in device pixels; used only for damage regions and
+  presentation.
+
+| `TRectF`
+| `Left, Top, Width, Height`, with `Right`/`Bottom`, `Contains`, `Intersect`,
+  `Union`, `Inflate`, `Offset`, and `SnapToDevice(AScale)`.
+
+| `TInsets`
+| `Left, Top, Right, Bottom`; used for margins, padding and borders.
+
+| `TCornerRadii`
+| Four radii, one per corner.
+
+| `TMatrix2D`
+| A 2×3 affine transform with `Multiply`, `Invert`, `TransformPoint` and
+  `TransformRect` (returning a bounding box).
+
+| `TColor`
+| Straight (non-premultiplied) RGBA, 8 bits per channel, in sRGB.  Has
+  constructors from hex strings and HSL, and `WithAlpha`, `Lighten`,
+  `Darken`, `Mix`.  The renderer converts to premultiplied form internally.
+
+| `TPath`
+| A class holding verbs (`MoveTo`, `LineTo`, `QuadTo`, `CubicTo`, `Close`)
+  and points.  Has builders for rectangles, rounded rectangles, ellipses and
+  arcs, and computes its bounds.
+|===
+
+=== Colour space
+
+Blending is done on sRGB-encoded values, as most UI toolkits and browsers do,
+so colours and gradients match designer tools.  Linear-light blending is a
+possible later option per layer.  Colour management (ICC profiles) is out of
+scope; on macOS the presentation surface is tagged as sRGB so the system
+converts for wide-gamut displays.
+
+== The canvas API
+
+`ICanvas` is the only drawing interface widgets see.  The shape below is
+illustrative; names may change during implementation.
+
+[source,pascal]
+----
+type
+  TFillRule = (frNonZero, frEvenOdd);
+  TLineCap = (lcButt, lcRound, lcSquare);
+  TLineJoin = (ljMiter, ljRound, ljBevel);
+  TSampling = (smNearest, smBilinear);
+
+  TStrokeStyle = record
+    Width: Float32;
+    Cap: TLineCap;
+    Join: TLineJoin;
+    MiterLimit: Float32;
+    Dashes: array of Float32;   { empty = solid }
+    DashOffset: Float32;
+  end;
+
+  ICanvas = interface
+    { state }
+    procedure Save();
+    procedure Restore();
+    procedure Translate(DX, DY: Float32);
+    procedure Scale(SX, SY: Float32);
+    procedure Transform(const M: TMatrix2D);
+    procedure ClipRect(const R: TRectF);
+    procedure ClipRoundRect(const R: TRectF; const Radii: TCornerRadii);
+    procedure ClipPath(APath: TPath; ARule: TFillRule);
+
+    { shapes }
+    procedure FillRect(const R: TRectF; const P: TPaint);
+    procedure FillRoundRect(const R: TRectF; const Radii: TCornerRadii; const P: TPaint);
+    procedure StrokeRect(const R: TRectF; const P: TPaint; const S: TStrokeStyle);
+    procedure StrokeRoundRect(const R: TRectF; const Radii: TCornerRadii;
+      const P: TPaint; const S: TStrokeStyle);
+    procedure DrawLine(const A, B: TPointF; const P: TPaint; const S: TStrokeStyle);
+    procedure FillPath(APath: TPath; const P: TPaint; ARule: TFillRule);
+    procedure StrokePath(APath: TPath; const P: TPaint; const S: TStrokeStyle);
+
+    { effects }
+    procedure DrawBoxShadow(const R: TRectF; const Radii: TCornerRadii;
+      const AColor: TColor; ABlur, ASpread: Float32; const AOffset: TPointF);
+    procedure PushLayer(AOpacity: Float32);
+    procedure PopLayer();
+
+    { images and text }
+    procedure DrawImage(AImage: TImage; const Src, Dest: TRectF; ASampling: TSampling);
+    procedure DrawGlyphRun(const ARun: TGlyphRun; const AOrigin: TPointF; const P: TPaint);
+    procedure DrawTextLayout(ALayout: TTextLayout; const AOrigin: TPointF);
+    procedure DrawExternalImage(const AHandle: TExternalImageHandle; const Dest: TRectF);
+
+    { information }
+    function ScaleFactor(): Float32;
+    function DeviceSnap(const R: TRectF): TRectF;
+  end;
+----
+
+`TPaint` is a record holding one of: a solid `TColor`, a `TLinearGradient`,
+a `TRadialGradient`, or an image pattern.  Gradients hold up to a fixed
+number of colour stops and a spread mode (pad, repeat, reflect).
+
+`DrawExternalImage` exists for video frames and other content produced
+outside the toolkit; see <<external-images>>.
+
+== Display lists
+
+=== Representation
+
+A `TDisplayList` is a compact command buffer:
+
+* an array of `UInt32` opcodes with operand indices;
+* a parallel `Float32` array holding coordinates, matrices and colours;
+* a resource table holding retained references to paths, images, glyph runs
+  and text layouts used by the commands.
+
+Recording appends to the arrays and does no allocation per command in the
+common case.  Paths that a widget builds once (for example an icon) are held
+by reference, not copied.
+
+=== Uses
+
+[cols="1,3", options="header"]
+|===
+| Use | Notes
+
+| Rasterising
+| A renderer walks the commands once per damaged region.
+
+| Caching
+| A widget can mark itself `CacheDisplayList`; its recorded list is replayed
+  until it invalidates its own paint.  Containers combine child lists by
+  reference with a transform, not by copying.
+
+| Layer caching
+| A widget marked `CacheAsLayer` is rendered once to an offscreen image and
+  composited.  This suits expensive static content such as a timeline ruler
+  or a waveform.
+
+| Debugging and tests
+| `TDisplayListDumper` writes a readable text form, one command per line,
+  which makes "what did this widget draw" testable without pixels.
+|===
+
+== Invalidation and the frame cycle
+
+----
+ widget.Invalidate(rect)      widget.RequestLayout()
+          |                             |
+          v                             v
+   window damage region  <---  window.NeedsLayout
+          |
+          v
+   window.ScheduleFrame()  ---> backend asks the OS for a frame callback
+                                (Wayland frame event, CVDisplayLink / CADisplayLink
+                                 on macOS, or a timer aligned to the refresh rate)
+          |
+          v
+   on frame:
+     1. run animations for this frame time
+     2. layout pass, if needed (may add damage)
+     3. paint pass: record display lists for widgets intersecting damage
+     4. rasterise only the damaged rectangles into the back buffer
+     5. present the damaged rectangles
+----
+
+* The damage region is a short list of rectangles in device pixels.  When it
+  exceeds a fixed count (for example 8), rectangles are merged by area until
+  it fits; past a coverage threshold the whole window is repainted.
+* Nothing is painted outside a frame.  Calling `Invalidate` many times within
+  one frame costs one rectangle merge each.
+* If the backend reports *buffer age* (Wayland, and swap-chain based GPU
+  presentation), the renderer accumulates damage from previous frames for
+  that buffer instead of copying the front buffer.
+
+== Software renderer
+
+The software renderer is the reference implementation.  The GPU renderer
+must match it visually, and golden tests are generated from it.
+
+=== Pipeline
+
+----
+ path (logical units)
+   -> transform to device space
+   -> flatten curves to line segments (adaptive, tolerance 0.25 device px)
+   -> clip edges to the current clip bounds
+   -> accumulate signed area and cover per cell  (sparse coverage rasteriser)
+   -> per scanline: integrate to 8-bit coverage, apply fill rule
+   -> intersect with clip mask (if a path clip is active)
+   -> composite paint x coverage into the destination
+----
+
+The rasteriser is the "signed-area accumulation" family used by font-rs,
+stb_truetype v2 and similar: each edge deposits area and cover into an
+accumulation buffer, and a prefix sum per scanline gives exact analytic
+coverage.  It is simple, has no special cases for edge directions, and is
+fast for the small shapes that dominate UIs.  For large paths the
+accumulation buffer is processed in strips to bound memory.
+
+=== Fast paths
+
+Most UI drawing never reaches the general rasteriser:
+
+* Axis-aligned rectangles, after snapping, fill whole pixels with partial
+  coverage only on fractional edges.
+* Rounded rectangles compute corner coverage analytically.
+* Solid fills over opaque destinations with full coverage become span
+  copies.
+* Glyphs are blitted from 8-bit masks in the glyph atlas (see
+  link:text-design.adoc[Text]).
+* Box shadows use a separable blur of a rounded-rectangle mask, cached by
+  size, radius and blur.
+
+=== Strokes and dashes
+
+A stroker converts a stroked path into a fill path, with butt, round and
+square caps and miter, round and bevel joins.  Dashing splits the path before
+stroking.  Hairlines (width at or below one device pixel) take a dedicated
+anti-aliased line path to avoid stroker overhead.
+
+=== Compositing
+
+* Destination pixels are premultiplied 8-bit RGBA, in the byte order the
+  backend's surface wants (usually BGRA).
+* Blend modes are SrcOver, Src and Clear initially.  Others are added only
+  when a widget needs them.
+* Gradients are evaluated through a 256-entry lookup table per gradient.
+* Images are sampled nearest or bilinear.  Downscaling by more than 2× uses a
+  box prefilter, or a mip chain cached on the image, to avoid aliasing in
+  thumbnails.
+* `PushLayer(Opacity)` renders into a temporary buffer sized to the layer's
+  clipped bounds and composites it once on `PopLayer`.
+
+=== Clipping
+
+The clip state is a device-space rectangle plus an optional 8-bit coverage
+mask.  Rectangle clips, the common case, cost nothing beyond bounds checks.
+Rounded-rectangle and path clips create a mask covering only the clip's
+bounds.
+
+=== Performance plan
+
+. *First version:* single-threaded, scalar Pascal, damage-limited.
+. *Tiles:* the window is divided into 64×64 tiles; display-list commands are
+  binned per tile by bounds; tiles are rasterised in parallel on a pool of
+  worker threads.  Widgets are untouched by this change.
+. *SIMD:* blend and fill inner loops get NEON (arm64) and SSE2 (x86-64)
+  versions in inline assembly, selected at compile time, each with the scalar
+  version kept for tests and for determinism comparisons.
+
+Targets for the first version on a recent laptop: a full repaint of a
+typical 1920×1080 form in under 8 ms, and typical damage-limited frames
+(caret blink, hover) under 1 ms.
+
+== Presentation surfaces
+
+The renderer writes into a `TPixelBuffer` (pointer, width, height, stride,
+format).  The backend supplies it through `IPlatformSurface` and presents it.
+
+[cols="1,3", options="header"]
+|===
+| Backend | Presentation
+
+| Headless
+| Plain memory.  Tests read it back or save it as PNG.
+
+| Cocoa
+| A layer-backed `NSView`.  First version: wrap the buffer in a `CGImage` and
+  set it as the layer's contents.  Later: an `IOSurface` for zero-copy
+  updates.
+
+| Wayland
+| `wl_shm` buffers backed by `memfd_create`, double- or triple-buffered,
+  with `wl_surface.damage_buffer` for the damaged rectangles.
+
+| X11
+| `MIT-SHM` `PutImage` when available, otherwise plain `PutImage` in chunks.
+
+| Win32
+| A DIB section blitted with `BitBlt` on `WM_PAINT`; later a DXGI swap
+  chain.
+|===
+
+== Images
+
+=== `TImage`
+
+A reference-counted class holding premultiplied RGBA8 pixels, width, height,
+stride, and a *scale* (1 for normal assets, 2 for `@2x` assets).  An image's
+logical size is its pixel size divided by its scale, so `@2x` assets drop in
+without code changes.  `TImageSet` holds several scales of the same asset and
+chooses the closest for the current window scale.
+
+=== Codecs
+
+All decoders are written in Blaise, bounds-checked on every read, and fuzzed
+(see link:testing-design.adoc[Testing]).
+
+[cols="1,1,3", options="header"]
+|===
+| Format | Milestone | Notes
+
+| PNG | M1 | Decode and encode.  Needs DEFLATE inflate and deflate in
+  `cui.core`.  Encoding is required early for golden images.
+| BMP | M4 | Simple; mostly for clipboard interchange on Windows.
+| JPEG | M7 | Baseline and progressive, 4:2:0, 4:2:2 and 4:4:4.
+| HVIF | M4 | Haiku Vector Icon Format, ported from fpGUI's `fpg_hvif` onto
+  `TPath` and gradient paints.  The preferred icon format, because icons
+  then render sharply at every scale.
+| SVG subset | later | Paths, basic shapes, solid and gradient fills only;
+  for icons from common icon sets.
+|===
+
+=== Icons
+
+Built-in icons (dialog symbols, arrows, check marks) are HVIF files embedded
+with `{$EMBED}` and rendered on demand at the needed size, with the rendered
+bitmaps cached per size and scale.
+
+[[external-images]]
+== External images and video
+
+A video editor displays decoded frames at high rates, and copying each frame
+through the display list would waste memory bandwidth.
+
+* `TExternalImageHandle` identifies a frame that lives outside the toolkit:
+  in the software renderer a CPU pixel buffer with its own format (BGRA,
+  or later NV12/I420 with conversion in the compositor); in a GPU renderer a
+  platform texture handle (a `MTLTexture`, a Vulkan image or a D3D11
+  texture).
+* A widget draws it with `DrawExternalImage`; the renderer composites it
+  directly, without copying it into a `TImage`.
+* The provider owns the frame's lifetime and signals the widget when a new
+  frame is ready, which invalidates only that widget's rectangle.
+
+== GPU renderer (M10)
+
+The GPU renderer is an alternative executor of the same display lists.
+
+* *Order:* Metal first (the main development host), then Vulkan or OpenGL on
+  Linux, then Direct3D 11 on Windows.  Each API is a system interface under
+  the dependency policy, and the GPU renderer is optional: the software
+  renderer stays the default and the fallback.
+* *Approach:* rectangles, rounded rectangles, shadows and images become
+  instanced quads with analytic coverage in the fragment shader; glyphs come
+  from a GPU copy of the glyph atlas; general paths are rasterised by the
+  software rasteriser into a coverage atlas (first version) or by compute
+  shaders (later).
+* *Shaders* are written in each API's own language and embedded with
+  `{$EMBED}`.  There is no shader cross-compiler dependency.
+* *Equivalence:* golden tests run on both renderers; GPU output is compared
+  against software output with a small per-channel tolerance, because GPU
+  rasterisation rules differ slightly.
+
+== Open questions
+
+. Should linear-light blending be offered from the start for gradients only,
+  where sRGB interpolation is most visibly muddy?
+. Is 8-bit premultiplied precision enough for the video editor's colour
+  work, or will it need a 16-bit float compositing path for some layers?
