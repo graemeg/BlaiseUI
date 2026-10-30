@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>blaise-canvas-ui</name>
+  <version>0.1.0-SNAPSHOT</version>
+  <author>Graeme Geldenhuys</author>
+  <license>Apache-2.0 WITH Swift-exception</license>
+
+  <build>
+    <packaging>pom</packaging>
+  </build>
+
+  <!-- Each layer is a module; dependencies point strictly downwards (see
+       docs/design-overview.adoc, "Repository and module layout").  Modules
+       whose milestone has not started yet are inactive by default; build
+       them with `pasbuild compile --all`. -->
+  <modules>
+    <module>core</module>
+    <module>platform</module>
+    <module activeByDefault="false">graphics</module>
+    <module activeByDefault="false">text</module>
+    <module activeByDefault="false">toolkit</module>
+    <module activeByDefault="false">widgets</module>
+  </modules>
+
+  <profiles>
+    <profile>
+      <id>debug</id>
+      <defines>
+        <define>DEBUG</define>
+      </defines>
+      <compilerOptions>
+        <option>--debug</option>
+      </compilerOptions>
+    </profile>
+
+    <profile>
+      <id>release</id>
+      <defines>
+        <define>RELEASE</define>
+      </defines>
+    </profile>
+  </profiles>
+</project>

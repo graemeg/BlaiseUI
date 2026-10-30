@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>cui-widgets</name>
+
+  <build>
+    <packaging>library</packaging>
+  </build>
+
+  <moduleDependencies>
+    <module>../toolkit</module>
+  </moduleDependencies>
+
+  <test>
+    <framework>blaise</framework>
+    <testSource>testrunner.pas</testSource>
+  </test>
+</project>

@@ -8,7 +8,7 @@
 
 [NOTE]
 ====
-*Status: draft for review.*  This is the top-level design of a new,
+*Status: under review* (licence and project layout decided on 2026-10-30).  This is the top-level design of a new,
 from-scratch GUI toolkit written in Blaise.  It records goals, the decisions
 taken, the alternatives rejected and the reasons for each.  The detailed
 designs for each subsystem are in the companion documents listed in
@@ -170,8 +170,29 @@ Dependencies point strictly downwards.  In particular:
 
 === Repository and module layout
 
-Each layer is a PasBuild module with its own `project.xml`, so the dependency
-rule is enforced by unit paths rather than by convention.
+*Decision (owner, 2026-10-30):* the repository uses the standard
+https://github.com/graemeg/PasBuild[PasBuild] project layout.  The root
+`project.xml` is an aggregator (`packaging=pom`); each layer is a library
+module with its own `project.xml`, and depends on lower layers only through
+`<moduleDependencies>`, so the dependency rule is enforced by unit paths
+rather than by convention.  `pasbuild dependency-tree` shows the graph without
+invoking a compiler.
+
+Alternatives rejected::
+* _A single module with sub-directories._  PasBuild adds every sub-directory
+  of `src/main/pascal` to the unit path, so nothing would stop `core` from
+  using a widget unit.
+* _Hand-written build scripts._  They duplicate what PasBuild does for the
+  Blaise compiler, its own repository and fpGUI.
+
+Rationale::
+PasBuild already drives Blaise (it detects the compiler from the binary and
+uses Blaise's command-line dialect), supports `blaise.testing` test runners,
+library modules, profiles and packaging, and is the owner's tool.
+
+Modules whose milestone has not started are listed with
+`activeByDefault="false"`, so `pasbuild compile` builds only the modules that
+have code; `--all` builds every module.
 
 ----
 blaise-canvas-ui/
@@ -194,8 +215,12 @@ blaise-canvas-ui/
   tests/                       conformance data and golden images
 ----
 
-Each module has `src/main/pascal` and `src/test/pascal`, following the Blaise
-repository conventions.
+Each module follows the PasBuild conventions: sources in `src/main/pascal`,
+tests in `src/test/pascal` (a `blaise.testing` runner, `testrunner.pas`),
+resources in `src/main/resources` and `src/test/resources`, and generated
+output in `target/`, which is never committed.  Builds name the compiler
+explicitly, for example `pasbuild test --compiler ~/blaise-pre/blaise`, or set
+`PASBUILD_COMPILER`.
 
 === Approximate size
 
@@ -307,6 +332,8 @@ Each decision is detailed in the subsystem document named.
 | D14 | Every widget contributes to a semantic tree from day one. | link:accessibility-design.adoc[Accessibility]
 | D15 | The headless backend is built first; the software renderer is deterministic across platforms; golden images are compared exactly. | link:testing-design.adoc[Testing]
 | D16 | Nothing depends on RTTI; declarative UI descriptions are data plus generated code. | link:widget-model-design.adoc[Widget Model]
+| D17 | Licence: Apache-2.0 with the Runtime Library Exception, as Blaise. | <<licence>>
+| D18 | The repository uses the PasBuild multi-module layout, one library module per layer. | this document
 |===
 
 [[blaise-requirements]]
@@ -405,6 +432,42 @@ rather than in the toolkit: Unicode character data and segmentation (UAX #29,
 They are designed here as toolkit units with no toolkit dependencies, so that
 moving them later is a rename.
 
+[[licence]]
+== Licence
+
+*Decision (owner, 2026-10-30):* the toolkit uses the same licence as Blaise,
+the Apache License 2.0 with the Runtime Library Exception (SPDX:
+`Apache-2.0 WITH Swift-exception`).  The full text is in `LICENSE` at the
+repository root, and `NOTICE` carries the copyright line.  Every source file
+starts with this header:
+
+[source,pascal]
+----
+{
+  Blaise Canvas UI
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+----
+
+Alternatives rejected::
+* _fpGUI's modified LGPL._  The static-linking exception makes it workable,
+  but it is less familiar to companies than Apache-2.0, and it would give the
+  toolkit a different licence from the compiler it ships with.
+
+Rationale::
+Applications link the toolkit statically, so its code ends up inside every
+application binary.  The exception means an application does not have to
+reproduce the toolkit's licence or `NOTICE` (Apache-2.0 sections 4(a), 4(b)
+and 4(d)) just because toolkit code was compiled into it.  Using the Blaise
+licence gives one set of terms for everything a Blaise GUI application
+contains, and Apache-2.0 includes an explicit patent grant.
+
+Bundled data keeps its own licence: the embedded default font (OFL) and the
+Unicode data files (Unicode licence) are recorded beside them in `data/`.
+
 == Internationalisation
 
 * All text is UTF-8 Blaise strings; text positions are 0-based byte offsets
@@ -487,8 +550,8 @@ is tested through them.
 . *Name and unit prefix.*  `cui` is a placeholder.  The prefix should be short,
   unlikely to clash with future stdlib units, and decided before M0 because it
   appears in every unit name.
-. *Licence.*  fpGUI uses the modified LGPL; Blaise uses Apache-2.0 with a
-  runtime-library exception.  Which should the toolkit use?
+. [line-through]#*Licence.*# _Decided:_ Apache-2.0 with the Runtime Library
+  Exception, as Blaise (see <<licence>>).
 . *`libxkbcommon` on Wayland.*  Allow it as a platform library, or require a
   Blaise XKB keymap parser before Wayland ships?
 . *Complex-script shaping.*  Is an optional HarfBuzz plug-in acceptable on

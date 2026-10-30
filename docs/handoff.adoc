@@ -118,6 +118,35 @@ remaining backends, the standard widgets and the designer.
   or `claude --cloud`).  He chose to continue in a new Claude Code cloud
   session, and asked for this hand-off and a `CLAUDE.md` first.
 
+== Second session (2026-10-30)
+
+Graeme started reviewing the design in a Claude Code cloud session and
+decided:
+
+* *Licence:* Apache-2.0 with the Runtime Library Exception, as Blaise
+  (D17).  `LICENSE` and `NOTICE` were added.
+* *Project layout:* the PasBuild multi-module layout (D18).  The aggregator
+  `project.xml` and library modules `core`, `platform` (active),
+  `graphics`, `text`, `toolkit` and `widgets` (inactive until their
+  milestone) were created, each with `src/main/pascal`, `src/test/pascal`
+  and a `blaise.testing` runner configuration.
+* Work may happen directly on `master` while only Claude is coding.
+
+The environment was set up with `scripts/setup-dev-env.sh`: FPC 3.2.2 from
+the Ubuntu archive, PasBuild v1.9.0 built from source (FPC bootstrap, then
+self-built), and a Blaise `master` checkout for the RTL and stdlib with a
+matching `blaise.cfg`.  The Blaise compiler binary itself could *not* be
+fetched in the cloud session: the session's network proxy refuses
+github.com pages, the Actions API and nightly.link for repositories not
+attached to the session, and attaching `graemeg/blaise` with credentials
+was refused by the session's permission check.  Graeme reports that the CI
+artefact zip can be downloaded without signing in to GitHub, so on a normal
+machine that route works.
+
+Graeme also asked what UI toolkits Rust desktop applications use, and what
+this project can learn from them; the answer is in the session transcript,
+and any resulting design changes will be recorded as decisions.
+
 == Design documents
 
 [cols="1,3", options="header"]
@@ -143,8 +172,6 @@ The design is *awaiting Graeme's review*.  These questions need his answer
 (details in the overview's open-questions section):
 
 . The project name and unit prefix (`cui` is a placeholder).
-. The licence (fpGUI: modified LGPL; Blaise: Apache-2.0 with runtime
-  exception).
 . Whether `libxkbcommon` is acceptable on Wayland, or a Blaise XKB keymap
   parser must come first.
 . Whether an optional HarfBuzz shaper plug-in is acceptable for complex
@@ -175,8 +202,10 @@ These are recorded in the overview's "Gaps and items to verify" table:
 
 . Graeme reviews the design and answers the questions above.  Update the
   documents with his decisions before writing code.
-. Obtain a current pre-release compiler (see `CLAUDE.md`).
-. Start milestone M0: the PasBuild module layout, geometry and colour types,
+. Obtain a current pre-release compiler (see `CLAUDE.md`); in a cloud
+  session either attach `graemeg/blaise` to the session or have Graeme
+  attach the binary.
+. Start milestone M0: the PasBuild module layout (skeleton done), geometry and colour types,
   `TSignal<T>`, the platform contract, the headless backend and the test
   harness, green on macOS, Linux and FreeBSD.
 . Early in M0 or M3, write small probe programs for the verification items

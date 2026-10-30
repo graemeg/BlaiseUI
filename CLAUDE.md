@@ -15,10 +15,12 @@ ideas.
 decided, what is pending), then `docs/README.adoc` and
 `docs/design-overview.adoc`.
 
-Status (2026-10-30): design documents written and awaiting the owner's
-review. No code yet. Next work is milestone M0 (see the roadmap in
-`docs/design-overview.adoc`), but only after the open questions listed in
-`docs/handoff.adoc` are answered or explicitly deferred by the owner.
+Status (2026-10-30): design under review. Decided: licence (Apache-2.0 with
+the Runtime Library Exception, as Blaise) and the PasBuild multi-module
+layout; the module skeleton exists but there is no code yet. Next work is
+milestone M0 (see the roadmap in `docs/design-overview.adoc`), but only after
+the remaining open questions in `docs/handoff.adoc` are answered or
+explicitly deferred by the owner.
 
 ## Related repositories
 
@@ -50,9 +52,16 @@ CFG
 ```
 
 In a cloud session (Linux x86_64 container) use the `blaise-linux-x86_64-<sha>`
-artefact. Downloading Actions artefacts needs GitHub authentication; in the
-first cloud session the `gh` token was invalid, so the owner may need to
-attach the binary to the chat. Do not try to work around that.
+artefact. The owner says the artefact zip downloads without signing in, but
+the cloud session's network proxy blocks github.com and the GitHub API for
+repositories that are not attached to the session, so `graemeg/blaise` must be
+attached (or the owner attaches the binary to the chat). Do not try to work
+around the proxy.
+
+`scripts/setup-dev-env.sh` installs FPC 3.2.2 (only needed to build PasBuild),
+builds and installs PasBuild, clones Blaise `master` to `~/blaise-master` and
+writes `~/blaise-pre/blaise.cfg`. It is idempotent and suits a cloud
+environment setup script.
 
 Compiling a program:
 
@@ -63,7 +72,10 @@ blaise --source MyApp.pas --unit-path src/main/pascal --output MyApp
 Do not assemble or link compiler output by hand; the compiler owns the whole
 pipeline. Builds and tests are driven by PasBuild (`project.xml`), e.g.
 `pasbuild compile -m <module> --compiler <path-to-blaise>` and
-`pasbuild test -m <module> --compiler <path-to-blaise>`.
+`pasbuild test -m <module> --compiler <path-to-blaise>` (or set
+`PASBUILD_COMPILER`; without either, PasBuild uses `fpc`, which cannot build
+this project). Modules not yet started are `activeByDefault="false"`; `--all`
+includes them.
 
 ## Blaise language rules that matter here
 
@@ -105,5 +117,8 @@ not assume FPC behaviour.
   appear only as optional plug-ins. See `docs/design-overview.adoc`.
 - Rendering must stay deterministic across platforms (see
   `docs/testing-design.adoc`, "Determinism requirements").
+- Licence: Apache-2.0 WITH Swift-exception (same as Blaise). Every source
+  file starts with the header shown in `docs/design-overview.adoc`
+  ("Licence").
 - Do not commit or push unless asked. Work on a branch, not `master`, unless
-  told otherwise.
+  told otherwise (the owner allowed direct work on `master` on 2026-10-30).

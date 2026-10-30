@@ -1,0 +1,6 @@
+# PasBuild output (never committed)
+target/
+
+# Editor and OS clutter
+*~
+.DS_Store

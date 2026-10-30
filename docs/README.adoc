@@ -5,7 +5,8 @@ These documents define the design of a new cross-platform GUI toolkit written
 in Blaise Object Pascal.  The toolkit is custom-drawn, has no third-party
 runtime dependencies, and renders identically on every supported platform.
 
-Status: *Draft for review* (2026-10-30).
+Status: *Under review* (2026-10-30).  Decided so far: the licence (D17) and
+the PasBuild project layout (D18).
 
 == Reading order
 

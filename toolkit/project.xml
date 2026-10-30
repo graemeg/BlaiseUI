@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>cui-toolkit</name>
+
+  <build>
+    <packaging>library</packaging>
+  </build>
+
+  <moduleDependencies>
+    <module>../core</module>
+    <module>../graphics</module>
+    <module>../text</module>
+    <module>../platform</module>
+  </moduleDependencies>
+
+  <test>
+    <framework>blaise</framework>
+    <testSource>testrunner.pas</testSource>
+  </test>
+</project>

@@ -1,0 +1,27 @@
+= Blaise Canvas UI
+:icons: font
+
+A cross-platform GUI toolkit written in
+https://github.com/graemeg/blaise[Blaise] Object Pascal.  It is custom-drawn,
+has no third-party runtime dependencies, and renders identical pixels on
+every platform.  The name and the `cui` unit prefix are provisional.
+
+*Status:* design under review; no code yet.  Start with
+link:docs/README.adoc[the design documents].
+
+== Building
+
+The project uses the https://github.com/graemeg/PasBuild[PasBuild]
+multi-module layout and needs a current pre-release Blaise compiler (see
+`CLAUDE.md`).  `scripts/setup-dev-env.sh` installs PasBuild on Linux.
+
+[source,shell]
+----
+pasbuild dependency-tree --all
+pasbuild test --compiler ~/blaise-pre/blaise
+----
+
+== Licence
+
+Apache License 2.0 with the Runtime Library Exception, the same as Blaise.
+See `LICENSE` and `NOTICE`.

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>cui-text</name>
+
+  <build>
+    <packaging>library</packaging>
+  </build>
+
+  <moduleDependencies>
+    <module>../core</module>
+    <module>../graphics</module>
+  </moduleDependencies>
+
+  <test>
+    <framework>blaise</framework>
+    <testSource>testrunner.pas</testSource>
+  </test>
+</project>
