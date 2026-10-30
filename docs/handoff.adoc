@@ -1,0 +1,183 @@
+= Hand-off: How This Project Started and Where It Stands
+:toc: left
+:toclevels: 2
+:sectnums:
+:icons: font
+:revdate: 2026-10-30
+
+[NOTE]
+====
+This document carries the context of the first working session (a Claude
+session on 2026-10-30) into later sessions.  It records the owner's original
+question, the answer that shaped the design, what was decided and done, and
+what is still open.  The design itself is in the other documents in this
+directory, starting with link:design-overview.adoc[Design Overview].
+====
+
+== The original question
+
+The project began with this prompt from Graeme Geldenhuys, author of both
+Blaise and fpGUI:
+
+[quote]
+____
+I've developed both Blaise and fpGUI Toolkit. My goal with fpGUI was to have
+as little 3rd party dependencies (eg: no dependency on GTK, QT etc) and I
+liked the fact that I could achieve a universal look across different
+platforms.
+
+If you had to start from scratch using Blaise compiler, how would you design
+and implement a cross-platform GUI toolkit.
+
+Would it look similar to what I have done with fpGUI, or would you have taken
+a different approach? Granted, fpGUI was started 20 years ago, so some design
+choices might be dated.
+____
+
+== The answer, in summary
+
+The answer was based on the Blaise README and design documents, and on
+fpGUI's `blaise_porting_assessment.adoc`.  In short: *the skeleton would look
+like fpGUI, but the rendering core, backend strategy and several day-one
+concerns would differ.*
+
+=== Kept from fpGUI
+
+* Custom-drawn widgets on a thin per-OS backend, with no GTK or Qt.  This is
+  what makes the universal look possible.
+* The split between a core layer (windowing, events, canvas, fonts) and a
+  widget layer.
+* Constraint layout in the MiG style.
+* A message queue with a wake channel.
+
+=== Done differently
+
+. *No 100k-line renderer.*  AggPas is about half of fpGUI's 212k lines and
+  uses constructs Blaise deliberately omits.  Instead: a small Blaise-native
+  anti-aliased rasteriser, with widgets recording into a display list, so a
+  GPU renderer can be added later without changing widgets.
+. *Text is the real dependency problem.*  Parse and rasterise fonts in Blaise,
+  but put shaping behind an `ITextShaper` interface: a simple built-in
+  shaper, with CoreText, DirectWrite or HarfBuzz as optional plug-ins for
+  complex scripts.  Unicode bidi and line-breaking data in Blaise.
+. *Speak the display protocols directly.*  Implement the X11 and Wayland wire
+  protocols in Blaise (no Xlib, no libwayland).  A backend only presents a
+  pixel buffer and delivers input.  Wayland forces client-side decorations,
+  which suits a custom-drawn toolkit.
+. *Logical `Float32` coordinates with fractional scaling from the start.*
+. *Explicit ARC ownership.*  Parents own children; back references are
+  `[Weak]`; typed signals instead of single event slots; avoid the
+  `TComponent` owner pattern.
+. *Two-pass measure/arrange layout* as the one protocol; MiG, anchors and flow
+  become implementations of it.
+. *Models and bindings through interfaces*, not RTTI (Blaise has no
+  `TypInfo`); declarative UI descriptions as data plus generated code.
+. *Accessibility as a semantic tree from day one*, with platform bridges
+  later.
+. *A headless backend with a deterministic software renderer*, so golden
+  images are byte-identical on every OS: the testable form of the universal
+  look.
+. *Optionally, modal dialogs without nested event loops* using Blaise fibres.
+
+Suggested build order: core types, signals and the headless backend with the
+renderer; then font loading and simple text layout; then the widget base with
+layout, focus and the accessibility tree; then a first real backend; then the
+remaining backends, the standard widgets and the designer.
+
+== What happened in the session
+
+. The answer above was given.
+. The `graemeg/blaise` and `graemeg/fpGUI` repositories were attached to the
+  cloud session for reference.
+. Graeme decided the toolkit should be a *new project from scratch*, not a
+  port of fpGUI.  Creating a private GitHub repository was not possible from
+  the session (no repository-creation tool, and the `gh` token in the
+  container was invalid), so Graeme created
+  `https://github.com/graemeg/blaise-canvas-ui` himself.
+. Graeme supplied the instructions for obtaining a current pre-release Blaise
+  compiler (recorded in `CLAUDE.md`), and asked for a detailed design in
+  AsciiDoc under `docs/`, committed for his review.  He said ideas could be
+  taken from fpGUI or be new.
+. The session checked the design against the Blaise sources: closures,
+  `[Weak Self]` capture and `->` lambdas exist; the fibre runtime and
+  epoll/kqueue reactors exist; method pointers hold their receiver
+  unretained while closures retain it; dynamic linking works; the stdlib has
+  an XML parser (for the Wayland protocol generator), JSON, threads and
+  atomics; there is no `TThread.Queue`/`Synchronize`, no Objective-C support,
+  no Windows or Linux arm64 target yet.  The stdlib's `Functional` unit
+  already defines `TAction<T>`, so the toolkit's action class is named
+  `TCommand`.
+. The design was committed to `master` as nine AsciiDoc documents (commit
+  `92c2275`).  The compiler binary was *not* downloaded, because CI
+  artefacts need a signed-in GitHub account; the design work did not need it.
+. Graeme asked about billing.  This session had been started from the Claude
+  app (as a regular conversation linked to his Mac), and it was not drawing
+  from his $100 Claude Code cloud-session credit, which expires on
+  2026-11-05 at 07:59 GMT.  Third-party reports say that credit applies only
+  to cloud sessions started from Claude Code (claude.ai/code, the Code tab,
+  or `claude --cloud`).  He chose to continue in a new Claude Code cloud
+  session, and asked for this hand-off and a `CLAUDE.md` first.
+
+== Design documents
+
+[cols="1,3", options="header"]
+|===
+| Document | Contents
+
+| link:design-overview.adoc[Design Overview]
+| Goals G1–G8, non-goals, dependency policy, layers and modules, size
+  estimates, what carries over from fpGUI, decision log D1–D16, Blaise
+  requirements and gaps, roadmap M0–M10, open questions.
+| link:rendering-design.adoc[Rendering] | D2–D4: coordinates, `ICanvas`, display lists, damage, rasteriser, codecs, GPU path.
+| link:text-design.adoc[Text] | D5–D6: fonts, atlas, shaping, Unicode, layout, editing, IME.
+| link:platform-design.adoc[Platform Backends] | D7–D9: backend contract, event loop, fibres, modal dialogs, each backend.
+| link:widget-model-design.adoc[Widget Model] | D10–D12, D16: ownership, signals, dispatch, focus, commands, theming, model/view.
+| link:layout-design.adoc[Layout] | D13: measure/arrange, containers, pixel snapping, RTL.
+| link:accessibility-design.adoc[Accessibility] | D14: semantic tree and bridges.
+| link:testing-design.adoc[Testing] | D15: determinism, golden images, headless driver.
+|===
+
+== Waiting on the owner
+
+The design is *awaiting Graeme's review*.  These questions need his answer
+(details in the overview's open-questions section):
+
+. The project name and unit prefix (`cui` is a placeholder).
+. The licence (fpGUI: modified LGPL; Blaise: Apache-2.0 with runtime
+  exception).
+. Whether `libxkbcommon` is acceptable on Wayland, or a Blaise XKB keymap
+  parser must come first.
+. Whether an optional HarfBuzz shaper plug-in is acceptable for complex
+  scripts on Linux.
+. The embedded default font (Inter or Noto Sans are candidates), and whether
+  it should be a variable font.
+. Backend order (proposed: headless, Cocoa, Wayland, X11, Win32), and whether
+  X11 is still first-class.
+. Whether fibre-based `ExecModal` should become a supported API.
+. Whether Unicode data, inflate, D-Bus and PNG should live in the Blaise
+  stdlib from the start.
+. Minimum OS versions.
+
+== Items to verify early
+
+These are recorded in the overview's "Gaps and items to verify" table:
+
+* calling `objc_msgSend` through typed procedural pointers on arm64 (and
+  `objc_msgSend_stret` on x86-64);
+* registering Blaise `cdecl` routines with `class_addMethod`;
+* reading the receiver (`Data` half) of an `of object` method pointer;
+* that Blaise never contracts `a * b + c` into a fused multiply-add on one
+  target but not another (required for byte-identical rendering);
+* integrating the toolkit event loop with `async.fibers` and with the macOS
+  run loop.
+
+== Next steps
+
+. Graeme reviews the design and answers the questions above.  Update the
+  documents with his decisions before writing code.
+. Obtain a current pre-release compiler (see `CLAUDE.md`).
+. Start milestone M0: the PasBuild module layout, geometry and colour types,
+  `TSignal<T>`, the platform contract, the headless backend and the test
+  harness, green on macOS, Linux and FreeBSD.
+. Early in M0 or M3, write small probe programs for the verification items
+  above, so blockers surface before the backends that depend on them.

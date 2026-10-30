@@ -13,6 +13,10 @@ Status: *Draft for review* (2026-10-30).
 |===
 | Document | Covers
 
+| link:handoff.adoc[Hand-off]
+| How the project started (the original question and answer), what was
+  decided and done in the first session, open questions and next steps.
+
 | link:design-overview.adoc[Design Overview]
 | Goals, non-goals, the dependency policy, layering, module layout, lessons
   carried over from fpGUI, the decision log, Blaise feature requirements,
