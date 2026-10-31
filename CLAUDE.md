@@ -21,7 +21,9 @@ Run everything with `pasbuild test` (Blaise compiler) from the root; the
 widget tests use the headless backend and golden images
 (`CUI_UPDATE_GOLDEN=1` rewrites goldens: review them before committing).
 Before trusting a surprising result, check `docs/blaise-patches/README.adoc`
-for known compiler issues.
+for known compiler issues; after changing a unit's interface (a record's
+fields, a class's fields), delete every module's `target/` before testing,
+because the incremental build can keep stale objects of dependent units.
 
 ## Related repositories
 
