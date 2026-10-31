@@ -66,6 +66,8 @@ type
     FCache: TList<TTextLine>;      { nil entries are rebuilt on demand }
     FStates: TList<Int32>;         { highlighter state at the start of each line }
     FStatesValid: Int;             { FStates[0..FStatesValid-1] are current }
+    FSpans: TList<TTokenSpans>;    { highlight of each line, nil when stale }
+    FSpanStates: TList<Int32>;     { the start state each cached highlight used }
     FHighlighter: IHighlighter;
     FCaret, FAnchor: TCodePos;
     FScroll: TPointF;
@@ -235,16 +237,20 @@ begin
   Result := (B >= Ord('0')) and (B <= Ord('9'));
 end;
 
+var
+  GKeywords: TSet<string>;
+
 function IsKeyword(const AWord: string): Boolean;
 var
   I: Int;
-  L: string;
 begin
-  L := LowerCase(AWord);
-  for I := 0 to High(Keywords) do
-    if Keywords[I] = L then
-      Exit(True);
-  Result := False;
+  if GKeywords = nil then
+  begin
+    GKeywords := TSet<string>.Create();
+    for I := 0 to High(Keywords) do
+      GKeywords.Include(Keywords[I]);
+  end;
+  Result := GKeywords.Contains(LowerCase(AWord));
 end;
 
 function TPascalHighlighter.Highlight(const ALine: string; AState: Int32; out AEndState: Int32): TTokenSpans;
@@ -392,6 +398,10 @@ begin
   FCache := TList<TTextLine>.Create();
   FCache.Add(nil);
   FStates := TList<Int32>.Create();
+  FSpans := TList<TTokenSpans>.Create();
+  FSpans.Add(nil);
+  FSpanStates := TList<Int32>.Create();
+  FSpanStates.Add(-1);
   FUndo := TList<string>.Create();
   FRedo := TList<string>.Create();
   FUndoCarets := TList<TCodePos>.Create();
@@ -485,6 +495,18 @@ begin
     FCache.Delete(FCache.Count - 1);
   for I := AFirst to FCache.Count - 1 do
     FCache[I] := nil;
+  while FSpans.Count < FLines.Count do
+  begin
+    FSpans.Add(nil);
+    FSpanStates.Add(-1);
+  end;
+  while FSpans.Count > FLines.Count do
+  begin
+    FSpans.Delete(FSpans.Count - 1);
+    FSpanStates.Delete(FSpanStates.Count - 1);
+  end;
+  for I := AFirst to FSpans.Count - 1 do
+    FSpanStates[I] := -1;
   while FStates.Count > FLines.Count do
     FStates.Delete(FStates.Count - 1);
   if AFirst + 1 < FStatesValid then
@@ -869,7 +891,14 @@ begin
     else
     begin
       S := StateAt(I);
-      Spans := FHighlighter.Highlight(FLines[I], S, E);
+      { Lines are highlighted once and reused until they or the state they
+        start in change. }
+      if FSpanStates[I] <> S then
+      begin
+        FSpans[I] := FHighlighter.Highlight(FLines[I], S, E);
+        FSpanStates[I] := S;
+      end;
+      Spans := FSpans[I];
       for K := 0 to Length(Spans) - 1 do
         L.DrawRange(ACanvas, PointF(TextLeft(), Base + L.Ascent()), Spans[K].Start,
           Spans[K].Start + Spans[K].Length, PaintSolid(TokenColour(Spans[K].Kind, Dark)));

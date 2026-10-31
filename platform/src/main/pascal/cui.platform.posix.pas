@@ -43,6 +43,8 @@ function UnixConnect(const APath: string): Int32;
 function UnixConnectAbstract(const AName: string): Int32;
 { The real user id (D-Bus EXTERNAL authentication). }
 function UserId(): UInt32;
+{ Online processors (sysconf), at least 1. }
+function ProcessorCount(): Int32;
 { Send ALen bytes with optional file descriptors attached. }
 function SendWithFds(AFd: Int32; ABuf: Pointer; ALen: Int; const AFds: array of Int32): Int;
 { Receive up to ALen bytes; received descriptors are appended to AFds and
@@ -83,6 +85,7 @@ function c_mmap(AAddr: Pointer; ALen: UInt64; AProt, AFlags, AFd: Int32; AOffset
 function c_munmap(AAddr: Pointer; ALen: UInt64): Int32; external name 'munmap';
 function c_close(AFd: Int32): Int32; external name 'close';
 function c_getuid(): UInt32; external name 'getuid';
+function c_sysconf(AName: Int32): Int64; external name 'sysconf';
 function c_read(AFd: Int32; ABuf: Pointer; ACount: UInt64): Int64; external name 'read';
 function c_write(AFd: Int32; ABuf: Pointer; ACount: UInt64): Int64; external name 'write';
 function c_memcpy(ADest, ASrc: Pointer; ALen: UInt64): Pointer; external name 'memcpy';
@@ -233,6 +236,20 @@ end;
 function UserId(): UInt32;
 begin
   Result := c_getuid();
+end;
+
+function ProcessorCount(): Int32;
+var
+  N: Int64;
+begin
+  {$IFDEF LINUX}
+  N := c_sysconf(84);    { _SC_NPROCESSORS_ONLN }
+  {$ELSE}
+  N := c_sysconf(58);    { _SC_NPROCESSORS_ONLN on macOS and FreeBSD }
+  {$ENDIF}
+  if N < 1 then
+    N := 1;
+  Result := Int32(N);
 end;
 
 function SendWithFds(AFd: Int32; ABuf: Pointer; ALen: Int; const AFds: array of Int32): Int;

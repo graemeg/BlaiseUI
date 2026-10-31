@@ -22,7 +22,7 @@ unit cui.graphics.canvas;
 interface
 
 uses
-  Generics.Collections,
+  Classes, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.pixels,
   cui.graphics.path, cui.graphics.raster, cui.graphics.paint, cui.graphics.stroke,
   cui.graphics.image, cui.graphics.compose;
@@ -343,6 +343,8 @@ var
   GGlyphs: TDictionary<Int64, TGlyphEntry>;
   GGlyphMisses: Int64;
   GGlyphRaster: TRasterizer;
+  { Band rendering replays a frame on several threads at once. }
+  GGlyphLock: TCriticalSection;
 
 function GlyphCacheCount(): Int;
 begin
@@ -358,13 +360,15 @@ end;
 
 procedure ClearGlyphCache();
 begin
+  GGlyphLock.Enter();
   if GGlyphs <> nil then
     GGlyphs.Clear();
+  GGlyphLock.Leave();
 end;
 
 { The coverage of a glyph outline at device scale AScaleQ / 65536 with its
   origin at (AQX, AQY) / GlyphPhases inside the pixel at 0, 0. }
-function GlyphMask(AKey: Int64; APath: TPath; AScaleQ, AQX, AQY: Int32): TGlyphEntry;
+function GlyphMaskLocked(AKey: Int64; APath: TPath; AScaleQ, AQX, AQY: Int32): TGlyphEntry;
 var
   K: Int64;
   M: TMatrix2D;
@@ -398,6 +402,16 @@ begin
     GGlyphRaster.Sweep(frNonZero, TMaskSink.Create(Result.Mask));
   end;
   GGlyphs.Add(K, Result);
+end;
+
+function GlyphMask(AKey: Int64; APath: TPath; AScaleQ, AQX, AQY: Int32): TGlyphEntry;
+begin
+  GGlyphLock.Enter();
+  try
+    Result := GlyphMaskLocked(AKey, APath, AScaleQ, AQX, AQY);
+  finally
+    GGlyphLock.Leave();
+  end;
 end;
 
 procedure TSoftwareCanvas.FillGlyph(AKey: Int64; APath: TPath; AScale: Float32; const AOrigin: TPointF;
@@ -772,4 +786,6 @@ begin
   Result := R.SnapToDevice(FScale);
 end;
 
+initialization
+  GGlyphLock := TCriticalSection.Create();
 end.

@@ -31,10 +31,10 @@ unit cui.toolkit.widget;
 interface
 
 uses
-  SysUtils, Generics.Collections,
+  SysUtils, Classes, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.pixels, cui.core.signals,
-  cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
-  cui.platform, cui.platform.events,
+  cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas, cui.graphics.displaylist,
+  cui.platform, cui.platform.events, cui.platform.posix,
   cui.text.layout,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command;
 
@@ -209,6 +209,8 @@ type
     FCommands: TList<TCommand>;
     FPopups: TList<TPopup>;
     FTooltip: TTooltipPopup;
+    FRenderThreads: Int;
+    FBandMinArea: Int;
     FTooltipTimer: TTimerId;
     FTooltipPending: Boolean;
     FPointerPos: TPointF;
@@ -227,6 +229,8 @@ type
     procedure CollectFocusable(W: TWidget; AList: TList<TWidget>);
     procedure MoveFocus(AForward: Boolean);
     procedure PlacePopup(P: TPopup);
+    procedure PaintFrame(C: ICanvas; const D: TRectF);
+    procedure RenderBands(Surface: IPlatformSurface; const Dev: TRectI; const D: TRectF; AThreads: Int);
     procedure HideTooltip();
     procedure ScheduleTooltip();
     procedure ShowTooltipNow();
@@ -281,6 +285,11 @@ type
     property IsClosed: Boolean read FClosed;
     property FrameCount: Int read FFrameCount;
     property Background: TColorRole read FBackground write FBackground;
+    { Threads for large repaints: 0 picks the processor count (up to 4);
+      1 renders on the UI thread only.  The pixels are identical either way. }
+    property RenderThreads: Int read FRenderThreads write FRenderThreads;
+    { Damage below this many device pixels renders on one thread. }
+    property BandMinArea: Int read FBandMinArea write FBandMinArea;
   end;
 
   TApplication = class
@@ -932,6 +941,7 @@ begin
   FTitle := ATitle;
   FCommands := TList<TCommand>.Create();
   FPopups := TList<TPopup>.Create();
+  FBandMinArea := 512 * 512;
   Closed := TNotifySignal.Create();
   FBackground := crWindow;
   FPlatformWindow := AApp.Platform.CreateWindow(DefaultWindowOptions(ATitle, AWidth, AHeight));
@@ -1054,9 +1064,77 @@ begin
   C.Restore();
 end;
 
-procedure TWindow.Frame(ATimestampNs: Int64);
+type
+  { Replays a recorded frame into one horizontal band of the surface. }
+  TBandThread = class(TThread)
+  public
+    List: TDisplayList;
+    Target: TPixelBuffer;
+    Scale: Float32;
+    Band: TRectI;
+  protected
+    procedure Execute; override;
+  end;
+
+procedure TBandThread.Execute;
+var
+  C: TSoftwareCanvas;
+begin
+  C := TSoftwareCanvas.Create(Target, Scale);
+  C.SetDeviceClip(Band);
+  List.Replay(C);
+end;
+
+procedure TWindow.PaintFrame(C: ICanvas; const D: TRectF);
 var
   I: Int;
+begin
+  C.Clear(CurrentTheme().Color(FBackground));
+  PaintWidget(FRoot, C, D);
+  for I := 0 to FPopups.Count - 1 do
+  begin
+    if FPopups[I].FModal then
+      C.FillRect(RectF(0, 0, FSize.Width, FSize.Height), PaintSolid(TColor.Create(0, 0, 0, 64)));
+    PaintWidget(FPopups[I], C, D);
+  end;
+end;
+
+{ Record the frame once, then rasterise horizontal bands of the damage in
+  parallel.  Each band clips exactly as a damage-limited repaint does, so
+  the result matches a single-threaded frame pixel for pixel. }
+procedure TWindow.RenderBands(Surface: IPlatformSurface; const Dev: TRectI; const D: TRectF; AThreads: Int);
+var
+  List: TDisplayList;
+  Rec: TRecordingCanvas;
+  Workers: TList<TBandThread>;
+  T: TBandThread;
+  I, Y0, Y1: Int;
+begin
+  List := TDisplayList.Create();
+  Rec := TRecordingCanvas.Create(List, Surface.ScaleFactor());
+  PaintFrame(Rec, D);
+  Workers := TList<TBandThread>.Create();
+  for I := 0 to AThreads - 1 do
+  begin
+    Y0 := Dev.Top + (Dev.Height * I) div AThreads;
+    Y1 := Dev.Top + (Dev.Height * (I + 1)) div AThreads;
+    if Y1 <= Y0 then
+      Continue;
+    T := TBandThread.Create(True);
+    T.List := List;
+    T.Target := Surface.Pixels();
+    T.Scale := Surface.ScaleFactor();
+    T.Band := RectI(Dev.Left, Int32(Y0), Dev.Width, Int32(Y1 - Y0));
+    Workers.Add(T);
+    T.Start();
+  end;
+  for I := 0 to Workers.Count - 1 do
+    Workers[I].WaitFor();
+end;
+
+procedure TWindow.Frame(ATimestampNs: Int64);
+var
+  I, Threads: Int;
   Surface: IPlatformSurface;
   Canvas: TSoftwareCanvas;
   Dev: TRectI;
@@ -1075,15 +1153,15 @@ begin
   { Repaint whole device pixels covering the damage. }
   Dev := D.ToDeviceBounds(Surface.ScaleFactor()).Intersect(Surface.Pixels().Bounds());
   D := RectF(Dev.Left / FScale, Dev.Top / FScale, Dev.Width / FScale, Dev.Height / FScale);
-  Canvas.SetDeviceClip(Dev);
-  Canvas.Clear(CurrentTheme().Color(FBackground));
-  PaintWidget(FRoot, Canvas, D);
-  for I := 0 to FPopups.Count - 1 do
+  Threads := FRenderThreads;
+  if Threads <= 0 then
+    Threads := MinI(ProcessorCount(), 4);
+  if (Threads > 1) and (Int64(Dev.Width) * Dev.Height >= FBandMinArea) then
+    RenderBands(Surface, Dev, D, Threads)
+  else
   begin
-    if FPopups[I].FModal then
-      Canvas.FillRect(RectF(0, 0, FSize.Width, FSize.Height),
-        PaintSolid(TColor.Create(0, 0, 0, 64)));
-    PaintWidget(FPopups[I], Canvas, D);
+    Canvas.SetDeviceClip(Dev);
+    PaintFrame(Canvas, D);
   end;
   FPlatformWindow.Present(Surface, [Dev]);
   FFrameCount := FFrameCount + 1;

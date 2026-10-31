@@ -59,6 +59,7 @@ type
     procedure TestScrollAreaWheel;
     procedure TestResizeRelayouts;
     procedure TestGoldenGreeter;
+    procedure TestBandedRenderingMatchesGolden;
     procedure TestGoldenGreeterAt2;
     procedure TestGoldenGreeterDark;
   end;
@@ -518,6 +519,24 @@ begin
   D.Resize(500, 220);
   D.RunFrames(1);
   AssertEquals(Float64(500 - 32), Float64(G.NameEdit.Bounds.Width), 0);
+end;
+
+{ Band rendering on four threads must give the same pixels as one. }
+procedure TWidgetTests.TestBandedRenderingMatchesGolden;
+var
+  D: TTestDriver;
+begin
+  D := NewGreeter();
+  D.Window.RenderThreads := 4;
+  D.Window.BandMinArea := 0;
+  D.PressKey(kcTab, []);
+  D.TypeText('Graeme');
+  D.Click(srButton, 'Greet');
+  D.Click(srCheckBox, 'Shout');
+  D.Focus(srTextField, 'Your name');
+  D.Window.InvalidateAll();
+  D.RunFrames(1);
+  CheckGolden(D, 'greeter-1x');
 end;
 
 procedure TWidgetTests.TestGoldenGreeter;

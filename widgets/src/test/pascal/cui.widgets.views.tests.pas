@@ -58,6 +58,7 @@ type
     procedure TestTreeExpandCollapse;
     procedure TestTableSortAndResize;
     procedure TestGoldenViews;
+    procedure TestGoldenViewsBanded;
   end;
 
 implementation
@@ -322,6 +323,28 @@ begin
   FWin.Table.SortBy(1, False);
   D.Focus(srTable, 'Files table');
   D.PressKey(kcDown, []);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'views', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+procedure TViewsTests.TestGoldenViewsBanded;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FWin.RenderThreads := 3;
+  FWin.BandMinArea := 0;
+  D.Perform(srTreeItem, 'src', saPress);
+  FWin.Tree.SetExpanded(FWin.Src, True);
+  FWin.Tree.SetExpanded(FWin.Widgets, True);
+  D.Perform(srTab, 'Table', saPress);
+  FWin.Table.SortBy(1, False);
+  D.Focus(srTable, 'Files table');
+  D.PressKey(kcDown, []);
+  FWin.InvalidateAll();
+  D.RunFrames(1);
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'views', Msg);
   AssertTrue(Msg, Ok);
 end;
