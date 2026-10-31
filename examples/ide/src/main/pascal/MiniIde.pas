@@ -31,7 +31,7 @@ uses
   cui.toolkit.layouts, cui.toolkit.testing,
   cui.widgets.basic, cui.widgets.edit, cui.widgets.controls, cui.widgets.menus,
   cui.widgets.containers, cui.widgets.views, cui.widgets.dialogs, cui.widgets.codeedit,
-  cui.toolkit.atspi,
+  cui.toolkit.atspi, cui.toolkit.nsaccessibility,
   cui.platform.native;
 
 function _PathKind(const Path: string; FollowLinks: Int32): Int32; external name '_PathKind';

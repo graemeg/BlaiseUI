@@ -125,6 +125,9 @@ type
     procedure BeginResize(AEdge: TWindowEdge);
     procedure SetTextInputState(const AState: TTextInputState);
     procedure SetModalParent(AParent: IPlatformWindow);
+    { The native object behind the window for platform integrations (the
+      NSView on Cocoa); nil where there is none to offer. }
+    function NativeHandle(): Pointer;
     procedure Close();
   end;
 

@@ -109,6 +109,7 @@ type
     procedure BeginResize(AEdge: TWindowEdge);
     procedure SetTextInputState(const AState: TTextInputState);
     procedure SetModalParent(AParent: IPlatformWindow);
+    function NativeHandle(): Pointer;
     procedure Close();
     function RunFrame(): Boolean;
     property XId: UInt32 read FId;
@@ -500,6 +501,11 @@ end;
 
 procedure TX11Window.SetTextInputState(const AState: TTextInputState);
 begin
+end;
+
+function TX11Window.NativeHandle(): Pointer;
+begin
+  Result := nil;
 end;
 
 procedure TX11Window.SetModalParent(AParent: IPlatformWindow);

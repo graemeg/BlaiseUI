@@ -103,6 +103,7 @@ type
     procedure BeginResize(AEdge: TWindowEdge);
     procedure SetTextInputState(const AState: TTextInputState);
     procedure SetModalParent(AParent: IPlatformWindow);
+    function NativeHandle(): Pointer;
     procedure Close();
     { Test driver hooks: synthesise what an OS would deliver. }
     procedure InjectPointer(const E: TPointerEvent);
@@ -366,6 +367,11 @@ end;
 procedure THeadlessWindow.SetTextInputState(const AState: TTextInputState);
 begin
   FTextInput := AState;
+end;
+
+function THeadlessWindow.NativeHandle(): Pointer;
+begin
+  Result := nil;
 end;
 
 procedure THeadlessWindow.SetModalParent(AParent: IPlatformWindow);

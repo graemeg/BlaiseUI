@@ -10,5 +10,6 @@
   <moduleDependencies>
     <module>../../widgets</module>
     <module>../../platform-default</module>
+    <module>../../toolkit-cocoa</module>
   </moduleDependencies>
 </project>

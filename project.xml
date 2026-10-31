@@ -25,6 +25,7 @@
     <module>graphics</module>
     <module>text</module>
     <module>toolkit</module>
+    <module>toolkit-cocoa</module>
     <module>widgets</module>
     <module>examples/hello-window</module>
     <module>examples/greeter</module>

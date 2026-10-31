@@ -129,6 +129,7 @@ type
     procedure BeginResize(AEdge: TWindowEdge);
     procedure SetTextInputState(const AState: TTextInputState);
     procedure SetModalParent(AParent: IPlatformWindow);
+    function NativeHandle(): Pointer;
     procedure Close();
     function RunFrame(): Boolean;
     property Configured: Boolean read FConfigured;
@@ -617,6 +618,11 @@ begin
   FTextInputState := AState;
   if (FPlatform <> nil) and (FPlatform.FKeyboardFocus = Self) then
     FPlatform.ApplyTextInputState();
+end;
+
+function TWaylandWindow.NativeHandle(): Pointer;
+begin
+  Result := nil;
 end;
 
 procedure TWaylandWindow.SetModalParent(AParent: IPlatformWindow);

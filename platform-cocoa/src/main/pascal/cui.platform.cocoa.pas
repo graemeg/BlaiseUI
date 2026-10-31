@@ -107,6 +107,7 @@ type
     procedure BeginResize(AEdge: TWindowEdge);
     procedure SetTextInputState(const AState: TTextInputState);
     procedure SetModalParent(AParent: IPlatformWindow);
+    function NativeHandle(): Pointer;
     procedure Close();
     { Called from the Objective-C side. }
     procedure HandleMouse(AEvent: Id; APhase: TPointerPhase; AButton: TMouseButton);
@@ -819,6 +820,11 @@ begin
   InWindow := MsgRectRectId(FView, Sel('convertRect:toView:'),
     NSRectMake(R.Left, R.Top, MaxF(1, R.Width), MaxF(1, R.Height)), nil);
   Result := MsgRectRect(FWindow, Sel('convertRectToScreen:'), InWindow);
+end;
+
+function TCocoaWindow.NativeHandle(): Pointer;
+begin
+  Result := Pointer(FView);
 end;
 
 procedure TCocoaWindow.SetModalParent(AParent: IPlatformWindow);

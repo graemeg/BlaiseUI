@@ -998,9 +998,15 @@ begin
   end;
 end;
 
+var
+  GPrevHook: TApplicationHook;
+
 initialization
+  GPrevHook := ApplicationStarting;
   ApplicationStarting := procedure (AApp: TApplication)
     begin
+      if Assigned(GPrevHook) then
+        GPrevHook(AApp);
       StartAccessibility(AApp);
     end;
 end.
