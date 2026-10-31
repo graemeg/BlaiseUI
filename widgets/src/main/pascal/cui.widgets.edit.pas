@@ -555,9 +555,15 @@ begin
 end;
 
 procedure TTextEditor.BlinkTick();
+var
+  C: TRectF;
+  O: TPointF;
 begin
   FCaretOn := not FCaretOn;
-  Invalidate();
+  { Only the caret changes. }
+  O := TextOrigin();
+  C := Layout().CaretRect(DisplayCaret());
+  InvalidateArea(RectF(O.X + C.Left - 1, O.Y + C.Top, 4, C.Height));
 end;
 
 procedure TTextEditor.RestartBlink();

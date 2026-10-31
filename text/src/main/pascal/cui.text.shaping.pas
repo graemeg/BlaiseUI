@@ -21,6 +21,7 @@ unit cui.text.shaping;
 interface
 
 uses
+  Generics.Collections,
   cui.text.font, cui.text.utf8, cui.text.otlayout;
 
 type
@@ -61,7 +62,23 @@ type
     function Shape(AFace: TFontFace; const AText: string; const AOptions: TShapeOptions): TGlyphRun;
   end;
 
+  { Remembers runs by face, options and text.  Shaping does not depend on
+    the font size (runs are in font units), so labels, row texts and line
+    numbers repainted every frame are shaped once.  Runs are shared: callers
+    must not modify them. }
+  TCachingShaper = class(ITextShaper)
+  private
+    FInner: ITextShaper;
+    FRuns: TDictionary<string, TGlyphRun>;
+  public
+    constructor Create(AInner: ITextShaper);
+    function Shape(AFace: TFontFace; const AText: string; const AOptions: TShapeOptions): TGlyphRun;
+    procedure Clear();
+    function Count(): Int;
+  end;
+
 function DefaultShapeOptions(): TShapeOptions;
+{ The basic shaper behind a run cache. }
 function DefaultShaper(): ITextShaper;
 
 implementation
@@ -78,7 +95,7 @@ end;
 function DefaultShaper(): ITextShaper;
 begin
   if GDefaultShaper = nil then
-    GDefaultShaper := TBasicShaper.Create();
+    GDefaultShaper := TCachingShaper.Create(TBasicShaper.Create());
   Result := GDefaultShaper;
 end;
 
@@ -154,6 +171,42 @@ begin
     Result.Glyphs[Result.Count - 1].XOffset := Buf.XOffsets[K];
     Result.Glyphs[Result.Count - 1].YOffset := Buf.YOffsets[K];
   end;
+end;
+
+const
+  ShapeCacheLimit = 4096;
+
+constructor TCachingShaper.Create(AInner: ITextShaper);
+begin
+  FInner := AInner;
+  FRuns := TDictionary<string, TGlyphRun>.Create();
+end;
+
+function TCachingShaper.Shape(AFace: TFontFace; const AText: string; const AOptions: TShapeOptions): TGlyphRun;
+var
+  Key: string;
+  Flags: Int;
+begin
+  Flags := 0;
+  if AOptions.Kerning then Flags := Flags + 1;
+  if AOptions.Layout then Flags := Flags + 2;
+  Key := IntToStr(AFace.Id) + ':' + IntToStr(Flags) + ':' + AText;
+  if FRuns.TryGetValue(Key, Result) then
+    Exit;
+  Result := FInner.Shape(AFace, AText, AOptions);
+  if FRuns.Count >= ShapeCacheLimit then
+    FRuns.Clear();
+  FRuns.Add(Key, Result);
+end;
+
+procedure TCachingShaper.Clear();
+begin
+  FRuns.Clear();
+end;
+
+function TCachingShaper.Count(): Int;
+begin
+  Result := FRuns.Count;
 end;
 
 end.

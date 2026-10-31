@@ -79,6 +79,8 @@ type
     FUndoCarets, FRedoCarets: TList<TCodePos>;
     FTyping: Boolean;
     FAccessibleName: string;
+    FGutterDigits: Int;
+    FGutterWidth: Float32;
     function LineHeight(): Float32;
     function GutterWidth(): Float32;
     function TextLeft(): Float32;
@@ -109,6 +111,7 @@ type
     function WordLeft(const P: TCodePos): TCodePos;
     function WordRight(const P: TCodePos): TCodePos;
     procedure Changed();
+    procedure InvalidateLine(ALine: Int);
   protected
     procedure Paint(ACanvas: ICanvas); override;
     function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
@@ -419,9 +422,18 @@ begin
 end;
 
 function TCodeEditor.GutterWidth(): Float32;
+var
+  Digits: Int;
 begin
-  Result := CeilI(TTextLine.Create(Theme().Font(tsMonospace), IntToStr(MaxI(1000, Int32(FLines.Count)))).Width()
-    + 2 * GutterPadding);
+  { Measured once per number of digits, not per call. }
+  Digits := Length(IntToStr(MaxI(1000, Int32(FLines.Count))));
+  if Digits <> FGutterDigits then
+  begin
+    FGutterDigits := Digits;
+    FGutterWidth := CeilI(TTextLine.Create(Theme().Font(tsMonospace), IntToStr(MaxI(1000, Int32(FLines.Count)))).Width()
+      + 2 * GutterPadding);
+  end;
+  Result := FGutterWidth;
 end;
 
 function TCodeEditor.TextLeft(): Float32;
@@ -728,8 +740,20 @@ begin
   CaretMoved.Emit();
 end;
 
-procedure TCodeEditor.MoveCaret(const P: TCodePos; AExtend: Boolean; AKeepX: Boolean = False);
+procedure TCodeEditor.InvalidateLine(ALine: Int);
 begin
+  InvalidateArea(RectF(0, ALine * LineHeight() - FScroll.Y, Bounds.Width, LineHeight()));
+end;
+
+procedure TCodeEditor.MoveCaret(const P: TCodePos; AExtend: Boolean; AKeepX: Boolean = False);
+var
+  OldLine: Int;
+  OldScroll: TPointF;
+  HadSelection: Boolean;
+begin
+  OldLine := FCaret.Line;
+  OldScroll := FScroll;
+  HadSelection := HasSelection();
   FCaret := Clamp(P);
   if not AExtend then
     FAnchor := FCaret;
@@ -738,7 +762,15 @@ begin
   FTyping := False;
   EnsureCaretVisible();
   RestartBlink();
-  Invalidate();
+  { Without selections or scrolling only the two caret lines change (the
+    caret, the current-line highlight and the line numbers). }
+  if HadSelection or HasSelection() or (OldScroll.X <> FScroll.X) or (OldScroll.Y <> FScroll.Y) then
+    Invalidate()
+  else
+  begin
+    InvalidateLine(OldLine);
+    InvalidateLine(FCaret.Line);
+  end;
   CaretMoved.Emit();
 end;
 
@@ -1177,7 +1209,7 @@ begin
       if Self <> nil then
       begin
         Self.FCaretOn := not Self.FCaretOn;
-        Self.Invalidate();
+        Self.InvalidateLine(Self.FCaret.Line);
       end;
     end, True);
   FBlinking := True;

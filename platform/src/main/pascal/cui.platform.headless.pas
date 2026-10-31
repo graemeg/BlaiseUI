@@ -341,7 +341,14 @@ procedure THeadlessWindow.Present(ASurface: IPlatformSurface; const ADamage: arr
 var
   R: TRectI;
 begin
-  FFrontBuffer := ASurface.Pixels().Clone();
+  { Copy only the damaged rectangles into the front buffer, as a real
+    compositor would; a size change copies everything. }
+  if (FFrontBuffer = nil) or (FFrontBuffer.Width <> ASurface.Pixels().Width)
+    or (FFrontBuffer.Height <> ASurface.Pixels().Height) then
+    FFrontBuffer := ASurface.Pixels().Clone()
+  else
+    for R in ADamage do
+      FFrontBuffer.CopyRectFrom(ASurface.Pixels(), R);
   FLastDamage.Clear();
   for R in ADamage do
     FLastDamage.Add(R);

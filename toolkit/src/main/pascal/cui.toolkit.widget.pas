@@ -117,6 +117,8 @@ type
       reader or the test driver performs them. }
     function PerformAction(AAction: TSemanticAction): Boolean; virtual;
     procedure Invalidate();
+    { Repaint only part of the widget (local coordinates). }
+    procedure InvalidateArea(const ALocal: TRectF);
     procedure RequestLayout();
     procedure SetFocus();
     function HasFocus(): Boolean;
@@ -743,6 +745,18 @@ begin
     SetFocus();
     Result := True;
   end;
+end;
+
+procedure TWidget.InvalidateArea(const ALocal: TRectF);
+var
+  W: TWindow;
+  O: TPointF;
+begin
+  W := Window();
+  if W = nil then
+    Exit;
+  O := WindowOrigin();
+  W.InvalidateRect(ALocal.Offset(O.X, O.Y).Intersect(WindowBounds()).Inflate(1, 1));
 end;
 
 procedure TWidget.Invalidate();
