@@ -15,6 +15,7 @@ interface
 
 uses
   SysUtils,
+  Numerics.Money,
   cui.core.geometry, cui.core.signals,
   cui.platform.events,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
@@ -216,19 +217,19 @@ end;
 
 procedure TLedgerWindow.AddExpense();
 var
-  Cents: Int64;
+  Amount: TMoney;
 begin
   if Trim(FDescription.Text) = '' then
   begin
     ShowError('Please describe the expense.', FDescription);
     Exit;
   end;
-  if not ParseAmount(FAmount.Text, Cents) then
+  if not ParseAmount(FAmount.Text, FLedger.Currency, Amount) then
   begin
     ShowError('The amount must be a number greater than zero, such as 12.50.', FAmount);
     Exit;
   end;
-  FLedger.Add(Expense(Trim(FDescription.Text), FCategory.SelectedText(), Cents));
+  FLedger.Add(Expense(Trim(FDescription.Text), FCategory.SelectedText(), Amount));
   ShowError('', nil);
   FDescription.Text := '';
   FAmount.Text := '';
@@ -247,7 +248,7 @@ begin
   E := FLedger.Item(Row);
   { The dialog does not block: the procedure runs when it is answered. }
   ShowMessage(Self, 'Delete expense', 'Delete "' + E.Description + '" ('
-    + FormatAmount(E.Cents) + ')?', [dbYes, dbNo],
+    + E.Amount.ToString() + ')?', [dbYes, dbNo],
     procedure [Weak Self] (AResult: TDialogResult)
     begin
       if (Self <> nil) and (AResult = drYes) and (Row < Self.FLedger.Count()) then
@@ -334,7 +335,7 @@ begin
     Name := Name + ' *';
   Title := Name + ' — Pocket Ledger';
   FStatus.SetField(0, IntToStr(FLedger.Count()) + ' expenses');
-  FStatus.SetField(1, 'Total ' + FormatAmount(FLedger.Total()));
+  FStatus.SetField(1, 'Total ' + FLedger.Total().ToString());
   SelectionChanged();
 end;
 

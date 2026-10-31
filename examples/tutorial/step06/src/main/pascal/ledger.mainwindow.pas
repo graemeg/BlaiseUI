@@ -15,6 +15,7 @@ interface
 
 uses
   SysUtils,
+  Numerics.Money,
   cui.core.geometry, cui.core.signals,
   cui.platform.events,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
@@ -186,19 +187,19 @@ end;
 
 procedure TLedgerWindow.AddExpense();
 var
-  Cents: Int64;
+  Amount: TMoney;
 begin
   if Trim(FDescription.Text) = '' then
   begin
     ShowError('Please describe the expense.', FDescription);
     Exit;
   end;
-  if not ParseAmount(FAmount.Text, Cents) then
+  if not ParseAmount(FAmount.Text, FLedger.Currency, Amount) then
   begin
     ShowError('The amount must be a number greater than zero, such as 12.50.', FAmount);
     Exit;
   end;
-  FLedger.Add(Expense(Trim(FDescription.Text), FCategory.SelectedText(), Cents));
+  FLedger.Add(Expense(Trim(FDescription.Text), FCategory.SelectedText(), Amount));
   ShowError('', nil);
   FDescription.Text := '';
   FAmount.Text := '';
@@ -221,7 +222,7 @@ end;
 procedure TLedgerWindow.LedgerChanged();
 begin
   FStatus.SetField(0, IntToStr(FLedger.Count()) + ' expenses');
-  FStatus.SetField(1, 'Total ' + FormatAmount(FLedger.Total()));
+  FStatus.SetField(1, 'Total ' + FLedger.Total().ToString());
   SelectionChanged();
 end;
 

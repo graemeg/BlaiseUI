@@ -14,6 +14,7 @@ interface
 
 uses
   SysUtils,
+  Numerics.Decimal, Numerics.Money,
   cui.core.geometry,
   cui.platform.events,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
@@ -21,6 +22,10 @@ uses
   cui.widgets.basic, cui.widgets.edit, cui.widgets.menus, cui.widgets.views;
 
 const
+  { The ISO-4217 code of the currency amounts are in.  Change it to your
+    own: 'EUR', 'USD', 'ZAR', 'JPY'... }
+  DefaultCurrency = 'GBP';
+
   CategoryCount = 5;
   Categories: array[0..CategoryCount - 1] of string =
     ('Food', 'Transport', 'Home', 'Fun', 'Other');
@@ -43,54 +48,19 @@ type
 
 implementation
 
-{ Parses a positive amount such as 12, 12.5 or 12.50 into cents. }
-function ParseAmount(const AText: string; out ACents: Int64): Boolean;
-var
-  S: string;
-  I, Decimals: Int;
-  Point: Boolean;
+{ Parses a positive amount such as 12, 12.5 or 12.50 in ACurrency.
+  Amounts are rounded to the currency's minor unit (cents, pence...). }
+function ParseAmount(const AText, ACurrency: string; out AAmount: TMoney): Boolean;
 begin
-  ACents := 0;
-  S := Trim(AText);
-  if (Length(S) = 0) or (Length(S) > 12) then
-    Exit(False);
-  Point := False;
-  Decimals := 0;
-  for I := 0 to Length(S) - 1 do
-  begin
-    if (S[I] >= Ord('0')) and (S[I] <= Ord('9')) then
-    begin
-      if Point then
-      begin
-        Decimals := Decimals + 1;
-        if Decimals > 2 then
-          Exit(False);
-      end;
-      ACents := ACents * 10 + (S[I] - Ord('0'));
-    end
-    else if (S[I] = Ord('.')) and not Point then
-      Point := True
-    else
+  AAmount := MoneyZero(ACurrency);
+  try
+    AAmount := MoneyFromStr(Trim(AText), ACurrency);
+  except
+    { Not a number ('thirty'), or too big to hold. }
+    on E: EDecimalError do
       Exit(False);
   end;
-  while Decimals < 2 do
-  begin
-    ACents := ACents * 10;
-    Decimals := Decimals + 1;
-  end;
-  Result := ACents > 0;
-end;
-
-{ Formats cents as an amount with two decimals, such as 12.50. }
-function FormatAmount(ACents: Int64): string;
-var
-  Rest: Int64;
-begin
-  Rest := ACents mod 100;
-  Result := IntToStr(ACents div 100) + '.';
-  if Rest < 10 then
-    Result := Result + '0';
-  Result := Result + IntToStr(Rest);
+  Result := AAmount.Sign() > 0;
 end;
 
 constructor TLedgerWindow.Create(AApp: TApplication);
@@ -188,20 +158,20 @@ end;
 
 procedure TLedgerWindow.AddExpense();
 var
-  Cents: Int64;
+  Amount: TMoney;
 begin
   if Trim(FDescription.Text) = '' then
   begin
     ShowError('Please describe the expense.', FDescription);
     Exit;
   end;
-  if not ParseAmount(FAmount.Text, Cents) then
+  if not ParseAmount(FAmount.Text, DefaultCurrency, Amount) then
   begin
     ShowError('The amount must be a number greater than zero, such as 12.50.', FAmount);
     Exit;
   end;
   FEntries.Add(Trim(FDescription.Text) + '  ·  ' + FCategory.SelectedText() + '  ·  '
-    + FormatAmount(Cents));
+    + Amount.AmountString());
   ShowError('', nil);
   FDescription.Text := '';
   FAmount.Text := '';

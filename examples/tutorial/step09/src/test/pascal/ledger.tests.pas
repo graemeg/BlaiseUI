@@ -15,6 +15,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
+  Numerics.Money,
   cui.graphics.golden,
   cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
@@ -24,7 +25,6 @@ type
   TLedgerDataTests = class(TTestCase)
   published
     procedure TestParseAmount;
-    procedure TestFormatAmount;
     procedure TestTotals;
     procedure TestSaveAndLoad;
   end;
@@ -48,29 +48,32 @@ implementation
 
 { TLedgerDataTests }
 
-procedure TLedgerDataTests.TestParseAmount;
-var
-  C: Int64;
+function Pounds(const AText: string): TMoney;
 begin
-  AssertTrue(ParseAmount('12', C));
-  AssertEquals(Int64(1200), C);
-  AssertTrue(ParseAmount(' 12.5 ', C));
-  AssertEquals(Int64(1250), C);
-  AssertTrue(ParseAmount('0.07', C));
-  AssertEquals(Int64(7), C);
-  AssertFalse('three decimals', ParseAmount('1.005', C));
-  AssertFalse('zero', ParseAmount('0', C));
-  AssertFalse('text', ParseAmount('ten', C));
-  AssertFalse('empty', ParseAmount('', C));
-  AssertFalse('negative', ParseAmount('-3', C));
+  Result := MoneyFromStr(AText, 'GBP');
 end;
 
-procedure TLedgerDataTests.TestFormatAmount;
+procedure TLedgerDataTests.TestParseAmount;
+var
+  M: TMoney;
 begin
-  AssertEquals('0.00', FormatAmount(0));
-  AssertEquals('0.07', FormatAmount(7));
-  AssertEquals('12.50', FormatAmount(1250));
-  AssertEquals('-3.10', FormatAmount(-310));
+  AssertTrue(ParseAmount('12', 'GBP', M));
+  AssertEquals('12.00 GBP', M.ToString());
+  AssertTrue('spaces around', ParseAmount(' 12.5 ', 'GBP', M));
+  AssertEquals('12.50', M.AmountString());
+  { Rounded to whole pence, half to even (banker's rounding). }
+  AssertTrue(ParseAmount('1.005', 'GBP', M));
+  AssertEquals('1.00', M.AmountString());
+  AssertTrue(ParseAmount('1.015', 'GBP', M));
+  AssertEquals('1.02', M.AmountString());
+  { Yen have no minor unit. }
+  AssertTrue(ParseAmount('1500', 'JPY', M));
+  AssertEquals('1500 JPY', M.ToString());
+  AssertFalse('zero', ParseAmount('0', 'GBP', M));
+  AssertFalse('negative', ParseAmount('-3', 'GBP', M));
+  AssertFalse('text', ParseAmount('ten', 'GBP', M));
+  AssertFalse('two points', ParseAmount('4.5.0', 'GBP', M));
+  AssertFalse('empty', ParseAmount('', 'GBP', M));
 end;
 
 procedure TLedgerDataTests.TestTotals;
@@ -78,15 +81,15 @@ var
   L: TLedger;
   Changes: Int;
 begin
-  L := TLedger.Create();
+  L := TLedger.Create('GBP');
   Changes := 0;
   L.Changed.Connect(procedure () begin Changes := Changes + 1; end);
-  L.Add(Expense('Lunch', 'Food', 1250));
-  L.Add(Expense('Bus', 'Transport', 280));
-  L.Add(Expense('Coffee', 'Food', 310));
-  AssertEquals(Int64(1840), L.Total());
-  AssertEquals(Int64(1560), L.TotalFor('Food'));
-  AssertEquals(Int64(0), L.TotalFor('Fun'));
+  L.Add(Expense('Lunch', 'Food', Pounds('12.50')));
+  L.Add(Expense('Bus', 'Transport', Pounds('2.80')));
+  L.Add(Expense('Coffee', 'Food', Pounds('3.10')));
+  AssertEquals('18.40 GBP', L.Total().ToString());
+  AssertTrue(L.TotalFor('Food') = Pounds('15.60'));
+  AssertTrue('no spending yet', L.TotalFor('Fun').IsZero());
   AssertEquals('one signal per change', 3, Changes);
   AssertTrue(L.Modified);
 end;
@@ -97,17 +100,19 @@ var
   Path: string;
 begin
   Path := GetTempDir() + 'pocket-ledger-test.ledger';
-  A := TLedger.Create();
-  A.Add(Expense('Lunch', 'Food', 1250));
-  A.Add(Expense('Concert tickets', 'Fun', 4500));
+  A := TLedger.Create('EUR');
+  A.Add(Expense('Lunch', 'Food', MoneyFromStr('12.50', 'EUR')));
+  A.Add(Expense('Concert tickets', 'Fun', MoneyFromStr('45', 'EUR')));
   A.SaveToFile(Path);
   AssertFalse('saved', A.Modified);
   B := TLedger.Create();
   B.LoadFromFile(Path);
   AssertEquals(2, B.Count());
+  AssertEquals('the currency is in the file', 'EUR', B.Currency);
   AssertEquals('Concert tickets', B.Item(1).Description);
   AssertEquals('Fun', B.Item(1).Category);
-  AssertEquals(Int64(4500), B.Item(1).Cents);
+  AssertEquals('45.00 EUR', B.Item(1).Amount.ToString());
+  AssertEquals('57.50 EUR', B.Total().ToString());
   DeleteFile(Path);
 end;
 
@@ -146,7 +151,7 @@ begin
   AddExpense(D, 'Train ticket', 1, '23.40');
   AssertEquals(1, FWindow.Ledger.Count());
   AssertEquals('Transport', FWindow.Ledger.Item(0).Category);
-  AssertEquals(Int64(2340), FWindow.Ledger.Item(0).Cents);
+  AssertEquals('23.40 GBP', FWindow.Ledger.Item(0).Amount.ToString());
   { What a screen reader would find: the new row, and empty fields ready
     for the next expense. }
   AssertTrue('row shown', D.Exists(srRow, 'Train ticket'));

@@ -16,6 +16,7 @@ interface
 
 uses
   SysUtils,
+  Numerics.Money,
   cui.core.geometry, cui.core.colour, cui.core.signals,
   cui.graphics.paint, cui.graphics.canvas,
   cui.text.layout,
@@ -66,9 +67,9 @@ procedure TCategoryChart.Paint(ACanvas: ICanvas);
 var
   T: TTheme;
   I: Int;
-  Largest, Amount: Int64;
+  Largest, Amount: TMoney;
   BarLeft, BarSpace, W, Y: Float32;
-  Amounts: array[0..CategoryCount - 1] of Int64;
+  Amounts: array[0..CategoryCount - 1] of TMoney;
   Text: TTextLine;
 begin
   T := Theme();
@@ -77,7 +78,7 @@ begin
   Text := TTextLine.Create(T.Font(tsBodyStrong), 'Spending by category');
   Text.DrawAt(ACanvas, PointF(12, 8), PaintSolid(T.Color(crText)));
 
-  Largest := 1;
+  Largest := MoneyZero(FLedger.Currency);
   for I := 0 to CategoryCount - 1 do
   begin
     Amounts[I] := FLedger.TotalFor(Categories[I]);
@@ -93,14 +94,17 @@ begin
     Amount := Amounts[I];
     Text := TTextLine.Create(T.Font(tsBody), Categories[I]);
     Text.DrawAt(ACanvas, PointF(12, Y + 6), PaintSolid(T.Color(crTextSecondary)));
-    { The bar's length is its share of the largest category. }
-    W := Float32(BarSpace * Amount / Largest);
     ACanvas.FillRoundRect(RectF(BarLeft, Y + 4, BarSpace, 24), TCornerRadii.Uniform(4),
       PaintSolid(T.Color(crWindow)));
-    if Amount > 0 then
+    if Amount.Sign() > 0 then
+    begin
+      { The bar's length is its share of the largest category.  Drawing
+        is the one place an amount becomes a floating-point number. }
+      W := Float32(BarSpace * Amount.Amount().ToDouble() / Largest.Amount().ToDouble());
       ACanvas.FillRoundRect(RectF(BarLeft, Y + 4, MaxF(W, 8), 24), TCornerRadii.Uniform(4),
         PaintSolid(TColor.FromHex(BarColours[I])));
-    Text := TTextLine.Create(T.Font(tsCaption), FormatAmount(Amount));
+    end;
+    Text := TTextLine.Create(T.Font(tsCaption), Amount.AmountString());
     Text.DrawAt(ACanvas, PointF(BarLeft + 8, Y + 8), PaintSolid(T.Color(crText)));
   end;
 end;
@@ -118,7 +122,7 @@ begin
   begin
     if I > 0 then
       S := S + ', ';
-    S := S + Categories[I] + ' ' + FormatAmount(FLedger.TotalFor(Categories[I]));
+    S := S + Categories[I] + ' ' + FLedger.TotalFor(Categories[I]).AmountString();
   end;
   ANode.Description := S;
 end;

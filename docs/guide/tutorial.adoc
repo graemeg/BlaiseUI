@@ -16,6 +16,11 @@ image::images/step09.png[The finished Pocket Ledger, in the dark theme]
 Read link:getting-started.adoc[Getting Started] first: it covers setting up
 the compiler and PasBuild, and the concepts this tutorial puts to work.
 
+Along the way the tutorial uses what Blaise's standard library already
+offers rather than reinventing it: `TMoney` for amounts, file streams for
+saving and loading, and generic collections for the data.  Good toolkit
+code is mostly good Blaise code.
+
 == How the tutorial is organised
 
 Every step is a complete, buildable project under `examples/tutorial`:
@@ -274,14 +279,14 @@ Hover over the button for a moment to see its tooltip.
 ----
 procedure TLedgerWindow.AddExpense();
 var
-  Cents: Int64;
+  Amount: TMoney;
 begin
   if Trim(FDescription.Text) = '' then
   begin
     ShowError('Please describe the expense.', FDescription);
     Exit;
   end;
-  if not ParseAmount(FAmount.Text, Cents) then
+  if not ParseAmount(FAmount.Text, DefaultCurrency, Amount) then
   begin
     ShowError('The amount must be a number greater than zero, such as 12.50.', FAmount);
     Exit;
@@ -304,11 +309,47 @@ to the field that needs fixing.  The label uses the theme's error colour:
   FError.Layout.HAlign := alStart;
 ----
 
-TIP: *Money is stored as whole cents*, in an `Int64`.  Binary floating
-point cannot represent 0.10 exactly, so a total of floating-point amounts
-slowly drifts away from the right answer.  `ParseAmount` turns "12.50"
-into 1250, and `FormatAmount` turns it back.  Both are in the step's
-source; they move to a unit of their own in step 4.
+=== Money
+
+Money needs care.  Binary floating point cannot represent 0.10 exactly,
+so a total of `Float64` amounts slowly drifts away from the right answer.
+Blaise's standard library has the right type for it: `TMoney`, in the unit
+`Numerics.Money`.  A `TMoney` is an exact decimal amount tagged with its
+currency (an ISO-4217 code such as `GBP` or `EUR`), and it always holds
+the amount at that currency's minor unit: pence for pounds, none for yen.
+
+`ParseAmount` turns the text in the amount field into a `TMoney`:
+
+[source,pascal]
+----
+function ParseAmount(const AText, ACurrency: string; out AAmount: TMoney): Boolean;
+begin
+  AAmount := MoneyZero(ACurrency);
+  try
+    AAmount := MoneyFromStr(Trim(AText), ACurrency);
+  except
+    { Not a number ('thirty'), or too big to hold. }
+    on E: EDecimalError do
+      Exit(False);
+  end;
+  Result := AAmount.Sign() > 0;
+end;
+----
+
+`MoneyFromStr` raises an `EDecimalError` for text that isn't a number, so
+`ParseAmount` catches exactly that error and reports it as "not valid";
+any other error still surfaces.  An amount with more decimals than the
+currency has is rounded, half to even ("banker's rounding"): 1.005 becomes
+1.00 and 1.015 becomes 1.02, so rounding errors don't all lean one way.
+
+The currency is a constant for now, and moves into the ledger in step 4:
+
+[source,pascal]
+----
+  { The ISO-4217 code of the currency amounts are in.  Change it to your
+    own: 'EUR', 'USD', 'ZAR', 'JPY'... }
+  DefaultCurrency = 'GBP';
+----
 
 === Showing what was added
 
@@ -348,28 +389,30 @@ record, and the ledger is a class that holds them:
 [source,pascal]
 ----
 type
-  { One expense.  Money is held as a whole number of cents: binary
-    floating point cannot represent 0.10 exactly, and sums would drift. }
+  { One expense.  The amount is a TMoney: an exact decimal amount in a
+    currency, so sums never drift the way binary floating point does. }
   TExpense = record
     Description: string;
     Category: string;
-    Cents: Int64;
+    Amount: TMoney;
   end;
 
   TLedger = class
   private
     FItems: TList<TExpense>;
+    FCurrency: string;
   public
     { Fired after any change: an expense added or removed. }
     Changed: TNotifySignal;
-    constructor Create();
+    constructor Create(const ACurrency: string = DefaultCurrency);
     function Count(): Int;
     function Item(AIndex: Int): TExpense;
     procedure Add(const AExpense: TExpense);
     procedure Delete(AIndex: Int);
     procedure Clear();
-    function Total(): Int64;
-    function TotalFor(const ACategory: string): Int64;
+    function Total(): TMoney;
+    function TotalFor(const ACategory: string): TMoney;
+    property Currency: string read FCurrency;
   end;
 ----
 
@@ -385,7 +428,26 @@ begin
 end;
 ----
 
-The categories, `ParseAmount` and `FormatAmount` move here too.
+The ledger keeps its expenses in a `TList<TExpense>`, Blaise's generic
+list, and knows its currency.  Totals add `TMoney` values with the ordinary
+`+` operator, starting from zero in the ledger's currency:
+
+[source,pascal]
+----
+function TLedger.Total(): TMoney;
+var
+  I: Int;
+begin
+  Result := MoneyZero(FCurrency);
+  for I := 0 to FItems.Count - 1 do
+    Result := Result + FItems[I].Amount;
+end;
+----
+
+Adding amounts in two different currencies raises an `EMoneyMismatch`
+error instead of producing a meaningless number.
+
+The categories, `DefaultCurrency` and `ParseAmount` move here too.
 
 === Listening for changes
 
@@ -404,11 +466,12 @@ Now `AddExpense` changes only the data:
 [source,pascal]
 ----
   { Only change the data; LedgerChanged updates the screen. }
-  FLedger.Add(Expense(Trim(FDescription.Text), FCategory.SelectedText(), Cents));
+  FLedger.Add(Expense(Trim(FDescription.Text), FCategory.SelectedText(), Amount));
 ----
 
 and `LedgerChanged` brings the screen up to date: the list, and a new
-status bar showing the count and the total:
+status bar showing the count and the total.  `AmountString` gives an
+amount alone ("64.20"); `ToString` adds the currency ("178.40 GBP"):
 
 [source,pascal]
 ----
@@ -421,10 +484,10 @@ begin
   for I := 0 to FLedger.Count() - 1 do
   begin
     E := FLedger.Item(I);
-    FEntries.Add(E.Description + '  ·  ' + E.Category + '  ·  ' + FormatAmount(E.Cents));
+    FEntries.Add(E.Description + '  ·  ' + E.Category + '  ·  ' + E.Amount.AmountString());
   end;
   FStatus.SetField(0, IntToStr(FLedger.Count()) + ' expenses');
-  FStatus.SetField(1, 'Total ' + FormatAmount(FLedger.Total()));
+  FStatus.SetField(1, 'Total ' + FLedger.Total().ToString());
 end;
 ----
 
@@ -478,7 +541,7 @@ begin
     0: Result := E.Description;
     1: Result := E.Category;
   else
-    Result := FormatAmount(E.Cents);
+    Result := E.Amount.AmountString();
   end;
 end;
 ----
@@ -638,7 +701,7 @@ answers.
 ----
   { The dialog does not block: the procedure runs when it is answered. }
   ShowMessage(Self, 'Delete expense', 'Delete "' + E.Description + '" ('
-    + FormatAmount(E.Cents) + ')?', [dbYes, dbNo],
+    + E.Amount.ToString() + ')?', [dbYes, dbNo],
     procedure [Weak Self] (AResult: TDialogResult)
     begin
       if (Self <> nil) and (AResult = drYes) and (Row < Self.FLedger.Count()) then
@@ -661,31 +724,69 @@ after `ShowMessage` runs straight away.
 
 === Saving and opening
 
-The ledger learns to save itself, one expense per line with tab-separated
-fields, using the standard library's `TStringList`:
+The ledger learns to save itself.  The file is plain text: the currency
+code on the first line, then one expense per line with tab-separated
+fields.
+
+Blaise's `Streams` unit separates *where bytes go* from *how they are
+written*.  A `TFileOutputStream` writes bytes to a file; a `TStreamWriter`
+wraps any output stream and writes lines of text to it.  The same writer
+could write to memory or a network connection instead:
 
 [source,pascal]
 ----
 procedure TLedger.SaveToFile(const APath: string);
 var
-  Lines: TStringList;
+  Writer: TStreamWriter;
   I: Int;
   E: TExpense;
 begin
-  Lines := TStringList.Create();
-  for I := 0 to FItems.Count - 1 do
-  begin
-    E := FItems[I];
-    Lines.Add(E.Description + #9 + E.Category + #9 + FormatAmount(E.Cents));
+  { The writer owns the file stream and closes it with itself.  Close is
+    called explicitly, in a finally block, so that an error while writing
+    the last bytes is reported instead of lost. }
+  Writer := TStreamWriter.Create(TFileOutputStream.Create(APath, fmCreate));
+  try
+    Writer.WriteLine(FCurrency);
+    for I := 0 to FItems.Count - 1 do
+    begin
+      E := FItems[I];
+      Writer.WriteLine(E.Description + #9 + E.Category + #9 + E.Amount.AmountString());
+    end;
+  finally
+    Writer.Close();
   end;
-  Lines.SaveToFile(APath);
   FModified := False;
   Changed.Emit();
 end;
 ----
 
-`LoadFromFile` reads it back, and a new `Modified` property says whether
-there are unsaved changes.
+Reference counting would close the file eventually anyway, but an error
+raised while an object is being destroyed has nowhere to go.  Closing
+explicitly in `finally` means a full disk or a lost connection is
+reported as an `EStreamError` instead of silently losing the file.
+
+Loading mirrors saving, with a `TStreamReader` over a `TFileInputStream`:
+
+[source,pascal]
+----
+  Reader := TStreamReader.Create(TFileInputStream.Create(APath));
+  try
+    FItems.Clear();
+    FCurrency := Trim(Reader.ReadLine());
+    Fields := TStringList.Create();
+    while not Reader.EndOfStream() do
+    begin
+      Fields.Clear();
+      SplitIntoList(Reader.ReadLine(), 9, Fields);
+      if (Fields.Count = 3) and ParseAmount(Fields[2], FCurrency, Amount) then
+        FItems.Add(Expense(Fields[0], Fields[1], Amount));
+    end;
+  finally
+    Reader.Close();
+  end;
+----
+
+A new `Modified` property says whether there are unsaved changes.
 
 The File menu gains *Open*, *Save* and *Save As*.  The file dialog works
 like the message dialog, calling a procedure with the chosen path:
@@ -794,17 +895,24 @@ which have a colour per category:
     Amount := Amounts[I];
     Text := TTextLine.Create(T.Font(tsBody), Categories[I]);
     Text.DrawAt(ACanvas, PointF(12, Y + 6), PaintSolid(T.Color(crTextSecondary)));
-    { The bar's length is its share of the largest category. }
-    W := Float32(BarSpace * Amount / Largest);
     ACanvas.FillRoundRect(RectF(BarLeft, Y + 4, BarSpace, 24), TCornerRadii.Uniform(4),
       PaintSolid(T.Color(crWindow)));
-    if Amount > 0 then
+    if Amount.Sign() > 0 then
+    begin
+      { The bar's length is its share of the largest category.  Drawing
+        is the one place an amount becomes a floating-point number. }
+      W := Float32(BarSpace * Amount.Amount().ToDouble() / Largest.Amount().ToDouble());
       ACanvas.FillRoundRect(RectF(BarLeft, Y + 4, MaxF(W, 8), 24), TCornerRadii.Uniform(4),
         PaintSolid(TColor.FromHex(BarColours[I])));
-    Text := TTextLine.Create(T.Font(tsCaption), FormatAmount(Amount));
+    end;
+    Text := TTextLine.Create(T.Font(tsCaption), Amount.AmountString());
     Text.DrawAt(ACanvas, PointF(BarLeft + 8, Y + 8), PaintSolid(T.Color(crText)));
   end;
 ----
+
+The amounts stay `TMoney` until the last moment: `Amount()` gives the
+exact decimal, and `ToDouble` converts it only to work out a bar's length
+in pixels, where a rounding error of a millionth of a pixel can't matter.
 
 `TTextLine` lays out a line of text in a font, and draws it.  Every
 coordinate is a logical `Float32` unit, so the chart is sharp at any
@@ -829,7 +937,7 @@ begin
   begin
     if I > 0 then
       S := S + ', ';
-    S := S + Categories[I] + ' ' + FormatAmount(FLedger.TotalFor(Categories[I]));
+    S := S + Categories[I] + ' ' + FLedger.TotalFor(Categories[I]).AmountString();
   end;
   ANode.Description := S;
 end;
@@ -896,19 +1004,25 @@ and `src/test/pascal` holds the tests.  There are two kinds.
 ----
 procedure TLedgerDataTests.TestParseAmount;
 var
-  C: Int64;
+  M: TMoney;
 begin
-  AssertTrue(ParseAmount('12', C));
-  AssertEquals(Int64(1200), C);
-  AssertTrue(ParseAmount(' 12.5 ', C));
-  AssertEquals(Int64(1250), C);
-  AssertTrue(ParseAmount('0.07', C));
-  AssertEquals(Int64(7), C);
-  AssertFalse('three decimals', ParseAmount('1.005', C));
-  AssertFalse('zero', ParseAmount('0', C));
-  AssertFalse('text', ParseAmount('ten', C));
-  AssertFalse('empty', ParseAmount('', C));
-  AssertFalse('negative', ParseAmount('-3', C));
+  AssertTrue(ParseAmount('12', 'GBP', M));
+  AssertEquals('12.00 GBP', M.ToString());
+  AssertTrue('spaces around', ParseAmount(' 12.5 ', 'GBP', M));
+  AssertEquals('12.50', M.AmountString());
+  { Rounded to whole pence, half to even (banker's rounding). }
+  AssertTrue(ParseAmount('1.005', 'GBP', M));
+  AssertEquals('1.00', M.AmountString());
+  AssertTrue(ParseAmount('1.015', 'GBP', M));
+  AssertEquals('1.02', M.AmountString());
+  { Yen have no minor unit. }
+  AssertTrue(ParseAmount('1500', 'JPY', M));
+  AssertEquals('1500 JPY', M.ToString());
+  AssertFalse('zero', ParseAmount('0', 'GBP', M));
+  AssertFalse('negative', ParseAmount('-3', 'GBP', M));
+  AssertFalse('text', ParseAmount('ten', 'GBP', M));
+  AssertFalse('two points', ParseAmount('4.5.0', 'GBP', M));
+  AssertFalse('empty', ParseAmount('', 'GBP', M));
 end;
 ----
 
@@ -989,13 +1103,15 @@ the toolkit's main ideas:
 
 * an application, a window and the widget tree (step 1);
 * layouts: boxes and grids, stretch and alignment (steps 1 and 2);
-* signals and commands with platform-aware shortcuts (step 3);
+* signals and commands with platform-aware shortcuts, and exact money
+  with `TMoney` (step 3);
 * a data model that announces changes, kept apart from the interface
   (step 4);
 * a model-driven, sortable table view (step 5);
 * menus, a toolbar and commands that enable and disable themselves
   (step 6);
-* non-blocking dialogs, closures with `[Weak Self]`, and files (step 7);
+* non-blocking dialogs, closures with `[Weak Self]`, and files through
+  Blaise's streams (step 7);
 * a custom widget that measures, paints and describes itself (step 8);
 * the theme, accessibility and headless tests with golden images (step 9).
 

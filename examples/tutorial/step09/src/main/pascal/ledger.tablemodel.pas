@@ -83,7 +83,7 @@ begin
     0: Result := E.Description;
     1: Result := E.Category;
   else
-    Result := FormatAmount(E.Cents);
+    Result := E.Amount.AmountString();
   end;
 end;
 

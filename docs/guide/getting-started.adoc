@@ -353,6 +353,40 @@ write new golden images, and look at them before you commit them.
 Finding controls by their accessible names has a useful side effect: if a
 test cannot find a control, neither can a screen reader.
 
+=== Blaise's standard library
+
+The toolkit covers the user interface; for everything else, reach for
+Blaise's standard library before writing your own.  The units an
+application uses most:
+
+[cols="1,3"]
+|===
+| Unit | Use it for
+
+| `Generics.Collections`
+| `TList<T>`, `TDictionary<K, V>` and friends, for your data.
+
+| `Numerics.Money`, `Numerics.Decimal`
+| `TMoney` for amounts of money (exact, with a currency), `TDecimal` for
+  other exact decimal arithmetic.  Never use floating point for money.
+
+| `Streams`
+| Reading and writing files, memory and network connections, with text
+  readers and writers layered on top.
+
+| `Json.Reader`, `Json.Writer`, `Xml.Reader`, `Xml.Writer`
+| Structured file formats.
+
+| `DateUtils`
+| Dates and times.
+
+| `async.fibers`, `Net.Http.Client`
+| Work that waits (network, files) without freezing the window.
+|===
+
+The link:tutorial.adoc[tutorial] uses `TMoney` for its amounts and streams
+for its files.
+
 == Where to go next
 
 * The link:tutorial.adoc[Pocket Ledger tutorial] builds a complete

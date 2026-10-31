@@ -6,8 +6,8 @@
   See LICENSE file in the project root for full license terms.
 }
 
-{ Pocket Ledger's data: expenses, the ledger that holds them, and money
-  amounts.  Nothing here knows about widgets. }
+{ Pocket Ledger's data: expenses and the ledger that holds them.  Nothing
+  here knows about widgets. }
 
 unit ledger.data;
 
@@ -15,109 +15,78 @@ interface
 
 uses
   SysUtils, Generics.Collections,
+  Numerics.Decimal, Numerics.Money,
   cui.core.signals;
 
 const
+  { The ISO-4217 code of the currency new ledgers use.  Change it to your
+    own: 'EUR', 'USD', 'ZAR', 'JPY'... }
+  DefaultCurrency = 'GBP';
+
   CategoryCount = 5;
   Categories: array[0..CategoryCount - 1] of string =
     ('Food', 'Transport', 'Home', 'Fun', 'Other');
 
 type
-  { One expense.  Money is held as a whole number of cents: binary
-    floating point cannot represent 0.10 exactly, and sums would drift. }
+  { One expense.  The amount is a TMoney: an exact decimal amount in a
+    currency, so sums never drift the way binary floating point does. }
   TExpense = record
     Description: string;
     Category: string;
-    Cents: Int64;
+    Amount: TMoney;
   end;
 
   TLedger = class
   private
     FItems: TList<TExpense>;
+    FCurrency: string;
   public
     { Fired after any change: an expense added or removed. }
     Changed: TNotifySignal;
-    constructor Create();
+    constructor Create(const ACurrency: string = DefaultCurrency);
     function Count(): Int;
     function Item(AIndex: Int): TExpense;
     procedure Add(const AExpense: TExpense);
     procedure Delete(AIndex: Int);
     procedure Clear();
-    function Total(): Int64;
-    function TotalFor(const ACategory: string): Int64;
+    function Total(): TMoney;
+    function TotalFor(const ACategory: string): TMoney;
+    property Currency: string read FCurrency;
   end;
 
-{ Parses a positive amount such as 12, 12.5 or 12.50 into cents. }
-function ParseAmount(const AText: string; out ACents: Int64): Boolean;
-{ Formats cents as an amount with two decimals, such as 12.50. }
-function FormatAmount(ACents: Int64): string;
-function Expense(const ADescription, ACategory: string; ACents: Int64): TExpense;
+{ Parses a positive amount such as 12, 12.5 or 12.50 in ACurrency.
+  Amounts are rounded to the currency's minor unit (cents, pence...). }
+function ParseAmount(const AText, ACurrency: string; out AAmount: TMoney): Boolean;
+function Expense(const ADescription, ACategory: string; const AAmount: TMoney): TExpense;
 
 implementation
 
-function Expense(const ADescription, ACategory: string; ACents: Int64): TExpense;
+function Expense(const ADescription, ACategory: string; const AAmount: TMoney): TExpense;
 begin
   Result.Description := ADescription;
   Result.Category := ACategory;
-  Result.Cents := ACents;
+  Result.Amount := AAmount;
 end;
 
-function ParseAmount(const AText: string; out ACents: Int64): Boolean;
-var
-  S: string;
-  I, Decimals: Int;
-  Point: Boolean;
+function ParseAmount(const AText, ACurrency: string; out AAmount: TMoney): Boolean;
 begin
-  ACents := 0;
-  S := Trim(AText);
-  if (Length(S) = 0) or (Length(S) > 12) then
-    Exit(False);
-  Point := False;
-  Decimals := 0;
-  for I := 0 to Length(S) - 1 do
-  begin
-    if (S[I] >= Ord('0')) and (S[I] <= Ord('9')) then
-    begin
-      if Point then
-      begin
-        Decimals := Decimals + 1;
-        if Decimals > 2 then
-          Exit(False);
-      end;
-      ACents := ACents * 10 + (S[I] - Ord('0'));
-    end
-    else if (S[I] = Ord('.')) and not Point then
-      Point := True
-    else
+  AAmount := MoneyZero(ACurrency);
+  try
+    AAmount := MoneyFromStr(Trim(AText), ACurrency);
+  except
+    { Not a number ('thirty'), or too big to hold. }
+    on E: EDecimalError do
       Exit(False);
   end;
-  while Decimals < 2 do
-  begin
-    ACents := ACents * 10;
-    Decimals := Decimals + 1;
-  end;
-  Result := ACents > 0;
-end;
-
-function FormatAmount(ACents: Int64): string;
-var
-  Units, Rest: Int64;
-begin
-  Units := Abs(ACents) div 100;
-  Rest := Abs(ACents) mod 100;
-  Result := IntToStr(Units) + '.';
-  if Rest < 10 then
-    Result := Result + '0';
-  Result := Result + IntToStr(Rest);
-  if ACents < 0 then
-    Result := '-' + Result;
+  Result := AAmount.Sign() > 0;
 end;
 
 { TLedger }
 
-constructor TLedger.Create();
+constructor TLedger.Create(const ACurrency: string);
 begin
   FItems := TList<TExpense>.Create();
+  FCurrency := ACurrency;
   Changed := TNotifySignal.Create();
 end;
 
@@ -149,23 +118,23 @@ begin
   Changed.Emit();
 end;
 
-function TLedger.Total(): Int64;
+function TLedger.Total(): TMoney;
 var
   I: Int;
 begin
-  Result := 0;
+  Result := MoneyZero(FCurrency);
   for I := 0 to FItems.Count - 1 do
-    Result := Result + FItems[I].Cents;
+    Result := Result + FItems[I].Amount;
 end;
 
-function TLedger.TotalFor(const ACategory: string): Int64;
+function TLedger.TotalFor(const ACategory: string): TMoney;
 var
   I: Int;
 begin
-  Result := 0;
+  Result := MoneyZero(FCurrency);
   for I := 0 to FItems.Count - 1 do
     if FItems[I].Category = ACategory then
-      Result := Result + FItems[I].Cents;
+      Result := Result + FItems[I].Amount;
 end;
 
 end.
