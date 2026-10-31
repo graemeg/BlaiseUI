@@ -47,10 +47,12 @@ blaise --source src/main/pascal/HelloWindow.pas \
 ----
 
 or `pasbuild compile -m example-hello-window --compiler <blaise>`.  The
-compiler needs the patches in link:blaise-patches/README.adoc[Blaise
-patches]; patch 0003 (cloning indirect calls) affects every target, patches
-0001 and 0002 are x86-64 fixes whose arm64 equivalents have not been
-checked.
+Cocoa code builds with an unpatched v0.16.0-pre compiler (it avoids the
+`F()(args)` pattern that patch 0003 fixes).  Patches 0001 and 0002 fix
+x86-64 code generation; whether arm64 has the same bugs has not been
+checked, so if the demo misbehaves (wrong sizes, garbled coordinates), try
+the reproductions in link:blaise-patches/README.adoc[Blaise patches] on the
+Mac first.
 
 From Linux: add `--target macos-arm64` to the command above.
 

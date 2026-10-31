@@ -386,7 +386,7 @@ var
 begin
   PB := Send(Cls('NSPasteboard'), 'generalPasteboard');
   Send(PB, 'clearContents');
-  Ok := MsgIdIdId()(PB, Sel('setString:forType:'), NSStr(AText), NSStr('public.utf8-plain-text'));
+  Ok := MsgIdIdId(PB, Sel('setString:forType:'), NSStr(AText), NSStr('public.utf8-plain-text'));
 end;
 
 { ------------------------------------------------------------------------
@@ -405,7 +405,7 @@ begin
   if AOptions.Resizable then
     Style := Style or NSWindowStyleMaskResizable;
   R := NSRectMake(200, 200, AOptions.Size.Width, AOptions.Size.Height);
-  FWindow := MsgInitWindow()(Send(Cls('NSWindow'), 'alloc'), Sel('initWithContentRect:styleMask:backing:defer:'),
+  FWindow := MsgInitWindow(Send(Cls('NSWindow'), 'alloc'), Sel('initWithContentRect:styleMask:backing:defer:'),
     R, Style, NSBackingStoreBuffered, False);
   SendBool(FWindow, 'setReleasedWhenClosed:', False);
   SendBool(FWindow, 'setAcceptsMouseMovedEvents:', True);
@@ -433,7 +433,7 @@ procedure TCocoaWindow.UpdateSizeFromView();
 var
   B: NSRect;
 begin
-  B := MsgRect()(FView, Sel('bounds'));
+  B := MsgRect(FView, Sel('bounds'));
   FSize := SizeF(Float32(B.Width), Float32(B.Height));
 end;
 
@@ -477,7 +477,7 @@ var
 begin
   S.Width := ASize.Width;
   S.Height := ASize.Height;
-  MsgVoidSize()(FWindow, Sel('setContentSize:'), S);
+  MsgVoidSize(FWindow, Sel('setContentSize:'), S);
   HandleResize();
 end;
 
@@ -492,7 +492,7 @@ var
 begin
   P.X := APos.X;
   P.Y := APos.Y;
-  TMsgVoidPoint(MsgSendPtr)(FWindow, Sel('setFrameTopLeftPoint:'), P);
+  MsgVoidPoint(FWindow, Sel('setFrameTopLeftPoint:'), P);
 end;
 
 procedure TCocoaWindow.SetState(AState: TWindowState);
@@ -512,18 +512,18 @@ var
 begin
   S.Width := AMin.Width;
   S.Height := AMin.Height;
-  MsgVoidSize()(FWindow, Sel('setContentMinSize:'), S);
+  MsgVoidSize(FWindow, Sel('setContentMinSize:'), S);
   if (AMax.Width > 0) and (AMax.Height > 0) then
   begin
     S.Width := AMax.Width;
     S.Height := AMax.Height;
-    MsgVoidSize()(FWindow, Sel('setContentMaxSize:'), S);
+    MsgVoidSize(FWindow, Sel('setContentMaxSize:'), S);
   end;
 end;
 
 function TCocoaWindow.ScaleFactor(): Float32;
 begin
-  Result := Float32(MsgF64()(FWindow, Sel('backingScaleFactor')));
+  Result := Float32(MsgF64(FWindow, Sel('backingScaleFactor')));
   if Result <= 0 then
     Result := 1;
 end;
@@ -556,7 +556,7 @@ begin
   Image := CGImageCreate(UInt(Px.Width), UInt(Px.Height), 8, 32, UInt(Px.StrideBytes()), Space,
     BitmapInfoBGRAPremul, Provider, nil, False, 0);
   Layer := Send(FView, 'layer');
-  MsgVoidF64()(Layer, Sel('setContentsScale:'), ScaleFactor());
+  MsgVoidF64(Layer, Sel('setContentsScale:'), ScaleFactor());
   SendV1(Layer, 'setContents:', Image);
   CFRelease(Image);
   CFRelease(Space);
@@ -611,7 +611,7 @@ function ModifiersOf(AEvent: Id): TModifiers;
 var
   F: UInt64;
 begin
-  F := UInt64(MsgInt()(AEvent, Sel('modifierFlags')));
+  F := UInt64(MsgInt(AEvent, Sel('modifierFlags')));
   Result := [];
   if (F and NSEventModifierFlagShift) <> 0 then Result := Result + [mdShift];
   { Command is the primary shortcut modifier on macOS; it maps to Super,
@@ -630,8 +630,8 @@ var
 begin
   if FSink = nil then
     Exit;
-  WinPt := MsgPoint()(AEvent, Sel('locationInWindow'));
-  Pt := MsgPointIdPoint()(FView, Sel('convertPoint:fromView:'), WinPt, nil);
+  WinPt := MsgPoint(AEvent, Sel('locationInWindow'));
+  Pt := MsgPointIdPoint(FView, Sel('convertPoint:fromView:'), WinPt, nil);
   if APhase = ppDown then
     FButtons := FButtons + [AButton]
   else if APhase = ppUp then
@@ -639,9 +639,9 @@ begin
   E := PointerEvent(APhase, PointF(Float32(Pt.X), Float32(Pt.Y)), AButton);
   E.Buttons := FButtons;
   E.Modifiers := ModifiersOf(AEvent);
-  EvType := MsgInt()(AEvent, Sel('type'));
+  EvType := MsgInt(AEvent, Sel('type'));
   if (APhase = ppDown) or (APhase = ppUp) then
-    E.ClickCount := Int32(MsgInt()(AEvent, Sel('clickCount')));
+    E.ClickCount := Int32(MsgInt(AEvent, Sel('clickCount')));
   E.TimestampNs := FPlatform.NowNs();
   if EvType < 0 then
     Exit;
@@ -657,11 +657,11 @@ var
 begin
   if FSink = nil then
     Exit;
-  WinPt := MsgPoint()(AEvent, Sel('locationInWindow'));
-  Pt := MsgPointIdPoint()(FView, Sel('convertPoint:fromView:'), WinPt, nil);
-  Precise := MsgBool()(AEvent, Sel('hasPreciseScrollingDeltas'));
-  DX := MsgF64()(AEvent, Sel('scrollingDeltaX'));
-  DY := MsgF64()(AEvent, Sel('scrollingDeltaY'));
+  WinPt := MsgPoint(AEvent, Sel('locationInWindow'));
+  Pt := MsgPointIdPoint(FView, Sel('convertPoint:fromView:'), WinPt, nil);
+  Precise := MsgBool(AEvent, Sel('hasPreciseScrollingDeltas'));
+  DX := MsgF64(AEvent, Sel('scrollingDeltaX'));
+  DY := MsgF64(AEvent, Sel('scrollingDeltaY'));
   if not Precise then
   begin
     { Line deltas: one notch scrolls three lines of about 16 points. }
@@ -721,10 +721,10 @@ var
 begin
   if FSink = nil then
     Exit;
-  Code := MsgUInt16()(AEvent, Sel('keyCode'));
+  Code := MsgUInt16(AEvent, Sel('keyCode'));
   E := KeyEvent(APhase, KeyCodeOfMac(Code));
   E.Modifiers := ModifiersOf(AEvent);
-  E.IsRepeat := (APhase = kpDown) and MsgBool()(AEvent, Sel('isARepeat'));
+  E.IsRepeat := (APhase = kpDown) and MsgBool(AEvent, Sel('isARepeat'));
   E.PhysicalKey := Code;
   E.TimestampNs := FPlatform.NowNs();
   if E.Key = kcCharacter then
@@ -802,10 +802,10 @@ begin
     Exit;
   P.X := 0;
   P.Y := 0;
-  Ev := MsgOtherEvent()(Cls('NSEvent'),
+  Ev := MsgOtherEvent(Cls('NSEvent'),
     Sel('otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:'),
     NSEventTypeApplicationDefined, P, 0, 0, 0, nil, 0, 0, 0);
-  MsgVoidIdBool()(GPlatform.FApp, Sel('postEvent:atStart:'), Ev, False);
+  MsgVoidIdBool(GPlatform.FApp, Sel('postEvent:atStart:'), Ev, False);
 end;
 
 function CreateCocoaPlatform(): TCocoaPlatform;
@@ -892,11 +892,11 @@ var
   F: NSRect;
 begin
   Scr := Send(Cls('NSScreen'), 'mainScreen');
-  F := MsgRect()(Scr, Sel('frame'));
+  F := MsgRect(Scr, Sel('frame'));
   Result.Bounds := RectF(Float32(F.X), Float32(F.Y), Float32(F.Width), Float32(F.Height));
-  F := MsgRect()(Scr, Sel('visibleFrame'));
+  F := MsgRect(Scr, Sel('visibleFrame'));
   Result.WorkArea := RectF(Float32(F.X), Float32(F.Y), Float32(F.Width), Float32(F.Height));
-  Result.ScaleFactor := Float32(MsgF64()(Scr, Sel('backingScaleFactor')));
+  Result.ScaleFactor := Float32(MsgF64(Scr, Sel('backingScaleFactor')));
 end;
 
 function TCocoaPlatform.Clipboard(AKind: TClipboardKind): IPlatformClipboard;
@@ -917,7 +917,7 @@ begin
   Style := FromNSStr(Send1(Send(Cls('NSUserDefaults'), 'standardUserDefaults'), 'stringForKey:',
     NSStr('AppleInterfaceStyle')));
   Result.DarkMode := Style = 'Dark';
-  Result.DoubleClickTimeMs := Int32(Trunc(MsgF64()(Cls('NSEvent'), Sel('doubleClickInterval')) * 1000));
+  Result.DoubleClickTimeMs := Int32(Trunc(MsgF64(Cls('NSEvent'), Sel('doubleClickInterval')) * 1000));
 end;
 
 function TCocoaPlatform.Capabilities(): TPlatformCapabilities;
@@ -956,14 +956,14 @@ var
   Until_, Ev, Pool: Id;
 begin
   Pool := Send(Send(Cls('NSAutoreleasePool'), 'alloc'), 'init');
-  Until_ := MsgIdF64()(Cls('NSDate'), Sel('dateWithTimeIntervalSinceNow:'), ATimeoutSeconds);
-  Ev := MsgNextEvent()(FApp, Sel('nextEventMatchingMask:untilDate:inMode:dequeue:'),
+  Until_ := MsgIdF64(Cls('NSDate'), Sel('dateWithTimeIntervalSinceNow:'), ATimeoutSeconds);
+  Ev := MsgNextEvent(FApp, Sel('nextEventMatchingMask:untilDate:inMode:dequeue:'),
     High(UInt64), Until_, FRunMode, True);
   while Ev <> nil do
   begin
     SendV1(FApp, 'sendEvent:', Ev);
     Until_ := Send(Cls('NSDate'), 'distantPast');
-    Ev := MsgNextEvent()(FApp, Sel('nextEventMatchingMask:untilDate:inMode:dequeue:'),
+    Ev := MsgNextEvent(FApp, Sel('nextEventMatchingMask:untilDate:inMode:dequeue:'),
       High(UInt64), Until_, FRunMode, True);
   end;
   SendV(FApp, 'updateWindows');

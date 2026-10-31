@@ -99,6 +99,34 @@ var
   CGDataProviderCreateWithCFData: TCGDataProviderCreateWithCFData;
   CGImageCreate: TCGImageCreate;
   CFRelease: TCFRelease;
+  { Typed views of objc_msgSend, set by LoadCocoa.  They are variables
+    rather than functions returning the pointer because calling a function
+    result, F()(args), inside a method crashes Blaise v0.16.0-pre without
+    patch 0003 (docs/blaise-patches/README.adoc). }
+  MsgId: TMsgId;
+  MsgIdId: TMsgIdId;
+  MsgIdIdId: TMsgIdIdId;
+  MsgVoid: TMsgVoid;
+  MsgVoidId: TMsgVoidId;
+  MsgVoidIdBool: TMsgVoidIdBool;
+  MsgVoidBool: TMsgVoidBool;
+  MsgVoidInt: TMsgVoidInt;
+  MsgVoidF64: TMsgVoidF64;
+  MsgVoidSize: TMsgVoidSize;
+  MsgBool: TMsgBool;
+  MsgInt: TMsgInt;
+  MsgUInt16: TMsgUInt16;
+  MsgF64: TMsgF64;
+  MsgPoint: TMsgPoint;
+  MsgRect: TMsgRect;
+  MsgPointIdPoint: TMsgPointIdPoint;
+  MsgIdF64: TMsgIdF64;
+  MsgIdPChar: TMsgIdPChar;
+  MsgPChar: TMsgPChar;
+  MsgInitWindow: TMsgInitWindow;
+  MsgNextEvent: TMsgNextEvent;
+  MsgOtherEvent: TMsgOtherEvent;
+  MsgVoidPoint: TMsgVoidPoint;
 
 { Load libobjc, AppKit, CoreGraphics and CoreFoundation.  Returns False
   (with AError set) when not running on macOS or a symbol is missing. }
@@ -109,30 +137,6 @@ function Sel(const AName: string): TSel;
 function NSStr(const S: string): Id;
 function FromNSStr(AStr: Id): string;
 
-{ Typed views of objc_msgSend. }
-function MsgId(): TMsgId;
-function MsgIdId(): TMsgIdId;
-function MsgIdIdId(): TMsgIdIdId;
-function MsgVoid(): TMsgVoid;
-function MsgVoidId(): TMsgVoidId;
-function MsgVoidIdBool(): TMsgVoidIdBool;
-function MsgVoidBool(): TMsgVoidBool;
-function MsgVoidInt(): TMsgVoidInt;
-function MsgVoidF64(): TMsgVoidF64;
-function MsgVoidSize(): TMsgVoidSize;
-function MsgBool(): TMsgBool;
-function MsgInt(): TMsgInt;
-function MsgUInt16(): TMsgUInt16;
-function MsgF64(): TMsgF64;
-function MsgPoint(): TMsgPoint;
-function MsgRect(): TMsgRect;
-function MsgPointIdPoint(): TMsgPointIdPoint;
-function MsgIdF64(): TMsgIdF64;
-function MsgIdPChar(): TMsgIdPChar;
-function MsgPChar(): TMsgPChar;
-function MsgInitWindow(): TMsgInitWindow;
-function MsgNextEvent(): TMsgNextEvent;
-function MsgOtherEvent(): TMsgOtherEvent;
 
 { Shorthands for the most common sends. }
 function Send(R: Id; const ASel: string): Id;
@@ -183,6 +187,30 @@ begin
   objc_registerClassPair := TRegisterClassPair(Need(GObjc, 'objc_registerClassPair', AError));
   class_addMethod := TClassAddMethod(Need(GObjc, 'class_addMethod', AError));
   MsgSendPtr := Need(GObjc, 'objc_msgSend', AError);
+  MsgId := TMsgId(MsgSendPtr);
+  MsgIdId := TMsgIdId(MsgSendPtr);
+  MsgIdIdId := TMsgIdIdId(MsgSendPtr);
+  MsgVoid := TMsgVoid(MsgSendPtr);
+  MsgVoidId := TMsgVoidId(MsgSendPtr);
+  MsgVoidIdBool := TMsgVoidIdBool(MsgSendPtr);
+  MsgVoidBool := TMsgVoidBool(MsgSendPtr);
+  MsgVoidInt := TMsgVoidInt(MsgSendPtr);
+  MsgVoidF64 := TMsgVoidF64(MsgSendPtr);
+  MsgVoidSize := TMsgVoidSize(MsgSendPtr);
+  MsgBool := TMsgBool(MsgSendPtr);
+  MsgInt := TMsgInt(MsgSendPtr);
+  MsgUInt16 := TMsgUInt16(MsgSendPtr);
+  MsgF64 := TMsgF64(MsgSendPtr);
+  MsgPoint := TMsgPoint(MsgSendPtr);
+  MsgRect := TMsgRect(MsgSendPtr);
+  MsgPointIdPoint := TMsgPointIdPoint(MsgSendPtr);
+  MsgIdF64 := TMsgIdF64(MsgSendPtr);
+  MsgIdPChar := TMsgIdPChar(MsgSendPtr);
+  MsgPChar := TMsgPChar(MsgSendPtr);
+  MsgInitWindow := TMsgInitWindow(MsgSendPtr);
+  MsgNextEvent := TMsgNextEvent(MsgSendPtr);
+  MsgOtherEvent := TMsgOtherEvent(MsgSendPtr);
+  MsgVoidPoint := TMsgVoidPoint(MsgSendPtr);
   CGColorSpaceCreateDeviceRGB := TCGColorSpaceCreateDeviceRGB(
     Need(GCoreGraphics, 'CGColorSpaceCreateDeviceRGB', AError));
   CGDataProviderCreateWithCFData := TCGDataProviderCreateWithCFData(
@@ -203,63 +231,40 @@ begin
   Result := sel_registerName(PChar(AName));
 end;
 
-function MsgId(): TMsgId; begin Result := TMsgId(MsgSendPtr); end;
-function MsgIdId(): TMsgIdId; begin Result := TMsgIdId(MsgSendPtr); end;
-function MsgIdIdId(): TMsgIdIdId; begin Result := TMsgIdIdId(MsgSendPtr); end;
-function MsgVoid(): TMsgVoid; begin Result := TMsgVoid(MsgSendPtr); end;
-function MsgVoidId(): TMsgVoidId; begin Result := TMsgVoidId(MsgSendPtr); end;
-function MsgVoidIdBool(): TMsgVoidIdBool; begin Result := TMsgVoidIdBool(MsgSendPtr); end;
-function MsgVoidBool(): TMsgVoidBool; begin Result := TMsgVoidBool(MsgSendPtr); end;
-function MsgVoidInt(): TMsgVoidInt; begin Result := TMsgVoidInt(MsgSendPtr); end;
-function MsgVoidF64(): TMsgVoidF64; begin Result := TMsgVoidF64(MsgSendPtr); end;
-function MsgVoidSize(): TMsgVoidSize; begin Result := TMsgVoidSize(MsgSendPtr); end;
-function MsgBool(): TMsgBool; begin Result := TMsgBool(MsgSendPtr); end;
-function MsgInt(): TMsgInt; begin Result := TMsgInt(MsgSendPtr); end;
-function MsgUInt16(): TMsgUInt16; begin Result := TMsgUInt16(MsgSendPtr); end;
-function MsgF64(): TMsgF64; begin Result := TMsgF64(MsgSendPtr); end;
-function MsgPoint(): TMsgPoint; begin Result := TMsgPoint(MsgSendPtr); end;
-function MsgRect(): TMsgRect; begin Result := TMsgRect(MsgSendPtr); end;
-function MsgPointIdPoint(): TMsgPointIdPoint; begin Result := TMsgPointIdPoint(MsgSendPtr); end;
-function MsgIdF64(): TMsgIdF64; begin Result := TMsgIdF64(MsgSendPtr); end;
-function MsgIdPChar(): TMsgIdPChar; begin Result := TMsgIdPChar(MsgSendPtr); end;
-function MsgPChar(): TMsgPChar; begin Result := TMsgPChar(MsgSendPtr); end;
-function MsgInitWindow(): TMsgInitWindow; begin Result := TMsgInitWindow(MsgSendPtr); end;
-function MsgNextEvent(): TMsgNextEvent; begin Result := TMsgNextEvent(MsgSendPtr); end;
-function MsgOtherEvent(): TMsgOtherEvent; begin Result := TMsgOtherEvent(MsgSendPtr); end;
 
 function Send(R: Id; const ASel: string): Id;
 begin
-  Result := MsgId()(R, Sel(ASel));
+  Result := MsgId(R, Sel(ASel));
 end;
 
 function Send1(R: Id; const ASel: string; A: Id): Id;
 begin
-  Result := MsgIdId()(R, Sel(ASel), A);
+  Result := MsgIdId(R, Sel(ASel), A);
 end;
 
 procedure SendV(R: Id; const ASel: string);
 begin
-  MsgVoid()(R, Sel(ASel));
+  MsgVoid(R, Sel(ASel));
 end;
 
 procedure SendV1(R: Id; const ASel: string; A: Id);
 begin
-  MsgVoidId()(R, Sel(ASel), A);
+  MsgVoidId(R, Sel(ASel), A);
 end;
 
 procedure SendBool(R: Id; const ASel: string; A: Boolean);
 begin
-  MsgVoidBool()(R, Sel(ASel), A);
+  MsgVoidBool(R, Sel(ASel), A);
 end;
 
 procedure SendInt(R: Id; const ASel: string; A: Int64);
 begin
-  MsgVoidInt()(R, Sel(ASel), A);
+  MsgVoidInt(R, Sel(ASel), A);
 end;
 
 function NSStr(const S: string): Id;
 begin
-  Result := MsgIdPChar()(Cls('NSString'), Sel('stringWithUTF8String:'), PChar(S));
+  Result := MsgIdPChar(Cls('NSString'), Sel('stringWithUTF8String:'), PChar(S));
 end;
 
 function FromNSStr(AStr: Id): string;
@@ -268,7 +273,7 @@ var
 begin
   if AStr = nil then
     Exit('');
-  P := MsgPChar()(AStr, Sel('UTF8String'));
+  P := MsgPChar(AStr, Sel('UTF8String'));
   if P = nil then
     Exit('');
   Result := string(P);
