@@ -45,6 +45,39 @@ path already did.
 The arm64 backend was not checked (no arm64 host in the session); the same
 reproduction should be run there.
 
+== x86-64: a record-returning call that reads its destination in an argument expression
+
+*Status:* fixed by `0002-x86_64-sret-destination-read-by-argument-expression.patch`;
+the toolkit is built with a compiler that has it.
+
+For `X := F(...)` where `F` returns a record through a hidden result pointer,
+the destination `X` is zeroed before the arguments are evaluated.
+`CallAliasesDestVar` detects the aliasing only when an argument is the bare
+identifier `X`, so an argument such as `X.Left - 1` or `X.Right()` read the
+already-zeroed destination.  It went unnoticed with globals in a quick test;
+it reproduces with locals:
+
+[source,pascal]
+----
+procedure TBox.Run();
+var
+  B: TRectI;
+begin
+  B := RectI(2, 2, 20, 20);
+  B := TRectI.FromEdges(B.Left - 15, B.Top - 15, B.Right() + 15, B.Bottom() + 15);
+  { B is [-15,-15 30x30]; expected [-13,-13 50x50] }
+end;
+----
+
+The patch keeps the bare-identifier test and treats every argument that is
+not a literal or another identifier as a possible alias, sending the call
+through the existing temporary-result path ("biasing towards True is always
+correct", as the routine's comment says).  A precise version would walk the
+argument expression for a reference to the destination.
+
+Both patches were checked by building the compiler with itself (stage 2)
+and compiling `hello.pas` with the result.
+
 == `[Weak]` on a field of a generic class is ignored
 
 *Status:* open; worked around.
@@ -98,3 +131,29 @@ directories under `<unitPaths>`, as Blaise's own stdlib module does.
 
 A parameter default must be a literal or named constant, and `[]` is not
 accepted (`AModifiers: TModifiers = []`).  Use an overload instead.
+
+== Porting note: pointer arithmetic is byte-addressed
+
+Not a bug: Blaise adds the integer to a typed pointer in *bytes*
+(docs/language-rationale.adoc in the Blaise repository), unlike FPC, which
+scales by the element size.  `P + X` on a `^UInt32` must be written
+`P + X * 4`.  Pointer indexing (`P[I]`) is not available.
+
+== PasBuild reports success when Blaise fails a library bootstrap
+
+*Status:* open (PasBuild or Blaise exit code); worked around.
+
+When the generated bootstrap program of a library module fails to compile,
+`pasbuild compile` can still print `BUILD SUCCESS` (seen with an
+`EImportError`).  The development wrapper used in this repository scans
+every `target/pasbuild-status/*/compiler.log` for errors after a build.
+
+== A generic type alias cannot be imported from another unit
+
+*Status:* open; worked around.
+
+`TContours = TList<TContour>;` in a unit's interface fails in a dependent
+unit with `EImportError: Type alias TContours = TList<TContour>: base not
+found`.  Declaring `TContours = class(TList<TContour>) end;` compiles but
+the inherited members are then not visible from other units.  The toolkit
+uses `TList<TContour>` directly.

@@ -29,24 +29,6 @@ type
 
 implementation
 
-function HexToBytes(const AHex: string): TBytes;
-var
-  I: Int;
-
-  function Nib(B: UInt8): UInt8;
-  begin
-    if B <= Ord('9') then
-      Result := B - Ord('0')
-    else
-      Result := B - Ord('a') + 10;
-  end;
-
-begin
-  SetLength(Result, Length(AHex) div 2);
-  for I := 0 to Length(Result) - 1 do
-    Result[I] := (Nib(AHex[2 * I]) shl 4) or Nib(AHex[2 * I + 1]);
-end;
-
 function FoxText(): TBytes;
 var
   B: TByteBuilder;

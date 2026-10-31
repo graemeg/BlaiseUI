@@ -1,0 +1,28 @@
+diff --git a/compiler/src/main/pascal/blaise.codegen.native.x86_64.pas b/compiler/src/main/pascal/blaise.codegen.native.x86_64.pas
+index 486c15b..8b4a929 100644
+--- a/compiler/src/main/pascal/blaise.codegen.native.x86_64.pas
++++ b/compiler/src/main/pascal/blaise.codegen.native.x86_64.pas
+@@ -7300,9 +7300,20 @@ begin
+   for I := 0 to Args.Count - 1 do
+   begin
+     Arg := TASTExpr(Args.Items[I]);
+-    if not (Arg is TIdentExpr) then Continue;
+-    if TIdentExpr(Arg).Name <> AName then Continue;
+-    if TIdentExpr(Arg).IsGlobal <> AIsGlobal then Continue;
++    { A literal cannot read the destination. }
++    if (Arg is TIntLiteral) or (Arg is TFloatLiteral) or (Arg is TStringLiteral)
++      or (Arg is TNilLiteral) then
++      Continue;
++    if Arg is TIdentExpr then
++    begin
++      if TIdentExpr(Arg).Name <> AName then Continue;
++      if TIdentExpr(Arg).IsGlobal <> AIsGlobal then Continue;
++      Exit(True);
++    end;
++    { Any other expression may read the destination through a field, a
++      subscript or a method call (X := F(X.Left - 1, X.Right())), and the
++      destination is zeroed before arguments are evaluated: take the
++      temporary path, which is always correct. }
+     Exit(True);
+   end;
+ end;

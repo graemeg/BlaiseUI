@@ -45,9 +45,12 @@ type
 
 function BytesOfString(const S: string): TBytes;
 function StringOfBytes(const B: TBytes): string;
+function StringOfRange(const B: TBytes; AStart, ACount: Int): string;
 function ReadFileBytes(const APath: string): TBytes;
 procedure WriteFileBytes(const APath: string; const AData: TBytes);
 function BytesEqual(const A, B: TBytes): Boolean;
+{ Lower- or upper-case hex digits, two per byte. }
+function HexToBytes(const AHex: string): TBytes;
 function ReadUInt16BE(const B: TBytes; AOffset: Int): UInt32;
 function ReadUInt32BE(const B: TBytes; AOffset: Int): UInt32;
 function ReadInt16BE(const B: TBytes; AOffset: Int): Int32;
@@ -162,6 +165,21 @@ begin
     Result[I] := B[I];
 end;
 
+function StringOfRange(const B: TBytes; AStart, ACount: Int): string;
+var
+  I: Int;
+begin
+  if AStart < 0 then
+    AStart := 0;
+  if AStart + ACount > Length(B) then
+    ACount := Length(B) - AStart;
+  if ACount < 0 then
+    ACount := 0;
+  SetLength(Result, ACount);
+  for I := 0 to ACount - 1 do
+    Result[I] := B[AStart + I];
+end;
+
 function ReadFileBytes(const APath: string): TBytes;
 var
   F: TFileInputStream;
@@ -212,6 +230,26 @@ begin
     if A[I] <> B[I] then
       Exit(False);
   Result := True;
+end;
+
+function HexToBytes(const AHex: string): TBytes;
+var
+  I: Int;
+
+  function Nib(AB: UInt8): UInt8;
+  begin
+    if AB <= Ord('9') then
+      Result := AB - Ord('0')
+    else if AB >= Ord('a') then
+      Result := AB - Ord('a') + 10
+    else
+      Result := AB - Ord('A') + 10;
+  end;
+
+begin
+  SetLength(Result, Length(AHex) div 2);
+  for I := 0 to Length(Result) - 1 do
+    Result[I] := (Nib(AHex[2 * I]) shl 4) or Nib(AHex[2 * I + 1]);
 end;
 
 function ReadUInt16BE(const B: TBytes; AOffset: Int): UInt32;

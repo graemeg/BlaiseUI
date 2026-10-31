@@ -1,8 +1,8 @@
 diff --git a/compiler/src/main/pascal/blaise.codegen.native.x86_64.pas b/compiler/src/main/pascal/blaise.codegen.native.x86_64.pas
-index 486c15b..d261484 100644
+index 486c15b..8b4a929 100644
 --- a/compiler/src/main/pascal/blaise.codegen.native.x86_64.pas
 +++ b/compiler/src/main/pascal/blaise.codegen.native.x86_64.pas
-@@ -25159,10 +25159,10 @@ begin
+@@ -25159,10 +25170,10 @@ begin
      end
      else
        Self.Emit(Format(#9'movq %s, %%rdi', [Self.VarOperand('Self')]));
