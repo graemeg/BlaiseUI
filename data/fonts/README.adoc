@@ -1,0 +1,17 @@
+= Embedded fonts
+
+[cols="2,3", options="header"]
+|===
+| File | Use
+
+| `NotoSans-Regular.ttf`, `-Italic`, `-Bold`, `-BoldItalic`
+| The default UI family (D21, D27: static instances).
+| `NotoSansMono-Regular.ttf`, `-Bold`
+| The default monospace family.
+|===
+
+Source: Ubuntu 24.04 package `fonts-noto-core` / `fonts-noto-mono`,
+version `20201225-2` (upstream https://github.com/googlefonts/noto-fonts).
+Licence: SIL Open Font License 1.1, see `OFL.txt`.  The fonts are
+unmodified.  Tests use these files only, never system fonts, so rendering
+is the same on every machine.
