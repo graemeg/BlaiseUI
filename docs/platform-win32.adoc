@@ -1,0 +1,119 @@
+= Win32 Backend (M9)
+:toc: left
+:sectnums:
+
+[NOTE]
+====
+Status (2026-10-31): written and type-checked, never run.  Blaise
+v0.16.0-pre lists a `windows-x86_64` target but its native code generator
+is not implemented yet ("native backend not yet implemented for target
+windows-x86_64").  M9 continues when a Blaise release generates Windows
+code (D24).
+====
+
+== What exists
+
+`platform-win32/src/main/pascal/cui.platform.win32.pas` implements the
+platform contract on Win32:
+
+[cols="1,3", options="header"]
+|===
+| Area | Approach
+
+| Windows
+| One registered class; `WS_OVERLAPPEDWINDOW` (or `WS_POPUP` for popup
+  kinds); per-monitor DPI awareness v2; logical size is the client size
+  divided by `GetDpiForWindow / 96`; `WM_DPICHANGED` applies the suggested
+  rectangle and reports the new scale.
+
+| Presentation
+| The frame is the toolkit's premultiplied BGRA pixel buffer drawn as a
+  top-down 32-bit DIB with `StretchDIBits` in `WM_PAINT`; `Present`
+  invalidates the window.
+
+| Input
+| Mouse buttons with capture, leave tracking, both wheel axes, keys from
+  virtual-key codes (`MapVirtualKeyW` for the key text), `WM_CHAR` text with
+  surrogate pairs joined.
+
+| Input methods
+| IMM32: `WM_IME_SETCONTEXT` hides the system composition window, the
+  composition and result strings come from `ImmGetCompositionStringW`, and
+  the composition and candidate windows follow the toolkit's caret
+  rectangle.
+
+| Loop
+| `MsgWaitForMultipleObjects` with the next timer deadline; frames run
+  after dispatch; `InvokeLater` wakes the loop with a thread message;
+  `QueryPerformanceCounter` is the monotonic clock
+  (`cui.platform.loop`).
+
+| Other
+| `CF_UNICODETEXT` clipboard, system cursors, double-click time and caret
+  blink from the system, `ShellExecuteW` for URLs, modal parents disabled
+  with `EnableWindow`.
+|===
+
+`cui.platform.native` selects it under `{$IFDEF WINDOWS}`.
+
+The module is not in the root reactor, because PasBuild would try to
+build it on every host.  `scripts/check-win32.sh` runs Blaise's semantic
+analysis (`--dump-ast`) for `windows-x86_64` over the backend, the native
+selector, the toolkit and the widget set.  It passes; it found real errors
+while the backend was written, so it is worth running after changes to the
+platform contract.
+
+== Still to write
+
+=== UI Automation bridge
+
+* *Decision:* hand-built COM objects, no type library.  Each semantic node
+  becomes a provider implementing `IRawElementProviderSimple`,
+  `IRawElementProviderFragment` and, for the window,
+  `IRawElementProviderFragmentRoot`, plus the pattern interfaces the node
+  needs (`IInvokeProvider`, `IToggleProvider`, `IValueProvider`,
+  `IRangeValueProvider`, `IExpandCollapseProvider`,
+  `ISelectionItemProvider`).
+* *Mechanics:* a Blaise record per interface holding a pointer to a static
+  vtable of `stdcall` routines (`QueryInterface`, `AddRef`, `Release`, then
+  the interface's methods in declaration order); a provider object owns one
+  record per interface it exposes and maps `this` back to itself by offset.
+  `WM_GETOBJECT` with `UiaRootObjectId` returns
+  `UiaReturnRawElementProvider(hwnd, wParam, lParam, root)`.
+* *Identity and events:* the same stable keys as the AT-SPI and
+  NSAccessibility bridges; focus changes raise
+  `UiaRaiseAutomationEvent(UIA_AutomationFocusChangedEventId)`, property
+  changes `UiaRaiseAutomationPropertyChangedEvent`.
+* *Alternatives rejected:* MSAA (`IAccessible`) only — obsolete and too
+  coarse for text and ranges; a C++ shim — breaks the dependency policy.
+
+=== OLE drag and drop
+
+`RegisterDragDrop` with an `IDropTarget` built the same way (static vtable
+records), translating `IDataObject` contents (`CF_UNICODETEXT`, `CF_HDROP`)
+into the toolkit's drag events, and `DoDragDrop` with an `IDropSource` and
+`IDataObject` for drags that leave the window.  The toolkit's drag and drop
+model itself is not written yet (docs/widget-model-design.adoc, "Drag and
+drop").
+
+=== Smaller items
+
+* Dark mode (`DwmSetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE)` and the
+  `AppsUseLightTheme` registry value) and the accent colour.
+* Monitor enumeration (`EnumDisplayMonitors`, `GetDpiForMonitor`).
+* `UpdateLayeredWindow` for popup windows with shadows, if native popups
+  are added (D28).
+
+== Verification checklist (when Blaise targets Windows)
+
+. `scripts/check-win32.sh` passes, then build `examples/greeter` and
+  `examples/ide` with `--target windows-x86_64`.
+. The window opens at 100 % and 150 % scaling with sharp text; dragging it
+  between monitors of different scale re-renders at the new scale.
+. Mouse, wheel, keyboard shortcuts (Ctrl), Tab focus, clipboard, cursors
+  over edits and splitters.
+. IME: Japanese (Microsoft IME) composition appears underlined in the field,
+  candidates open by the caret, committing inserts the text once.
+. Timers: the caret blinks; `InvokeLater` from a worker thread wakes the
+  loop.
+. Narrator reads the greeter once the UI Automation bridge exists.

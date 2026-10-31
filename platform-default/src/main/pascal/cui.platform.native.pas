@@ -23,7 +23,11 @@ uses
   {$IFDEF DARWIN}
   , cui.platform.cocoa
   {$ELSE}
+  {$IFDEF WINDOWS}
+  , cui.platform.win32
+  {$ELSE}
   , cui.platform.wayland, cui.platform.x11
+  {$ENDIF}
   {$ENDIF}
   ;
 
@@ -61,6 +65,12 @@ begin
     {$IFDEF DARWIN}
     Result := CreateCocoaPlatform();
     {$ELSE}
+    {$IFDEF WINDOWS}
+    if LowerCase(GetEnvironmentVariable('CUI_BACKEND')) = 'headless' then
+      Result := THeadlessPlatform.Create(1)
+    else
+      Result := CreateWin32Platform();
+    {$ELSE}
     Backend := LowerCase(GetEnvironmentVariable('CUI_BACKEND'));
     if Backend = 'headless' then
       Result := THeadlessPlatform.Create(1)
@@ -70,6 +80,7 @@ begin
       Result := CreateX11Platform()
     else
       GReason := 'no display: set WAYLAND_DISPLAY or DISPLAY';
+    {$ENDIF}
     {$ENDIF}
   except
     on E: Exception do

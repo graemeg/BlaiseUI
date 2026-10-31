@@ -192,6 +192,10 @@ Working on `master` without interruption, as asked:
   real bus, checked with gdbus), NSAccessibility bridge (cross-compiled).
   Not yet tried with Orca or VoiceOver; see "Implementation status" in
   `accessibility-design.adoc`.
+| M9 | Blocked: Blaise lists `windows-x86_64` but cannot generate its code
+  yet.  The Win32 backend is written and passes semantic analysis for that
+  target (`scripts/check-win32.sh`); UI Automation and OLE drag and drop
+  are designed only.  See `platform-win32.adoc`.
 |===
 
 Several Blaise compiler issues were found; three are patched in

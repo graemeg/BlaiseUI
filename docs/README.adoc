@@ -51,7 +51,8 @@ design overview; the questions still open are listed there.
 | How the Cocoa backend is built, and the checklist for verifying it on a
   Mac (it was written and cross-compiled on Linux).
 
-| link:platform-wayland.adoc[Wayland Backend Status], link:platform-x11.adoc[X11 Backend Status]
+| link:platform-wayland.adoc[Wayland Backend Status], link:platform-win32.adoc[Win32 backend (M9, unverified)] +
+link:platform-x11.adoc[X11 Backend Status]
 | What the Linux backends do, how they are tested, and their gaps.
 
 | link:blaise-patches/README.adoc[Blaise Patches]

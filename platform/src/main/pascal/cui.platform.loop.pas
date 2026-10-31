@@ -84,6 +84,22 @@ type
     NSec: Int64;
   end;
 
+{$IFDEF WINDOWS}
+function QueryPerformanceCounter(ACount: Pointer): Int32; stdcall; external 'kernel32' name 'QueryPerformanceCounter';
+function QueryPerformanceFrequency(AFreq: Pointer): Int32; stdcall; external 'kernel32' name 'QueryPerformanceFrequency';
+
+function MonotonicNowNs(): Int64;
+var
+  C, F: Int64;
+begin
+  C := 0;
+  F := 1;
+  QueryPerformanceCounter(@C);
+  QueryPerformanceFrequency(@F);
+  { Split to avoid overflow: whole seconds, then the remainder. }
+  Result := (C div F) * Int64(1000000000) + ((C mod F) * Int64(1000000000)) div F;
+end;
+{$ELSE}
 function _libc_clock_gettime(AClockId: Int32; ATs: Pointer): Int32;
   external name 'clock_gettime';
 function _ClockMonotonicId: Int32; external name '_ClockMonotonicId';
@@ -97,6 +113,7 @@ begin
   _libc_clock_gettime(_ClockMonotonicId(), @Ts);
   Result := Ts.Sec * Int64(1000000000) + Ts.NSec;
 end;
+{$ENDIF}
 
 { TTimerQueue }
 
