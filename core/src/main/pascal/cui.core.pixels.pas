@@ -169,12 +169,13 @@ begin
 end;
 
 function TPixelBuffer.Clone(): TPixelBuffer;
-var
-  I: Int;
 begin
-  Result := TPixelBuffer.Create(FWidth, FHeight);
-  for I := 0 to Length(FPixels) - 1 do
-    Result.FPixels[I] := FPixels[I];
+  Result := TPixelBuffer.Create(0, 0);
+  Result.FWidth := FWidth;
+  Result.FHeight := FHeight;
+  SetLength(Result.FPixels, Length(FPixels));
+  if Length(FPixels) > 0 then
+    Move(FPixels[0], Result.FPixels[0], Length(FPixels) * 4);
 end;
 
 procedure TPixelBuffer.Blit(ASrc: TPixelBuffer; AX, AY: Int32);

@@ -34,7 +34,7 @@ type
   TDLKind = (dkSave, dkRestore, dkTransform, dkClipRect, dkClipRoundRect, dkClipPath,
     dkClear, dkFillRect, dkFillRoundRect, dkFillEllipse, dkStrokeRect, dkStrokeRoundRect,
     dkLine, dkFillPath, dkStrokePath, dkBoxShadow, dkPushLayer, dkPopLayer, dkImage,
-    dkList);
+    dkList, dkGlyph);
 
   TDisplayList = class;
 
@@ -54,6 +54,7 @@ type
     Image: TImage;
     Sampling: TSampling;
     List: TDisplayList;
+    Key: Int64;
   end;
 
   TDisplayList = class
@@ -98,6 +99,8 @@ type
     procedure DrawLine(const A, B: TPointF; const APaint: TPaint; const AStyle: TStrokeStyle);
     procedure FillPath(APath: TPath; const APaint: TPaint; ARule: TFillRule);
     procedure StrokePath(APath: TPath; const APaint: TPaint; const AStyle: TStrokeStyle);
+    procedure FillGlyph(AKey: Int64; APath: TPath; AScale: Float32; const AOrigin: TPointF;
+      const APaint: TPaint);
     procedure DrawBoxShadow(const R: TRectF; const ARadii: TCornerRadii; const AColor: TColor;
       ABlur, ASpread: Float32; const AOffset: TPointF);
     procedure PushLayer(AOpacity: Float32);
@@ -187,6 +190,7 @@ begin
       dkStrokeRoundRect: ACanvas.StrokeRoundRect(C.Rect, C.Radii, C.Paint, C.Stroke);
       dkLine: ACanvas.DrawLine(C.P1, C.P2, C.Paint, C.Stroke);
       dkFillPath: ACanvas.FillPath(C.Path, C.Paint, C.Rule);
+      dkGlyph: ACanvas.FillGlyph(C.Key, C.Path, C.F1, C.P1, C.Paint);
       dkStrokePath: ACanvas.StrokePath(C.Path, C.Paint, C.Stroke);
       dkBoxShadow: ACanvas.DrawBoxShadow(C.Rect, C.Radii, C.Color, C.F1, C.F2, C.P1);
       dkPushLayer: ACanvas.PushLayer(C.F1);
@@ -236,6 +240,8 @@ begin
       dkLine: Line := 'line ' + C.P1.ToString() + '-' + C.P2.ToString() + ' ' + PaintText(C.Paint)
         + ' ' + StrokeText(C.Stroke);
       dkFillPath: Line := 'fill-path ' + C.Path.Bounds().ToString() + ' ' + PaintText(C.Paint);
+      dkGlyph: Line := 'glyph ' + IntToStr(C.Key and $FFFF) + ' at ' + C.P1.ToString() + ' scale' + F(C.F1)
+        + ' ' + PaintText(C.Paint);
       dkStrokePath: Line := 'stroke-path ' + C.Path.Bounds().ToString() + ' ' + PaintText(C.Paint)
         + ' ' + StrokeText(C.Stroke);
       dkBoxShadow: Line := 'box-shadow ' + C.Rect.ToString() + ' ' + C.Color.ToHex() + ' blur'
@@ -404,6 +410,19 @@ begin
   C.P2 := B;
   C.Paint := APaint;
   C.Stroke := AStyle;
+end;
+
+procedure TRecordingCanvas.FillGlyph(AKey: Int64; APath: TPath; AScale: Float32; const AOrigin: TPointF;
+  const APaint: TPaint);
+var
+  C: TDLCommand;
+begin
+  C := New(dkGlyph);
+  C.Key := AKey;
+  C.Path := APath;
+  C.F1 := AScale;
+  C.P1 := AOrigin;
+  C.Paint := APaint;
 end;
 
 procedure TRecordingCanvas.FillPath(APath: TPath; const APaint: TPaint; ARule: TFillRule);

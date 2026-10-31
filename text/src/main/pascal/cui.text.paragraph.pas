@@ -865,15 +865,24 @@ end;
 
 procedure TParagraphLayout.Draw(ACanvas: ICanvas; const ATopLeft: TPointF; const APaint: TPaint);
 var
-  P: TPath;
+  I, K: Int;
+  L: TLayoutLine;
+  G: TPlacedGlyph;
+  GP: TPath;
 begin
-  P := Outline();
-  if P.IsEmpty() then
-    Exit;
-  ACanvas.Save();
-  ACanvas.Translate(ATopLeft.X, ATopLeft.Y);
-  ACanvas.FillPath(P, APaint, frNonZero);
-  ACanvas.Restore();
+  for I := 0 to FLines.Count - 1 do
+  begin
+    L := FLines[I];
+    for K := 0 to L.GlyphCount - 1 do
+    begin
+      G := L.Glyphs[K];
+      GP := G.Face.GlyphPath(G.Glyph);
+      if GP.IsEmpty() then
+        Continue;
+      ACanvas.FillGlyph((Int64(G.Face.Id) shl 16) or G.Glyph, GP, G.Scale,
+        PointF(ATopLeft.X + G.X, ATopLeft.Y + L.Baseline + G.Y), APaint);
+    end;
+  end;
 end;
 
 end.

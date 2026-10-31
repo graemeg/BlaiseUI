@@ -327,8 +327,7 @@ Most UI drawing never reaches the general rasteriser:
 * Rounded rectangles compute corner coverage analytically.
 * Solid fills over opaque destinations with full coverage become span
   copies.
-* Glyphs are blitted from 8-bit masks in the glyph atlas (see
-  link:text-design.adoc[Text]).
+* Glyphs are blitted from cached 8-bit coverage masks (D29 below).
 * Box shadows use a separable blur of a rounded-rectangle mask, cached by
   size, radius and blur.
 
@@ -359,6 +358,37 @@ mask.  Rectangle clips, the common case, cost nothing beyond bounds checks.
 Rounded-rectangle and path clips create a mask covering only the clip's
 bounds.
 
+=== D29: glyph coverage cache with quarter-pixel placement
+
+==== Decision
+
+`ICanvas.FillGlyph` hands the canvas one glyph at a time with a key (face
+and glyph id).  The software canvas caches the glyph's coverage mask per
+key, device size (1/65536) and position phase, and places glyphs at the
+nearest quarter pixel horizontally and vertically.  The cache is global,
+holds up to 8,192 masks and is emptied when full.  Rotated or skewed
+transforms, gradient paints, mask clips and layers fall back to filling
+the outline.
+
+==== Alternatives rejected
+
+* *Filling every glyph outline every frame* (the M2 approach): exact, but
+  text dominated frame time (68 ms for a 1280×800 editor before the
+  cache, 25 ms after).
+* *Unquantised positions:* no reuse, since every glyph lands at a
+  different fraction.
+* *Whole-pixel placement:* visibly uneven letter spacing at small sizes.
+
+==== Rationale
+
+Quarter pixels are the usual compromise (FreeType-based toolkits use
+1/4 or 1/3): spacing errors stay below 0.125 px while each glyph has at
+most 16 cached variants per size.  The quantisation is plain integer
+arithmetic on the device position, so output stays identical on every
+platform; goldens changed by at most 45/255 at glyph edges when it was
+introduced.  A GPU renderer will upload the same masks to an atlas
+texture.
+
 === Performance plan
 
 . *First version:* single-threaded, scalar Pascal, damage-limited.
@@ -372,6 +402,19 @@ bounds.
 Targets for the first version on a recent laptop: a full repaint of a
 typical 1920×1080 form in under 8 ms, and typical damage-limited frames
 (caret blink, hover) under 1 ms.
+
+Measured with `examples/bench` (headless, the development container's
+x86-64 CPU, one thread), 2026-10-31:
+
+[cols="2,1,1", options="header"]
+|===
+| Change | 1280×800 frame | 3840×2160 frame
+
+| Before M10 | 654 ms | 14.7 s
+| Rectangle clips snap to pixels; per-span glyph drawing in the editor | 88 ms | 361 ms
+| Sparse row clearing in the sweep; solid pixel-aligned rectangles as spans | 68 ms | 296 ms
+| Glyph coverage cache (D29) | 25 ms | 147 ms
+|===
 
 == Presentation surfaces
 

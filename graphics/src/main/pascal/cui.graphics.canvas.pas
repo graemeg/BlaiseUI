@@ -53,6 +53,12 @@ type
     procedure DrawLine(const A, B: TPointF; const APaint: TPaint; const AStyle: TStrokeStyle);
     procedure FillPath(APath: TPath; const APaint: TPaint; ARule: TFillRule);
     procedure StrokePath(APath: TPath; const APaint: TPaint; const AStyle: TStrokeStyle);
+    { A glyph: APath in font units (y down) scaled by AScale with its origin
+      at AOrigin.  AKey identifies the outline (face and glyph), so a
+      canvas may cache its coverage: TSoftwareCanvas places cached glyphs
+      at quarter-pixel positions. }
+    procedure FillGlyph(AKey: Int64; APath: TPath; AScale: Float32; const AOrigin: TPointF;
+      const APaint: TPaint);
     { Effects }
     procedure DrawBoxShadow(const R: TRectF; const ARadii: TCornerRadii; const AColor: TColor;
       ABlur, ASpread: Float32; const AOffset: TPointF);
@@ -93,6 +99,7 @@ type
     procedure FillDevicePath(APath: TPath; const AMatrix: TMatrix2D; const APaint: TPaint;
       ARule: TFillRule);
     procedure ClipToMask(APath: TPath; ARule: TFillRule);
+    function FillRectFast(const R: TRectF; const APaint: TPaint): Boolean;
   public
     constructor Create(ATarget: TPixelBuffer; AScale: Float32 = 1);
     { ICanvas }
@@ -115,6 +122,8 @@ type
     procedure DrawLine(const A, B: TPointF; const APaint: TPaint; const AStyle: TStrokeStyle);
     procedure FillPath(APath: TPath; const APaint: TPaint; ARule: TFillRule);
     procedure StrokePath(APath: TPath; const APaint: TPaint; const AStyle: TStrokeStyle);
+    procedure FillGlyph(AKey: Int64; APath: TPath; AScale: Float32; const AOrigin: TPointF;
+      const APaint: TPaint);
     procedure DrawBoxShadow(const R: TRectF; const ARadii: TCornerRadii; const AColor: TColor;
       ABlur, ASpread: Float32; const AOffset: TPointF);
     procedure PushLayer(AOpacity: Float32);
@@ -130,6 +139,11 @@ type
 { Blur a mask in place with three box blurs approximating a Gaussian of
   standard deviation ASigma (device pixels). }
 procedure BlurMask(AMask: TAlphaMask; ASigma: Float32);
+
+{ Glyph coverage cache statistics, and a way to empty it (tests). }
+function GlyphCacheCount(): Int;
+function GlyphCacheMisses(): Int64;
+procedure ClearGlyphCache();
 
 implementation
 
@@ -307,10 +321,221 @@ begin
     TPaintSink.Create(Target(), APaint, Inv));
 end;
 
+{ ------------------------------------------------------------------------
+  Glyph coverage cache
+  ------------------------------------------------------------------------ }
+
+const
+  GlyphCacheLimit = 8192;
+  GlyphPhases = 4;         { quarter-pixel positions }
+
+type
+  { A cached glyph: coverage in a mask whose top-left is pixel 0, 0, and
+    where that pixel lies relative to the glyph origin.  (The rasteriser
+    works in non-negative device coordinates.) }
+  TGlyphEntry = class
+  public
+    Mask: TAlphaMask;
+    OffX, OffY: Int32;
+  end;
+
+var
+  GGlyphs: TDictionary<Int64, TGlyphEntry>;
+  GGlyphMisses: Int64;
+  GGlyphRaster: TRasterizer;
+
+function GlyphCacheCount(): Int;
+begin
+  if GGlyphs = nil then
+    Exit(0);
+  Result := GGlyphs.Count;
+end;
+
+function GlyphCacheMisses(): Int64;
+begin
+  Result := GGlyphMisses;
+end;
+
+procedure ClearGlyphCache();
+begin
+  if GGlyphs <> nil then
+    GGlyphs.Clear();
+end;
+
+{ The coverage of a glyph outline at device scale AScaleQ / 65536 with its
+  origin at (AQX, AQY) / GlyphPhases inside the pixel at 0, 0. }
+function GlyphMask(AKey: Int64; APath: TPath; AScaleQ, AQX, AQY: Int32): TGlyphEntry;
+var
+  K: Int64;
+  M: TMatrix2D;
+  S: Float32;
+  B, Local: TRectI;
+begin
+  if GGlyphs = nil then
+  begin
+    GGlyphs := TDictionary<Int64, TGlyphEntry>.Create();
+    GGlyphRaster := TRasterizer.Create();
+  end;
+  K := (AKey shl 28) or (Int64(AScaleQ) shl 4) or (Int64(AQX) shl 2) or Int64(AQY);
+  if GGlyphs.TryGetValue(K, Result) then
+    Exit;
+  GGlyphMisses := GGlyphMisses + 1;
+  if GGlyphs.Count >= GlyphCacheLimit then
+    GGlyphs.Clear();
+  S := AScaleQ / 65536;
+  M := TMatrix2D.Scaling(S, S).Multiply(TMatrix2D.Translation(AQX / GlyphPhases, AQY / GlyphPhases));
+  B := APath.Transformed(M).Bounds().ToDeviceBounds(1);
+  Result := TGlyphEntry.Create();
+  Result.OffX := B.Left;
+  Result.OffY := B.Top;
+  Local := RectI(0, 0, B.Width, B.Height);
+  Result.Mask := TAlphaMask.Create(Local);
+  if not Local.IsEmpty() then
+  begin
+    M := M.Multiply(TMatrix2D.Translation(-B.Left, -B.Top));
+    GGlyphRaster.Reset(Local);
+    GGlyphRaster.AddContours(APath.Flatten(M, 0.1));
+    GGlyphRaster.Sweep(frNonZero, TMaskSink.Create(Result.Mask));
+  end;
+  GGlyphs.Add(K, Result);
+end;
+
+procedure TSoftwareCanvas.FillGlyph(AKey: Int64; APath: TPath; AScale: Float32; const AOrigin: TPointF;
+  const APaint: TPaint);
+var
+  M: TMatrix2D;
+  P: TPointF;
+  IX, IY, QX, QY, ScaleQ, X, Y, X0, X1: Int32;
+  Entry: TGlyphEntry;
+  Mask: TAlphaMask;
+  B, C: TRectI;
+  Src, Cov, D: UInt32;
+  Row: ^UInt32;
+  MRow: ^UInt8;
+  Opaque: Boolean;
+begin
+  M := FState.Matrix;
+  { Only solid paint under translation and uniform positive scale, with no
+    mask clip and no layer blending, uses the cache. }
+  if (APaint.Kind <> pkSolid) or (FState.Mask <> nil) or (M.B <> 0) or (M.C <> 0) or (M.A <> M.D)
+    or (M.A <= 0) or (FLayers.Count > 0) or (AScale * M.A > 200) then
+  begin
+    Save();
+    Translate(AOrigin.X, AOrigin.Y);
+    Scale(AScale, AScale);
+    FillPath(APath, APaint, frNonZero);
+    Restore();
+    Exit;
+  end;
+  P := M.TransformPoint(AOrigin);
+  IX := FloorI(P.X);
+  IY := FloorI(P.Y);
+  QX := RoundHalfUp((P.X - IX) * GlyphPhases);
+  QY := RoundHalfUp((P.Y - IY) * GlyphPhases);
+  if QX = GlyphPhases then
+  begin
+    IX := IX + 1;
+    QX := 0;
+  end;
+  if QY = GlyphPhases then
+  begin
+    IY := IY + 1;
+    QY := 0;
+  end;
+  ScaleQ := RoundHalfUp(AScale * M.A * 65536);
+  Entry := GlyphMask(AKey, APath, ScaleQ, QX, QY);
+  Mask := Entry.Mask;
+  B := RectI(Entry.OffX, Entry.OffY, Mask.Bounds.Width, Mask.Bounds.Height);
+  C := RectI(B.Left + IX, B.Top + IY, B.Width, B.Height).Intersect(FState.Clip).Intersect(FTarget.Bounds());
+  if C.IsEmpty() then
+    Exit;
+  Src := PremultiplyColor(APaint.Color);
+  Opaque := (Src shr 24) = 255;
+  X0 := C.Left;
+  X1 := C.Left + C.Width;
+  for Y := C.Top to C.Top + C.Height - 1 do
+  begin
+    Row := FTarget.RowPtr(Y) + X0 * 4;
+    MRow := Mask.RowPtr(Y - IY - B.Top) + (X0 - IX - B.Left);
+    for X := X0 to X1 - 1 do
+    begin
+      Cov := MRow^;
+      if Cov = 255 then
+      begin
+        if Opaque then
+          Row^ := Src
+        else
+        begin
+          D := Row^;
+          BlendPixel(D, Src, bmSrcOver);
+          Row^ := D;
+        end;
+      end
+      else if Cov <> 0 then
+      begin
+        D := Row^;
+        BlendPixel(D, (MulDiv255(Src shr 24, Cov) shl 24) or (MulDiv255((Src shr 16) and $FF, Cov) shl 16)
+          or (MulDiv255((Src shr 8) and $FF, Cov) shl 8) or MulDiv255(Src and $FF, Cov), bmSrcOver);
+        Row^ := D;
+      end;
+      Row := Row + 4;
+      MRow := MRow + 1;
+    end;
+  end;
+end;
+
+{ A solid, pixel-aligned rectangle under an axis-aligned transform needs
+  no rasteriser: write (or blend) its rows directly.  Exactly the same
+  pixels as the general path, which gives such a rectangle full coverage
+  inside and none outside. }
+function TSoftwareCanvas.FillRectFast(const R: TRectF; const APaint: TPaint): Boolean;
+var
+  DR: TRectF;
+  B: TRectI;
+  X, Y: Int32;
+  Src, D, Inv: UInt32;
+  Row: ^UInt32;
+begin
+  Result := False;
+  if (APaint.Kind <> pkSolid) or (FState.Mask <> nil) or (FState.Matrix.B <> 0) or (FState.Matrix.C <> 0) then
+    Exit;
+  DR := FState.Matrix.TransformRect(R);
+  if (DR.Left <> Float32(FloorI(DR.Left))) or (DR.Top <> Float32(FloorI(DR.Top)))
+    or (DR.Right() <> Float32(FloorI(DR.Right()))) or (DR.Bottom() <> Float32(FloorI(DR.Bottom()))) then
+    Exit;
+  B := TRectI.FromEdges(FloorI(DR.Left), FloorI(DR.Top), FloorI(DR.Right()), FloorI(DR.Bottom()))
+    .Intersect(FState.Clip).Intersect(FTarget.Bounds());
+  Result := True;
+  if B.IsEmpty() then
+    Exit;
+  Src := PremultiplyColor(APaint.Color);
+  Inv := 255 - (Src shr 24);
+  for Y := B.Top to B.Top + B.Height - 1 do
+  begin
+    Row := FTarget.RowPtr(Y) + B.Left * 4;
+    if Inv = 0 then
+      for X := 0 to B.Width - 1 do
+      begin
+        Row^ := Src;
+        Row := Row + 4;
+      end
+    else if Inv < 255 then
+      for X := 0 to B.Width - 1 do
+      begin
+        D := Row^;
+        BlendPixel(D, Src, bmSrcOver);
+        Row^ := D;
+        Row := Row + 4;
+      end;
+  end;
+end;
+
 procedure TSoftwareCanvas.FillRect(const R: TRectF; const APaint: TPaint);
 var
   P: TPath;
 begin
+  if FillRectFast(R, APaint) then
+    Exit;
   P := TPath.Create();
   P.AddRect(R);
   FillDevicePath(P, FState.Matrix, APaint, frNonZero);

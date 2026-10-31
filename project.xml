@@ -30,6 +30,7 @@
     <module>examples/hello-window</module>
     <module>examples/greeter</module>
     <module>examples/ide</module>
+    <module>examples/bench</module>
   </modules>
 
   <profiles>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>example-bench</name>
+
+  <build>
+    <mainSource>Bench.pas</mainSource>
+    <executableName>bench</executableName>
+  </build>
+
+  <moduleDependencies>
+    <module>../../widgets</module>
+  </moduleDependencies>
+</project>

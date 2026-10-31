@@ -501,7 +501,11 @@ begin
   end;
   W := FClip.Width;
   if Length(FRow) < W then
+  begin
     SetLength(FRow, W);
+    for K := 0 to W - 1 do
+      FRow[K] := 0;
+  end;
   for R := 0 to Rows - 1 do
   begin
     I := RowStart[R];
@@ -521,8 +525,7 @@ begin
       end;
       Order[NextX + 1] := Tmp;
     end;
-    for K := 0 to W - 1 do
-      FRow[K] := 0;
+    { FRow is all zero here: each row clears only what it wrote. }
     MinX := FClip.Left + W;
     MaxX := FClip.Left - 1;
     Cover := 0;
@@ -573,8 +576,12 @@ begin
       end;
     end;
     if MaxX >= MinX then
+    begin
       ASink.CoverageRow(Int32(FMinY + R), Int32(MinX), Int32(MaxX + 1),
         @FRow[MinX - FClip.Left]);
+      for X := MinX to MaxX do
+        FRow[X - FClip.Left] := 0;
+    end;
   end;
 end;
 

@@ -224,17 +224,29 @@ begin
   end;
 end;
 
+{ Each glyph goes to the canvas on its own, keyed by face and glyph, so a
+  canvas can reuse its coverage (cui.graphics.canvas, glyph cache). }
 procedure TTextLine.DrawRange(ACanvas: ICanvas; const AOrigin: TPointF; AStart, AEnd: Int; const APaint: TPaint);
 var
-  P: TPath;
+  I: Int;
+  S: Float32;
+  G: TShapedGlyph;
+  GP: TPath;
+  Face: TFontFace;
 begin
-  P := RangeOutline(AStart, AEnd);
-  if P.IsEmpty() then
-    Exit;
-  ACanvas.Save();
-  ACanvas.Translate(AOrigin.X, AOrigin.Y);
-  ACanvas.FillPath(P, APaint, frNonZero);
-  ACanvas.Restore();
+  Face := FFont.Face;
+  S := FFont.Scale();
+  for I := 0 to FRun.Count - 1 do
+  begin
+    G := FRun.Glyphs[I];
+    if (G.Cluster < AStart) or (G.Cluster >= AEnd) then
+      Continue;
+    GP := Face.GlyphPath(G.Glyph);
+    if GP.IsEmpty() then
+      Continue;
+    ACanvas.FillGlyph((Int64(Face.Id) shl 16) or G.Glyph, GP, S,
+      PointF(AOrigin.X + (G.X + G.XOffset) * S, AOrigin.Y - G.YOffset * S), APaint);
+  end;
 end;
 
 function TTextLine.Outline(): TPath;
@@ -246,12 +258,7 @@ end;
 
 procedure TTextLine.Draw(ACanvas: ICanvas; const AOrigin: TPointF; const APaint: TPaint);
 begin
-  if FRun.Count = 0 then
-    Exit;
-  ACanvas.Save();
-  ACanvas.Translate(AOrigin.X, AOrigin.Y);
-  ACanvas.FillPath(Outline(), APaint, frNonZero);
-  ACanvas.Restore();
+  DrawRange(ACanvas, AOrigin, 0, High(Int32), APaint);
 end;
 
 procedure TTextLine.DrawAt(ACanvas: ICanvas; const ATopLeft: TPointF; const APaint: TPaint);

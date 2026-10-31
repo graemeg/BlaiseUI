@@ -50,6 +50,7 @@ type
     FWeight: Int32;
     FItalic: Boolean;
     FGlyphCache: TDictionary<Int32, TPath>;
+    FId: Int32;
     FCff: TCffOutlines;
     FKernLookups: TList<Int>;   { offsets of PairPos subtables }
     FKernCache: TDictionary<Int64, Int32>;
@@ -87,6 +88,8 @@ type
     { The raw font file, for table readers such as cui.text.otlayout. }
     property Data: TBytes read FData;
     property UnitsPerEm: Int32 read FUnitsPerEm;
+    { A small number unique to this face in the process (glyph cache keys). }
+    property Id: Int32 read FId;
     property NumGlyphs: Int32 read FNumGlyphs;
     { Typographic metrics in font units; Descender is negative. }
     property Ascender: Int32 read FAscender;
@@ -102,8 +105,13 @@ type
 
 implementation
 
+var
+  GNextFaceId: Int32;
+
 constructor TFontFace.Create(const AData: TBytes);
 begin
+  GNextFaceId := GNextFaceId + 1;
+  FId := GNextFaceId;
   FData := AData;
   FTables := TDictionary<string, Int>.Create();
   FTableLengths := TDictionary<string, Int>.Create();
