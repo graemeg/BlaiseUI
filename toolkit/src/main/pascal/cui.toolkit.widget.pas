@@ -1,0 +1,1178 @@
+{
+  Blaise Canvas UI
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+
+{ The widget tree, windows and the application
+  (docs/widget-model-design.adoc, docs/layout-design.adoc).
+
+  Ownership (D10): a parent holds its children strongly; Parent and every
+  sideways reference (focus, capture, hover) is [Weak].  Creating a widget
+  with a parent inserts it into the tree; removing it releases it.
+
+  Layout (D13): Measure (constraints in, desired size out, cached) and
+  Arrange (final bounds in parent coordinates).  Arrange snaps edges to
+  device pixels in window coordinates, so adjacent widgets share exact
+  pixel edges at any scale.
+
+  Events arrive from the backend through TWindow (the IPlatformWindowSink).
+  Pointer events go to the captured widget or the hit-tested one and bubble
+  to ancestors until handled; keys go through the shortcut map, then to the
+  focused widget, bubbling the same way.
+
+  Painting happens only in Frame: layout if needed, then the damaged region
+  is repainted with the software renderer and presented. }
+
+unit cui.toolkit.widget;
+
+interface
+
+uses
+  SysUtils, Generics.Collections,
+  cui.core.geometry, cui.core.colour, cui.core.pixels, cui.core.signals,
+  cui.graphics.paint, cui.graphics.canvas,
+  cui.platform, cui.platform.events,
+  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command;
+
+type
+  TWindow = class;
+  TApplication = class;
+
+  TWidgetFlag = (wfVisible, wfEnabled, wfFocusable, wfClipChildren, wfHover, wfPressed);
+  TWidgetFlags = set of TWidgetFlag;
+
+  TWidget = class
+  private
+    [Weak] FParent: TWidget;
+    [Weak] FHostWindow: TWindow;   { set on a window's root only }
+    FChildren: TList<TWidget>;
+    FBounds: TRectF;
+    FFlags: TWidgetFlags;
+    FName: string;
+    FStyleClass: string;
+    FTooltip: string;
+    FMeasureValid: Boolean;
+    FMeasureFor: TSizeConstraints;
+    FMeasured: TSizeF;
+    function GetVisible(): Boolean;
+    procedure SetVisible(AValue: Boolean);
+    function GetEnabled(): Boolean;
+    procedure SetEnabled(AValue: Boolean);
+    function GetFocusable(): Boolean;
+    procedure SetFocusable(AValue: Boolean);
+    procedure SetStyleClass(const AValue: string);
+  protected
+    { Natural size of the content (inside nothing: margins are the parent's
+      business).  The default fits the children stacked on each other. }
+    function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; virtual;
+    { Place children within ABounds, given in this widget's local
+      coordinates.  The default stacks every child over the whole area. }
+    procedure ArrangeContent(const ABounds: TRectF); virtual;
+    procedure Paint(ACanvas: ICanvas); virtual;
+    procedure PaintOverlay(ACanvas: ICanvas); virtual;
+    { Input, in local coordinates; return True when handled. }
+    function PointerDown(const E: TPointerEvent): Boolean; virtual;
+    function PointerMove(const E: TPointerEvent): Boolean; virtual;
+    function PointerUp(const E: TPointerEvent): Boolean; virtual;
+    procedure PointerEnter(); virtual;
+    procedure PointerLeave(); virtual;
+    function Wheel(const E: TWheelEvent): Boolean; virtual;
+    function KeyDown(const E: TKeyEvent): Boolean; virtual;
+    function KeyUp(const E: TKeyEvent): Boolean; virtual;
+    function TextInput(const AText: string): Boolean; virtual;
+    procedure FocusChanged(AFocused: Boolean); virtual;
+    { A focused widget that wants a key the shortcut map would otherwise
+      take (Ctrl+A in an edit) claims it here. }
+    function ClaimsShortcut(const E: TKeyEvent): Boolean; virtual;
+    procedure Describe(ANode: TSemanticNode); virtual;
+    { The pressed visual state (buttons set it between down and up). }
+    procedure SetPressed(AValue: Boolean);
+    { Clip painting of this widget and its children to its bounds. }
+    procedure SetClipChildren(AValue: Boolean);
+  public
+    { Layout parameters read by the parent's layout; change through the
+      field and call RequestLayout. }
+    Layout: TLayoutParams;
+    constructor Create(AParent: TWidget);
+    procedure AddChild(AChild: TWidget);
+    procedure RemoveChild(AChild: TWidget);
+    procedure ClearChildren();
+    function ChildCount(): Int;
+    function Child(AIndex: Int): TWidget;
+    function Measure(const AConstraints: TSizeConstraints): TSizeF;
+    procedure Arrange(const ABounds: TRectF);
+    function HitTest(const APoint: TPointF): Boolean; virtual;
+    { Semantic actions (saPress, saToggle, saFocus, ...), as a screen
+      reader or the test driver performs them. }
+    function PerformAction(AAction: TSemanticAction): Boolean; virtual;
+    procedure Invalidate();
+    procedure RequestLayout();
+    procedure SetFocus();
+    function HasFocus(): Boolean;
+    function Window(): TWindow;
+    function Theme(): TTheme;
+    function States(): TWidgetStates;
+    function WindowOrigin(): TPointF;
+    function WindowBounds(): TRectF;
+    function LocalRect(): TRectF;
+    function IsEffectivelyVisible(): Boolean;
+    function IsEffectivelyEnabled(): Boolean;
+    function BuildSemantics(): TSemanticNode;
+    property Parent: TWidget read FParent;
+    property Bounds: TRectF read FBounds;
+    property Name: string read FName write FName;
+    property StyleClass: string read FStyleClass write SetStyleClass;
+    property Tooltip: string read FTooltip write FTooltip;
+    property Visible: Boolean read GetVisible write SetVisible;
+    property Enabled: Boolean read GetEnabled write SetEnabled;
+    property Focusable: Boolean read GetFocusable write SetFocusable;
+    property Flags: TWidgetFlags read FFlags;
+  end;
+
+  TWindow = class(IPlatformWindowSink)
+  private
+    [Weak] FApp: TApplication;
+    FPlatformWindow: IPlatformWindow;
+    FRoot: TWidget;
+    [Weak] FFocus: TWidget;
+    [Weak] FCapture: TWidget;
+    [Weak] FHover: TWidget;
+    FFocusVisible: Boolean;
+    FSize: TSizeF;
+    FScale: Float32;
+    FNeedsLayout: Boolean;
+    FDamage: TRectF;
+    FHasDamage: Boolean;
+    FCommands: TList<TCommand>;
+    FClosed: Boolean;
+    FTitle: string;
+    FLastDownNs: Int64;
+    FLastDownPos: TPointF;
+    FClickCount: Int32;
+    FFrameCount: Int;
+    FBackground: TColorRole;
+    procedure DoLayout();
+    procedure PaintWidget(W: TWidget; C: ICanvas; const ADamage: TRectF);
+    function WidgetAt(const APoint: TPointF): TWidget;
+    function DispatchPointer(ATarget: TWidget; const E: TPointerEvent): Boolean;
+    procedure UpdateHover(const APoint: TPointF);
+    procedure CollectFocusable(W: TWidget; AList: TList<TWidget>);
+    procedure MoveFocus(AForward: Boolean);
+  public
+    { Fired after the window closes (the application drops it). }
+    Closed: TNotifySignal;
+    constructor Create(AApp: TApplication; const ATitle: string; AWidth, AHeight: Float32);
+    procedure Show();
+    procedure Close();
+    procedure SetRoot(ARoot: TWidget);
+    procedure AddCommand(ACommand: TCommand);
+    procedure InvalidateRect(const AWindowRect: TRectF);
+    procedure InvalidateAll();
+    procedure RequestLayout();
+    procedure FocusWidget(AWidget: TWidget; AFromKeyboard: Boolean);
+    procedure SetCapture(AWidget: TWidget);
+    function IsMacStyle(): Boolean;
+    function BuildSemantics(): TSemanticNode;
+    procedure SetCursorShape(AShape: TCursorShape);
+    function Backend(): IPlatform;
+    { IPlatformWindowSink }
+    procedure Pointer(const E: TPointerEvent);
+    procedure Wheel(const E: TWheelEvent);
+    procedure Key(const E: TKeyEvent);
+    procedure TextInput(const E: TTextInputEvent);
+    procedure Resized(const ASize: TSizeF);
+    procedure ScaleChanged(AScale: Float32);
+    procedure Frame(ATimestampNs: Int64);
+    procedure FocusChanged(AFocused: Boolean);
+    procedure CloseRequested();
+    property Root: TWidget read FRoot;
+    property Focus: TWidget read FFocus;
+    property FocusVisible: Boolean read FFocusVisible;
+    property ScaleFactor: Float32 read FScale;
+    property Size: TSizeF read FSize;
+    property PlatformWindow: IPlatformWindow read FPlatformWindow;
+    property Title: string read FTitle;
+    property IsClosed: Boolean read FClosed;
+    property FrameCount: Int read FFrameCount;
+    property Background: TColorRole read FBackground write FBackground;
+  end;
+
+  TApplication = class
+  private
+    FPlatform: IPlatform;
+    FWindows: TList<TWindow>;
+  public
+    constructor Create(APlatform: IPlatform);
+    procedure AddWindow(AWindow: TWindow);
+    procedure RemoveWindow(AWindow: TWindow);
+    function WindowCount(): Int;
+    function Window(AIndex: Int): TWindow;
+    procedure Run();
+    procedure Quit();
+    property Platform: IPlatform read FPlatform;
+  end;
+
+{ The most recently created application. }
+function Application(): TApplication;
+
+implementation
+
+var
+  GApplication: TApplication;
+
+function Application(): TApplication;
+begin
+  Result := GApplication;
+end;
+
+function LocalEvent(const E: TPointerEvent; const AOrigin: TPointF): TPointerEvent;
+begin
+  Result := E;
+  Result.Position := E.Position - AOrigin;
+end;
+
+{ ------------------------------------------------------------------------
+  TWidget
+  ------------------------------------------------------------------------ }
+
+constructor TWidget.Create(AParent: TWidget);
+begin
+  FChildren := TList<TWidget>.Create();
+  FFlags := [wfVisible, wfEnabled];
+  Layout := TLayoutParams.Default();
+  if AParent <> nil then
+    AParent.AddChild(Self);
+end;
+
+procedure TWidget.AddChild(AChild: TWidget);
+begin
+  if AChild.FParent <> nil then
+    AChild.FParent.RemoveChild(AChild);
+  FChildren.Add(AChild);
+  AChild.FParent := Self;
+  RequestLayout();
+end;
+
+procedure TWidget.RemoveChild(AChild: TWidget);
+var
+  I: Int;
+  W: TWindow;
+begin
+  I := FChildren.IndexOf(AChild);
+  if I < 0 then
+    Exit;
+  W := Window();
+  if W <> nil then
+    W.InvalidateRect(AChild.WindowBounds());
+  AChild.FParent := nil;
+  FChildren.Delete(I);
+  RequestLayout();
+end;
+
+procedure TWidget.ClearChildren();
+begin
+  while FChildren.Count > 0 do
+    RemoveChild(FChildren[FChildren.Count - 1]);
+end;
+
+function TWidget.ChildCount(): Int;
+begin
+  Result := FChildren.Count;
+end;
+
+function TWidget.Child(AIndex: Int): TWidget;
+begin
+  Result := FChildren[AIndex];
+end;
+
+function TWidget.GetVisible(): Boolean;
+begin
+  Result := wfVisible in FFlags;
+end;
+
+procedure TWidget.SetVisible(AValue: Boolean);
+begin
+  if AValue = (wfVisible in FFlags) then
+    Exit;
+  if AValue then
+    FFlags := FFlags + [wfVisible]
+  else
+    FFlags := FFlags - [wfVisible];
+  RequestLayout();
+  Invalidate();
+end;
+
+function TWidget.GetEnabled(): Boolean;
+begin
+  Result := wfEnabled in FFlags;
+end;
+
+procedure TWidget.SetEnabled(AValue: Boolean);
+begin
+  if AValue = (wfEnabled in FFlags) then
+    Exit;
+  if AValue then
+    FFlags := FFlags + [wfEnabled]
+  else
+    FFlags := FFlags - [wfEnabled];
+  Invalidate();
+end;
+
+function TWidget.GetFocusable(): Boolean;
+begin
+  Result := wfFocusable in FFlags;
+end;
+
+procedure TWidget.SetFocusable(AValue: Boolean);
+begin
+  if AValue then
+    FFlags := FFlags + [wfFocusable]
+  else
+    FFlags := FFlags - [wfFocusable];
+end;
+
+procedure TWidget.SetPressed(AValue: Boolean);
+begin
+  if AValue = (wfPressed in FFlags) then
+    Exit;
+  if AValue then
+    FFlags := FFlags + [wfPressed]
+  else
+    FFlags := FFlags - [wfPressed];
+  Invalidate();
+end;
+
+procedure TWidget.SetClipChildren(AValue: Boolean);
+begin
+  if AValue then
+    FFlags := FFlags + [wfClipChildren]
+  else
+    FFlags := FFlags - [wfClipChildren];
+end;
+
+procedure TWidget.SetStyleClass(const AValue: string);
+begin
+  FStyleClass := AValue;
+  Invalidate();
+end;
+
+function TWidget.Window(): TWindow;
+var
+  W: TWidget;
+begin
+  W := Self;
+  while W.FParent <> nil do
+    W := W.FParent;
+  Result := W.FHostWindow;
+end;
+
+function TWidget.Theme(): TTheme;
+begin
+  Result := CurrentTheme();
+end;
+
+function TWidget.HasFocus(): Boolean;
+var
+  W: TWindow;
+begin
+  W := Window();
+  Result := (W <> nil) and (W.FFocus = Self);
+end;
+
+function TWidget.States(): TWidgetStates;
+var
+  W: TWindow;
+begin
+  Result := [];
+  if wfHover in FFlags then Result := Result + [wsHover];
+  if wfPressed in FFlags then Result := Result + [wsPressed];
+  if not IsEffectivelyEnabled() then Result := Result + [wsDisabled];
+  W := Window();
+  if (W <> nil) and (W.FFocus = Self) then
+  begin
+    Result := Result + [wsFocused];
+    if W.FFocusVisible then
+      Result := Result + [wsFocusVisible];
+  end;
+end;
+
+function TWidget.IsEffectivelyVisible(): Boolean;
+var
+  W: TWidget;
+begin
+  W := Self;
+  while W <> nil do
+  begin
+    if not (wfVisible in W.FFlags) then
+      Exit(False);
+    W := W.FParent;
+  end;
+  Result := True;
+end;
+
+function TWidget.IsEffectivelyEnabled(): Boolean;
+var
+  W: TWidget;
+begin
+  W := Self;
+  while W <> nil do
+  begin
+    if not (wfEnabled in W.FFlags) then
+      Exit(False);
+    W := W.FParent;
+  end;
+  Result := True;
+end;
+
+function TWidget.WindowOrigin(): TPointF;
+var
+  W: TWidget;
+begin
+  Result := PointF(0, 0);
+  W := Self;
+  while W <> nil do
+  begin
+    Result := Result + W.FBounds.TopLeft();
+    W := W.FParent;
+  end;
+end;
+
+function TWidget.WindowBounds(): TRectF;
+begin
+  Result := TRectF.FromPointSize(WindowOrigin(), FBounds.Size());
+end;
+
+function TWidget.LocalRect(): TRectF;
+begin
+  Result := RectF(0, 0, FBounds.Width, FBounds.Height);
+end;
+
+function TWidget.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
+var
+  I: Int;
+  C: TWidget;
+  S: TSizeF;
+  W, H: Float32;
+begin
+  W := 0;
+  H := 0;
+  for I := 0 to FChildren.Count - 1 do
+  begin
+    C := FChildren[I];
+    if not C.Visible then
+      Continue;
+    S := C.Measure(AConstraints.Loosen().Deflate(C.Layout.Margin.Horizontal(),
+      C.Layout.Margin.Vertical()));
+    W := MaxF(W, S.Width + C.Layout.Margin.Horizontal());
+    H := MaxF(H, S.Height + C.Layout.Margin.Vertical());
+  end;
+  Result := SizeF(W, H);
+end;
+
+{ Place a child of desired size S within the slot R by its alignment. }
+function AlignedRect(const R: TRectF; const S: TSizeF; const L: TLayoutParams): TRectF;
+var
+  X, Y, W, H: Float32;
+  Inner: TRectF;
+begin
+  Inner := R.Deflate(L.Margin);
+  W := MinF(S.Width, Inner.Width);
+  H := MinF(S.Height, Inner.Height);
+  if L.HAlign = alStretch then W := Inner.Width;
+  if L.VAlign = alStretch then H := Inner.Height;
+  case L.HAlign of
+    alCentre: X := Inner.Left + (Inner.Width - W) / 2;
+    alEnd: X := Inner.Left + Inner.Width - W;
+  else
+    X := Inner.Left;
+  end;
+  case L.VAlign of
+    alCentre: Y := Inner.Top + (Inner.Height - H) / 2;
+    alEnd: Y := Inner.Top + Inner.Height - H;
+  else
+    Y := Inner.Top;
+  end;
+  Result := RectF(X, Y, W, H);
+end;
+
+procedure TWidget.ArrangeContent(const ABounds: TRectF);
+var
+  I: Int;
+  C: TWidget;
+  S: TSizeF;
+begin
+  for I := 0 to FChildren.Count - 1 do
+  begin
+    C := FChildren[I];
+    if not C.Visible then
+      Continue;
+    S := C.Measure(TSizeConstraints.Loose(ABounds.Deflate(C.Layout.Margin).Size()));
+    C.Arrange(AlignedRect(ABounds, S, C.Layout));
+  end;
+end;
+
+function TWidget.Measure(const AConstraints: TSizeConstraints): TSizeF;
+var
+  C: TSizeConstraints;
+  S: TSizeF;
+begin
+  if FMeasureValid and FMeasureFor.Equals(AConstraints) then
+    Exit(FMeasured);
+  { Apply this widget's own min and max sizes. }
+  C := AConstraints;
+  C.MinWidth := MaxF(C.MinWidth, MinF(Layout.MinSize.Width, C.MaxWidth));
+  C.MinHeight := MaxF(C.MinHeight, MinF(Layout.MinSize.Height, C.MaxHeight));
+  C.MaxWidth := MaxF(C.MinWidth, MinF(C.MaxWidth, Layout.MaxSize.Width));
+  C.MaxHeight := MaxF(C.MinHeight, MinF(C.MaxHeight, Layout.MaxSize.Height));
+  S := C.Constrain(MeasureContent(C));
+  FMeasureFor := AConstraints;
+  FMeasured := S;
+  FMeasureValid := True;
+  Result := S;
+end;
+
+procedure TWidget.Arrange(const ABounds: TRectF);
+var
+  Origin: TPointF;
+  W: TWindow;
+  Snapped: TRectF;
+begin
+  W := Window();
+  if (W <> nil) and (FParent <> nil) then
+  begin
+    { Snap edges in window coordinates (parent's origin is already
+      snapped), then return to parent coordinates. }
+    Origin := FParent.WindowOrigin();
+    Snapped := ABounds.Offset(Origin.X, Origin.Y).SnapToDevice(W.ScaleFactor);
+    FBounds := Snapped.Offset(-Origin.X, -Origin.Y);
+  end
+  else
+    FBounds := ABounds;
+  ArrangeContent(LocalRect());
+end;
+
+function TWidget.HitTest(const APoint: TPointF): Boolean;
+begin
+  Result := LocalRect().Contains(APoint);
+end;
+
+procedure TWidget.Paint(ACanvas: ICanvas);
+begin
+end;
+
+procedure TWidget.PaintOverlay(ACanvas: ICanvas);
+begin
+end;
+
+function TWidget.PointerDown(const E: TPointerEvent): Boolean;
+begin
+  Result := False;
+end;
+
+function TWidget.PointerMove(const E: TPointerEvent): Boolean;
+begin
+  Result := False;
+end;
+
+function TWidget.PointerUp(const E: TPointerEvent): Boolean;
+begin
+  Result := False;
+end;
+
+procedure TWidget.PointerEnter();
+begin
+end;
+
+procedure TWidget.PointerLeave();
+begin
+end;
+
+function TWidget.Wheel(const E: TWheelEvent): Boolean;
+begin
+  Result := False;
+end;
+
+function TWidget.KeyDown(const E: TKeyEvent): Boolean;
+begin
+  Result := False;
+end;
+
+function TWidget.KeyUp(const E: TKeyEvent): Boolean;
+begin
+  Result := False;
+end;
+
+function TWidget.TextInput(const AText: string): Boolean;
+begin
+  Result := False;
+end;
+
+procedure TWidget.FocusChanged(AFocused: Boolean);
+begin
+  Invalidate();
+end;
+
+function TWidget.ClaimsShortcut(const E: TKeyEvent): Boolean;
+begin
+  Result := False;
+end;
+
+procedure TWidget.Describe(ANode: TSemanticNode);
+begin
+  ANode.Role := srGroup;
+end;
+
+function TWidget.PerformAction(AAction: TSemanticAction): Boolean;
+begin
+  Result := False;
+  if (AAction = saFocus) and Focusable then
+  begin
+    SetFocus();
+    Result := True;
+  end;
+end;
+
+procedure TWidget.Invalidate();
+var
+  W: TWindow;
+begin
+  W := Window();
+  if W <> nil then
+    W.InvalidateRect(WindowBounds());
+end;
+
+procedure TWidget.RequestLayout();
+var
+  P: TWidget;
+  W: TWindow;
+begin
+  P := Self;
+  while P <> nil do
+  begin
+    P.FMeasureValid := False;
+    P := P.FParent;
+  end;
+  W := Window();
+  if W <> nil then
+    W.RequestLayout();
+end;
+
+procedure TWidget.SetFocus();
+var
+  W: TWindow;
+begin
+  W := Window();
+  if W <> nil then
+    W.FocusWidget(Self, False);
+end;
+
+function TWidget.BuildSemantics(): TSemanticNode;
+var
+  I: Int;
+  W: TWindow;
+begin
+  Result := TSemanticNode.Create();
+  Result.Source := Self;
+  Result.Bounds := WindowBounds();
+  if Focusable then
+    Result.States := Result.States + [ssFocusable];
+  if not IsEffectivelyEnabled() then
+    Result.States := Result.States + [ssDisabled];
+  W := Window();
+  if (W <> nil) and (W.FFocus = Self) then
+    Result.States := Result.States + [ssFocused];
+  Describe(Result);
+  for I := 0 to FChildren.Count - 1 do
+    if FChildren[I].Visible then
+      Result.Children.Add(FChildren[I].BuildSemantics());
+end;
+
+{ ------------------------------------------------------------------------
+  TWindow
+  ------------------------------------------------------------------------ }
+
+constructor TWindow.Create(AApp: TApplication; const ATitle: string; AWidth, AHeight: Float32);
+begin
+  FApp := AApp;
+  FTitle := ATitle;
+  FCommands := TList<TCommand>.Create();
+  Closed := TNotifySignal.Create();
+  FBackground := crWindow;
+  FPlatformWindow := AApp.Platform.CreateWindow(DefaultWindowOptions(ATitle, AWidth, AHeight));
+  FPlatformWindow.SetSink(Self);
+  FSize := FPlatformWindow.Size();
+  FScale := FPlatformWindow.ScaleFactor();
+  FRoot := TWidget.Create(nil);
+  FRoot.FHostWindow := Self;
+  FNeedsLayout := True;
+  AApp.AddWindow(Self);
+end;
+
+function TWindow.Backend(): IPlatform;
+begin
+  Result := FApp.Platform;
+end;
+
+function TWindow.IsMacStyle(): Boolean;
+begin
+  Result := FApp.Platform.Name() = 'cocoa';
+end;
+
+procedure TWindow.SetRoot(ARoot: TWidget);
+begin
+  if ARoot.FParent <> nil then
+    ARoot.FParent.RemoveChild(ARoot);
+  FRoot.FHostWindow := nil;
+  FRoot := ARoot;
+  FRoot.FHostWindow := Self;
+  RequestLayout();
+  InvalidateAll();
+end;
+
+procedure TWindow.AddCommand(ACommand: TCommand);
+begin
+  FCommands.Add(ACommand);
+end;
+
+procedure TWindow.Show();
+begin
+  FPlatformWindow.Show();
+  InvalidateAll();
+end;
+
+procedure TWindow.Close();
+var
+  I: Int;
+begin
+  if FClosed then
+    Exit;
+  FClosed := True;
+  FPlatformWindow.Close();
+  { Break any closure cycles held by command signals. }
+  for I := 0 to FCommands.Count - 1 do
+  begin
+    FCommands[I].Triggered.DisconnectAll();
+    FCommands[I].Changed.DisconnectAll();
+  end;
+  Closed.Emit();
+  FApp.RemoveWindow(Self);
+end;
+
+procedure TWindow.InvalidateRect(const AWindowRect: TRectF);
+var
+  R: TRectF;
+begin
+  R := AWindowRect.Intersect(RectF(0, 0, FSize.Width, FSize.Height));
+  if R.IsEmpty() then
+    Exit;
+  { Through a local: 'FDamage := FDamage.Union(R)' loses FDamage on Blaise
+    v0.16.0-pre (docs/blaise-patches/README.adoc). }
+  if FHasDamage then
+    R := R.Union(FDamage);
+  FDamage := R;
+  FHasDamage := True;
+  FPlatformWindow.RequestFrame();
+end;
+
+procedure TWindow.InvalidateAll();
+begin
+  InvalidateRect(RectF(0, 0, FSize.Width, FSize.Height));
+end;
+
+procedure TWindow.RequestLayout();
+begin
+  FNeedsLayout := True;
+  FPlatformWindow.RequestFrame();
+end;
+
+procedure TWindow.DoLayout();
+begin
+  FRoot.Measure(TSizeConstraints.Tight(FSize));
+  FRoot.Arrange(RectF(0, 0, FSize.Width, FSize.Height));
+  FNeedsLayout := False;
+  { A layout change can move anything; repaint everything. }
+  InvalidateAll();
+end;
+
+procedure TWindow.PaintWidget(W: TWidget; C: ICanvas; const ADamage: TRectF);
+var
+  I: Int;
+begin
+  if not (wfVisible in W.FFlags) then
+    Exit;
+  if not W.WindowBounds().IntersectsWith(ADamage) and (wfClipChildren in W.FFlags) then
+    Exit;
+  C.Save();
+  C.Translate(W.FBounds.Left, W.FBounds.Top);
+  if wfClipChildren in W.FFlags then
+    C.ClipRect(W.LocalRect());
+  if W.WindowBounds().IntersectsWith(ADamage) then
+    W.Paint(C);
+  for I := 0 to W.FChildren.Count - 1 do
+    PaintWidget(W.FChildren[I], C, ADamage);
+  W.PaintOverlay(C);
+  C.Restore();
+end;
+
+procedure TWindow.Frame(ATimestampNs: Int64);
+var
+  Surface: IPlatformSurface;
+  Canvas: TSoftwareCanvas;
+  Dev: TRectI;
+  D: TRectF;
+begin
+  if FClosed then
+    Exit;
+  if FNeedsLayout then
+    DoLayout();
+  if not FHasDamage then
+    Exit;
+  D := FDamage;
+  FHasDamage := False;
+  Surface := FPlatformWindow.AcquireSurface();
+  Canvas := TSoftwareCanvas.Create(Surface.Pixels(), Surface.ScaleFactor());
+  { Repaint whole device pixels covering the damage. }
+  Dev := D.ToDeviceBounds(Surface.ScaleFactor()).Intersect(Surface.Pixels().Bounds());
+  D := RectF(Dev.Left / FScale, Dev.Top / FScale, Dev.Width / FScale, Dev.Height / FScale);
+  Canvas.SetDeviceClip(Dev);
+  Canvas.Clear(CurrentTheme().Color(FBackground));
+  PaintWidget(FRoot, Canvas, D);
+  FPlatformWindow.Present(Surface, [Dev]);
+  FFrameCount := FFrameCount + 1;
+end;
+
+function TWindow.WidgetAt(const APoint: TPointF): TWidget;
+
+  function Visit(W: TWidget; const P: TPointF): TWidget;
+  var
+    I: Int;
+    Local: TPointF;
+  begin
+    Result := nil;
+    if not (wfVisible in W.FFlags) then
+      Exit;
+    Local := P - W.FBounds.TopLeft();
+    if not W.HitTest(Local) then
+      Exit;
+    for I := W.FChildren.Count - 1 downto 0 do
+    begin
+      Result := Visit(W.FChildren[I], Local);
+      if Result <> nil then
+        Exit;
+    end;
+    Result := W;
+  end;
+
+begin
+  Result := Visit(FRoot, APoint);
+end;
+
+function TWindow.DispatchPointer(ATarget: TWidget; const E: TPointerEvent): Boolean;
+var
+  W: TWidget;
+  L: TPointerEvent;
+begin
+  Result := False;
+  W := ATarget;
+  while W <> nil do
+  begin
+    if W.IsEffectivelyEnabled() then
+    begin
+      L := LocalEvent(E, W.WindowOrigin());
+      case E.Phase of
+        ppDown: Result := W.PointerDown(L);
+        ppUp: Result := W.PointerUp(L);
+      else
+        Result := W.PointerMove(L);
+      end;
+      if Result then
+        Exit;
+    end;
+    W := W.FParent;
+  end;
+end;
+
+procedure TWindow.UpdateHover(const APoint: TPointF);
+var
+  Target, W: TWidget;
+begin
+  Target := WidgetAt(APoint);
+  if Target = FHover then
+    Exit;
+  { Leave the old chain, enter the new one (only the leaf tracks hover). }
+  W := FHover;
+  if W <> nil then
+  begin
+    W.FFlags := W.FFlags - [wfHover];
+    W.PointerLeave();
+    W.Invalidate();
+  end;
+  FHover := Target;
+  if Target <> nil then
+  begin
+    Target.FFlags := Target.FFlags + [wfHover];
+    Target.PointerEnter();
+    Target.Invalidate();
+  end;
+end;
+
+procedure TWindow.SetCapture(AWidget: TWidget);
+begin
+  FCapture := AWidget;
+end;
+
+procedure TWindow.Pointer(const E: TPointerEvent);
+var
+  Ev: TPointerEvent;
+  Target, W: TWidget;
+  Settings: TSystemSettings;
+begin
+  Ev := E;
+  if E.Phase = ppDown then
+  begin
+    Settings := FApp.Platform.Settings();
+    if (FClickCount > 0) and (E.TimestampNs - FLastDownNs <= Int64(Settings.DoubleClickTimeMs) * 1000000)
+      and ((E.Position - FLastDownPos).Length() <= Settings.DoubleClickDistance) then
+      FClickCount := FClickCount + 1
+    else
+      FClickCount := 1;
+    FLastDownNs := E.TimestampNs;
+    FLastDownPos := E.Position;
+    if E.ClickCount > FClickCount then
+      FClickCount := E.ClickCount;
+    Ev.ClickCount := FClickCount;
+  end;
+  if FCapture = nil then
+    UpdateHover(E.Position);
+  if FCapture <> nil then
+    Target := FCapture
+  else
+    Target := WidgetAt(E.Position);
+  if Target = nil then
+    Exit;
+  if E.Phase = ppDown then
+  begin
+    { Focus follows clicks on focusable widgets (without the visible ring). }
+    W := Target;
+    while (W <> nil) and not (W.Focusable and W.IsEffectivelyEnabled()) do
+      W := W.FParent;
+    if W <> nil then
+      FocusWidget(W, False);
+    FCapture := Target;
+  end;
+  DispatchPointer(Target, Ev);
+  if E.Phase = ppUp then
+  begin
+    FCapture := nil;
+    UpdateHover(E.Position);
+  end;
+end;
+
+procedure TWindow.Wheel(const E: TWheelEvent);
+var
+  W: TWidget;
+  L: TWheelEvent;
+begin
+  W := WidgetAt(E.Position);
+  while W <> nil do
+  begin
+    L := E;
+    L.Position := E.Position - W.WindowOrigin();
+    if W.IsEffectivelyEnabled() and W.Wheel(L) then
+      Break;
+    W := W.FParent;
+  end;
+  UpdateHover(E.Position);
+end;
+
+procedure TWindow.CollectFocusable(W: TWidget; AList: TList<TWidget>);
+var
+  I: Int;
+begin
+  if not (wfVisible in W.FFlags) or not (wfEnabled in W.FFlags) then
+    Exit;
+  if wfFocusable in W.FFlags then
+    AList.Add(W);
+  for I := 0 to W.FChildren.Count - 1 do
+    CollectFocusable(W.FChildren[I], AList);
+end;
+
+procedure TWindow.MoveFocus(AForward: Boolean);
+var
+  L: TList<TWidget>;
+  I: Int;
+begin
+  L := TList<TWidget>.Create();
+  CollectFocusable(FRoot, L);
+  if L.Count = 0 then
+    Exit;
+  I := -1;
+  if FFocus <> nil then
+    I := L.IndexOf(FFocus);
+  if AForward then
+    I := (I + 1) mod L.Count
+  else if I <= 0 then
+    I := L.Count - 1
+  else
+    I := I - 1;
+  FocusWidget(L[I], True);
+end;
+
+procedure TWindow.FocusWidget(AWidget: TWidget; AFromKeyboard: Boolean);
+var
+  Old: TWidget;
+begin
+  FFocusVisible := AFromKeyboard;
+  if AWidget = FFocus then
+  begin
+    if AWidget <> nil then
+      AWidget.Invalidate();
+    Exit;
+  end;
+  Old := FFocus;
+  FFocus := AWidget;
+  if Old <> nil then
+    Old.FocusChanged(False);
+  if AWidget <> nil then
+    AWidget.FocusChanged(True);
+end;
+
+procedure TWindow.Key(const E: TKeyEvent);
+var
+  W: TWidget;
+  I: Int;
+begin
+  if E.Phase = kpDown then
+  begin
+    if (FFocus = nil) or not FFocus.ClaimsShortcut(E) then
+      for I := 0 to FCommands.Count - 1 do
+        if FCommands[I].Shortcut.Matches(E, IsMacStyle()) then
+        begin
+          FCommands[I].Execute();
+          Exit;
+        end;
+  end;
+  W := FFocus;
+  while W <> nil do
+  begin
+    if W.IsEffectivelyEnabled() then
+    begin
+      if E.Phase = kpDown then
+      begin
+        if W.KeyDown(E) then
+          Exit;
+      end
+      else if W.KeyUp(E) then
+        Exit;
+    end;
+    W := W.FParent;
+  end;
+  if (E.Phase = kpDown) and (E.Key = kcTab) and not (mdControl in E.Modifiers) then
+    MoveFocus(not (mdShift in E.Modifiers));
+end;
+
+procedure TWindow.TextInput(const E: TTextInputEvent);
+var
+  W: TWidget;
+begin
+  if E.Kind <> tiCommit then
+    Exit;
+  W := FFocus;
+  while W <> nil do
+  begin
+    if W.IsEffectivelyEnabled() and W.TextInput(E.Text) then
+      Exit;
+    W := W.FParent;
+  end;
+end;
+
+procedure TWindow.Resized(const ASize: TSizeF);
+begin
+  FSize := ASize;
+  RequestLayout();
+end;
+
+procedure TWindow.ScaleChanged(AScale: Float32);
+begin
+  FScale := AScale;
+  RequestLayout();
+end;
+
+procedure TWindow.FocusChanged(AFocused: Boolean);
+begin
+  if FFocus <> nil then
+    FFocus.Invalidate();
+end;
+
+procedure TWindow.CloseRequested();
+begin
+  Close();
+end;
+
+procedure TWindow.SetCursorShape(AShape: TCursorShape);
+begin
+  FPlatformWindow.SetCursor(FApp.Platform.CreateCursor(AShape));
+end;
+
+function TWindow.BuildSemantics(): TSemanticNode;
+begin
+  if FNeedsLayout then
+    DoLayout();
+  Result := TSemanticNode.Create();
+  Result.Role := srWindow;
+  Result.Name := FTitle;
+  Result.Bounds := RectF(0, 0, FSize.Width, FSize.Height);
+  Result.Children.Add(FRoot.BuildSemantics());
+end;
+
+{ ------------------------------------------------------------------------
+  TApplication
+  ------------------------------------------------------------------------ }
+
+constructor TApplication.Create(APlatform: IPlatform);
+begin
+  FPlatform := APlatform;
+  FWindows := TList<TWindow>.Create();
+  GApplication := Self;
+end;
+
+procedure TApplication.AddWindow(AWindow: TWindow);
+begin
+  FWindows.Add(AWindow);
+end;
+
+procedure TApplication.RemoveWindow(AWindow: TWindow);
+var
+  I: Int;
+begin
+  I := FWindows.IndexOf(AWindow);
+  if I >= 0 then
+    FWindows.Delete(I);
+  if FWindows.Count = 0 then
+    FPlatform.Quit();
+end;
+
+function TApplication.WindowCount(): Int;
+begin
+  Result := FWindows.Count;
+end;
+
+function TApplication.Window(AIndex: Int): TWindow;
+begin
+  Result := FWindows[AIndex];
+end;
+
+procedure TApplication.Run();
+begin
+  FPlatform.Run(nil);
+end;
+
+procedure TApplication.Quit();
+begin
+  FPlatform.Quit();
+end;
+
+end.

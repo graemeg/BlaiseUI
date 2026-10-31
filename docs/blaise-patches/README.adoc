@@ -91,6 +91,61 @@ compiler cloned that body.  It reproduced for a method of a class declared
 in a unit, not for a free routine.  The patch clones the callee expression
 and the arguments; `ResolvedProcType` is recomputed by analysis.
 
+== x86-64: `F := F.Method(...)` with `F` a field of `Self`
+
+*Status:* open (not covered by patch 0002); worked around.
+
+When the destination of a record-returning method call is a field of
+`Self` named bare, and the same field is the receiver, the field is zeroed
+before the call, so the method runs on an empty record.  Locals, nested
+fields (`FState.Clip := FState.Clip.Intersect(...)`) and `Result` are
+handled correctly.
+
+[source,pascal]
+----
+procedure TX.Go();
+begin
+  FD := RectF(0, 0, 10, 10);
+  FD := FD.Union(RectF(20, 20, 5, 5));   { gives [20,20 5x5], not [0,0 25x25] }
+end;
+----
+
+It made the toolkit's damage region keep only the last invalidated
+rectangle.  Workaround: compute into a local first.
+
+== Comparing a closure with `nil`
+
+*Status:* open; worked around with `Assigned`.
+
+For a `reference to` procedural value, `= nil` and `<> nil` give the wrong
+answer, and calling through the value after the faulty test crashes:
+
+[source,pascal]
+----
+type
+  TProcX = reference to procedure(A: TObject);
+var
+  U: TProcX;
+begin
+  U := nil;
+  if U <> nil then
+    WriteLn('wrongly taken');    { printed }
+  if Assigned(U) then
+    WriteLn('correctly skipped'); { not printed }
+end.
+----
+
+The toolkit uses `Assigned()` for closures.
+
+== A `var` open-array parameter fed from a dynamic array (suspected)
+
+*Status:* unconfirmed; worked around.
+
+The grid layout crashed (segmentation fault) while it passed dynamic
+arrays to `var ASizes: array of Float32`.  Declaring a named dynamic-array
+type (`TTrackSizes = array of Float32`) for the parameter fixed it.  A
+minimal reproduction has not been made yet.
+
 == `[Weak]` on a field of a generic class is ignored
 
 *Status:* open; worked around.

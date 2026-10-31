@@ -1,0 +1,540 @@
+{
+  Blaise Canvas UI
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+
+unit cui.widgets.tests;
+
+interface
+
+uses
+  blaise.testing, SysUtils,
+  cui.core.geometry, cui.core.colour, cui.core.pixels,
+  cui.graphics.golden,
+  cui.platform, cui.platform.events, cui.platform.headless,
+  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
+  cui.toolkit.layouts, cui.toolkit.testing,
+  cui.widgets.basic, cui.widgets.edit, cui.widgets.scrollarea;
+
+type
+  { The greeter from docs/testing-design.adoc. }
+  TGreeterWindow = class(TWindow)
+  public
+    NameEdit: TEdit;
+    Greeting: TLabel;
+    Shout: TCheckBox;
+    GreetButton: TButton;
+    GreetCommand: TCommand;
+    Greets: Int;
+    constructor Create(AApp: TApplication);
+    procedure Greet();
+  end;
+
+  TWidgetTests = class(TTestCase)
+  private
+    FPlatform: THeadlessPlatform;
+    FApp: TApplication;
+    function NewGreeter(AScale: Float32 = 1): TTestDriver;
+    procedure CheckGolden(D: TTestDriver; const AName: string);
+  published
+    procedure TestSemanticTree;
+    procedure TestGreetsByName;
+    procedure TestButtonByKeyboardAndAction;
+    procedure TestCheckBoxToggles;
+    procedure TestTabMovesFocusAndShowsRing;
+    procedure TestShortcutRunsCommand;
+    procedure TestEditCaretAndSelection;
+    procedure TestEditWordMovementAndDelete;
+    procedure TestEditClipboard;
+    procedure TestEditMouseSelection;
+    procedure TestCaretBlinksOnVirtualClock;
+    procedure TestDisabledButtonIgnoresClicks;
+    procedure TestBoxLayoutStretch;
+    procedure TestGridLayout;
+    procedure TestPixelSnappingSharesEdges;
+    procedure TestScrollAreaWheel;
+    procedure TestResizeRelayouts;
+    procedure TestGoldenGreeter;
+    procedure TestGoldenGreeterAt2;
+    procedure TestGoldenGreeterDark;
+  end;
+
+implementation
+
+constructor TGreeterWindow.Create(AApp: TApplication);
+var
+  Col: TVBox;
+  Row: THBox;
+  L: TLabel;
+begin
+  inherited Create(AApp, 'Greeter', 360, 200);
+  Col := TVBox.Create(nil);
+  Col.Padding := TInsets.Uniform(16);
+  Col.Spacing := 10;
+  L := TLabel.Create(Col, 'Your name');
+  L.TextStyle := tsBodyStrong;
+  L.Layout.HAlign := alStart;
+  NameEdit := TEdit.Create(Col);
+  NameEdit.AccessibleName := 'Your name';
+  NameEdit.Placeholder := 'Type a name';
+  Shout := TCheckBox.Create(Col, 'Shout');
+  Shout.Layout.HAlign := alStart;
+  Row := THBox.Create(Col);
+  GreetCommand := TCommand.Create('&Greet', TShortcut.Create(kcEnter, True));
+  GreetCommand.Triggered.ConnectMethod(Self, @Greet);
+  AddCommand(GreetCommand);
+  GreetButton := TButton.Create(Row, '');
+  GreetButton.Command := GreetCommand;
+  GreetButton.StyleClass := 'primary';
+  Greeting := TLabel.Create(Row, '');
+  Greeting.Layout.Stretch := 1;
+  SetRoot(Col);
+end;
+
+procedure TGreeterWindow.Greet();
+var
+  S: string;
+begin
+  Greets := Greets + 1;
+  S := 'Hello, ' + NameEdit.Text;
+  if Shout.Checked then
+    S := UpperCase(S) + '!';
+  Greeting.Text := S;
+end;
+
+function TWidgetTests.NewGreeter(AScale: Float32 = 1): TTestDriver;
+var
+  W: TGreeterWindow;
+begin
+  FPlatform := THeadlessPlatform.Create(AScale);
+  FApp := TApplication.Create(FPlatform);
+  W := TGreeterWindow.Create(FApp);
+  Result := TTestDriver.Create(W, FPlatform);
+  Result.Show();
+end;
+
+procedure TWidgetTests.CheckGolden(D: TTestDriver; const AName: string);
+var
+  Msg: string;
+begin
+  AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), AName, Msg));
+end;
+
+procedure TWidgetTests.TestSemanticTree;
+var
+  D: TTestDriver;
+begin
+  D := NewGreeter();
+  AssertEquals('window "Greeter"' + LineEnding
+    + '  group' + LineEnding
+    + '    label "Your name"' + LineEnding
+    + '    text-field "Your name"' + LineEnding
+    + '    check-box "Shout"' + LineEnding
+    + '    group' + LineEnding
+    + '      button "Greet"' + LineEnding
+    + '      label' + LineEnding, D.Semantics().Dump());
+end;
+
+procedure TWidgetTests.TestGreetsByName;
+var
+  D: TTestDriver;
+begin
+  D := NewGreeter();
+  D.Click(srTextField, 'Your name');
+  D.TypeText('Graeme');
+  D.Click(srButton, 'Greet');
+  D.RunFrames(1);
+  AssertTrue(D.Semantics().Dump(), D.Exists(srLabel, 'Hello, Graeme'));
+  AssertEquals(1, Int64(TGreeterWindow(D.Window).Greets));
+end;
+
+procedure TWidgetTests.TestButtonByKeyboardAndAction;
+var
+  D: TTestDriver;
+  G: TGreeterWindow;
+begin
+  D := NewGreeter();
+  G := TGreeterWindow(D.Window);
+  D.Focus(srButton, 'Greet');
+  D.PressKey(kcSpace, []);
+  AssertEquals('space', 1, Int64(G.Greets));
+  D.PressKey(kcEnter, []);
+  AssertEquals('enter', 2, Int64(G.Greets));
+  AssertTrue(D.Perform(srButton, 'Greet', saPress));
+  AssertEquals('semantic press', 3, Int64(G.Greets));
+end;
+
+procedure TWidgetTests.TestCheckBoxToggles;
+var
+  D: TTestDriver;
+begin
+  D := NewGreeter();
+  AssertFalse(ssChecked in D.Find(srCheckBox, 'Shout').States);
+  D.Click(srCheckBox, 'Shout');
+  AssertTrue(ssChecked in D.Find(srCheckBox, 'Shout').States);
+  D.PressKey(kcSpace, []);
+  AssertFalse('space toggles the focused check box', ssChecked in D.Find(srCheckBox, 'Shout').States);
+  D.Perform(srCheckBox, 'Shout', saToggle);
+  D.Focus(srTextField, 'Your name');
+  D.TypeText('ann');
+  D.Click(srButton, 'Greet');
+  AssertTrue(D.Exists(srLabel, 'HELLO, ANN!'));
+end;
+
+procedure TWidgetTests.TestTabMovesFocusAndShowsRing;
+var
+  D: TTestDriver;
+  G: TGreeterWindow;
+begin
+  D := NewGreeter();
+  G := TGreeterWindow(D.Window);
+  D.PressKey(kcTab, []);
+  AssertTrue('first focusable is the edit', G.NameEdit.HasFocus());
+  AssertTrue('keyboard focus is visible', wsFocusVisible in G.NameEdit.States());
+  D.PressKey(kcTab, []);
+  AssertTrue(G.Shout.HasFocus());
+  D.PressKey(kcTab, []);
+  AssertTrue(G.GreetButton.HasFocus());
+  D.PressKey(kcTab, []);
+  AssertTrue('wraps around', G.NameEdit.HasFocus());
+  D.PressKey(kcTab, [mdShift]);
+  AssertTrue('shift-tab goes back', G.GreetButton.HasFocus());
+  D.Click(srCheckBox, 'Shout');
+  AssertTrue(G.Shout.HasFocus());
+  AssertFalse('pointer focus hides the ring', wsFocusVisible in G.Shout.States());
+end;
+
+procedure TWidgetTests.TestShortcutRunsCommand;
+var
+  D: TTestDriver;
+  G: TGreeterWindow;
+begin
+  D := NewGreeter();
+  G := TGreeterWindow(D.Window);
+  D.Click(srTextField, 'Your name');
+  D.TypeText('Bo');
+  D.PressKey(kcEnter, [mdControl]);
+  AssertEquals(1, Int64(G.Greets));
+  AssertTrue(D.Exists(srLabel, 'Hello, Bo'));
+  G.GreetCommand.Enabled := False;
+  D.PressKey(kcEnter, [mdControl]);
+  AssertEquals('disabled command does not run', 1, Int64(G.Greets));
+  AssertFalse('button follows the command', G.GreetButton.Enabled);
+end;
+
+procedure TWidgetTests.TestEditCaretAndSelection;
+var
+  D: TTestDriver;
+  E: TEdit;
+begin
+  D := NewGreeter();
+  E := TGreeterWindow(D.Window).NameEdit;
+  D.Focus(srTextField, 'Your name');
+  D.TypeText('héllo');
+  AssertEquals('héllo', E.Text);
+  AssertEquals(6, Int64(E.CaretPosition));
+  D.PressKey(kcLeft, []);
+  D.PressKey(kcLeft, []);
+  D.PressKey(kcLeft, []);
+  D.PressKey(kcLeft, []);
+  AssertEquals('left steps over é as one code point', 1, Int64(E.CaretPosition));
+  D.PressKey(kcRight, [mdShift]);
+  AssertEquals('é', E.SelectedText());
+  D.TypeText('e');
+  AssertEquals('hello', E.Text);
+  D.PressKey(kcHome, []);
+  D.PressKey(kcEnd, [mdShift]);
+  AssertEquals('hello', E.SelectedText());
+  D.PressKey(kcBackspace, []);
+  AssertEquals('', E.Text);
+  D.TypeText('a' + Chr(10) + 'b');
+  AssertEquals('newlines are dropped', 'ab', E.Text);
+end;
+
+procedure TWidgetTests.TestEditWordMovementAndDelete;
+var
+  D: TTestDriver;
+  E: TEdit;
+begin
+  D := NewGreeter();
+  E := TGreeterWindow(D.Window).NameEdit;
+  D.Focus(srTextField, 'Your name');
+  D.TypeText('one two three');
+  D.PressKey(kcLeft, [mdControl]);
+  AssertEquals(8, Int64(E.CaretPosition));
+  D.PressKey(kcLeft, [mdControl]);
+  AssertEquals(4, Int64(E.CaretPosition));
+  D.PressKey(kcBackspace, [mdControl]);
+  AssertEquals('two three', E.Text);
+  D.PressKey(kcDelete, [mdControl]);
+  AssertEquals(' three', E.Text);
+  D.PressKey(kcDelete, []);
+  AssertEquals('three', E.Text);
+end;
+
+procedure TWidgetTests.TestEditClipboard;
+var
+  D: TTestDriver;
+  E: TEdit;
+begin
+  D := NewGreeter();
+  E := TGreeterWindow(D.Window).NameEdit;
+  D.Focus(srTextField, 'Your name');
+  D.TypeText('copy me');
+  D.PressChar('a', [mdControl]);
+  AssertEquals('select all claimed by the edit', 'copy me', E.SelectedText());
+  D.PressChar('c', [mdControl]);
+  AssertEquals('copy me', FPlatform.Clipboard(ckStandard).GetText());
+  D.PressChar('x', [mdControl]);
+  AssertEquals('', E.Text);
+  D.PressChar('v', [mdControl]);
+  D.PressChar('v', [mdControl]);
+  AssertEquals('copy mecopy me', E.Text);
+end;
+
+procedure TWidgetTests.TestEditMouseSelection;
+var
+  D: TTestDriver;
+  E: TEdit;
+  B: TRectF;
+begin
+  D := NewGreeter();
+  E := TGreeterWindow(D.Window).NameEdit;
+  D.Focus(srTextField, 'Your name');
+  D.TypeText('alpha beta');
+  B := E.WindowBounds();
+  D.ClickAt(PointF(B.Left + 9, B.Center().Y));
+  AssertEquals('click before the first letter', 0, Int64(E.CaretPosition));
+  D.ClickAt(PointF(B.Left + 20, B.Center().Y), 2);
+  AssertEquals('double click selects a word', 'alpha', E.SelectedText());
+  D.ClickAt(PointF(B.Left + 20, B.Center().Y), 3);
+  AssertEquals('triple click selects all', 'alpha beta', E.SelectedText());
+  D.Drag(PointF(B.Left + 9, B.Center().Y), PointF(B.Right() - 2, B.Center().Y));
+  AssertEquals('drag selects', 'alpha beta', E.SelectedText());
+end;
+
+procedure TWidgetTests.TestCaretBlinksOnVirtualClock;
+var
+  D: TTestDriver;
+  Frames: Int;
+begin
+  D := NewGreeter();
+  D.Focus(srTextField, 'Your name');
+  D.RunFrames(1);
+  Frames := D.Window.FrameCount;
+  D.AdvanceTime(100);
+  AssertEquals('no repaint before the blink interval', Int64(Frames), Int64(D.Window.FrameCount));
+  D.AdvanceTime(500);
+  AssertTrue('the caret blink repaints', D.Window.FrameCount > Frames);
+  D.Focus(srButton, 'Greet');
+  Frames := D.Window.FrameCount;
+  D.AdvanceTime(2000);
+  AssertTrue('blinking stops when focus leaves', D.Window.FrameCount <= Frames + 1);
+end;
+
+procedure TWidgetTests.TestDisabledButtonIgnoresClicks;
+var
+  D: TTestDriver;
+  G: TGreeterWindow;
+begin
+  D := NewGreeter();
+  G := TGreeterWindow(D.Window);
+  G.GreetCommand.Enabled := False;
+  D.RunFrames(1);
+  AssertTrue(ssDisabled in D.Find(srButton, 'Greet').States);
+  D.Click(srButton, 'Greet');
+  AssertEquals(0, Int64(G.Greets));
+end;
+
+procedure TWidgetTests.TestBoxLayoutStretch;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  Row: THBox;
+  A, B, C: TWidget;
+  D: TTestDriver;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Box', 300, 50);
+  Row := THBox.Create(nil);
+  Row.Spacing := 10;
+  Row.Padding := TInsets.Uniform(5);
+  A := TWidget.Create(Row);
+  A.Layout.MinSize := SizeF(50, 10);
+  B := TWidget.Create(Row);
+  B.Layout.Stretch := 1;
+  C := TWidget.Create(Row);
+  C.Layout.Stretch := 2;
+  W.SetRoot(Row);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  AssertEquals('[5,5 50x40]', A.Bounds.ToString());
+  { 290 - 50 - 20 spacing = 220 shared 1:2: 73.333 and 146.667, with edges
+    snapped to whole pixels at 1x. }
+  AssertEquals('[65,5 73x40]', B.Bounds.ToString());
+  AssertEquals(Float64(147), Float64(C.Bounds.Width), 0);
+  AssertEquals(Float64(295), Float64(C.Bounds.Right()), 0.01);
+end;
+
+procedure TWidgetTests.TestGridLayout;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  G: TGrid;
+  L1, E1, L2, E2: TWidget;
+  D: TTestDriver;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Grid', 400, 200);
+  G := TGrid.Create(nil);
+  G.Padding := TInsets.Uniform(10);
+  G.AddColumn(tkAuto);
+  G.AddColumn(tkStar, 1);
+  G.AddRow(tkAuto);
+  G.AddRow(tkAuto);
+  G.AddRow(tkStar, 1);
+  L1 := TLabel.Create(G, 'Name');
+  G.Place(L1, 0, 0);
+  E1 := TEdit.Create(G);
+  G.Place(E1, 0, 1);
+  L2 := TLabel.Create(G, 'E-mail address');
+  G.Place(L2, 1, 0);
+  E2 := TEdit.Create(G);
+  G.Place(E2, 1, 1);
+  W.SetRoot(G);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  AssertEquals('edits share the second column', Float64(E1.Bounds.Left), Float64(E2.Bounds.Left), 0);
+  AssertTrue('column one fits the widest label', E1.Bounds.Left >= L2.Bounds.Right());
+  AssertEquals('star column takes the rest', Float64(390), Float64(E1.Bounds.Right()), 0.01);
+  AssertTrue('second row below the first', E2.Bounds.Top >= E1.Bounds.Bottom());
+end;
+
+procedure TWidgetTests.TestPixelSnappingSharesEdges;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  Row: THBox;
+  A, B, C: TWidget;
+  D: TTestDriver;
+begin
+  { docs/layout-design.adoc: three equal columns across 301 logical units
+    at 1.25x come out 125, 126 and 125 device pixels, without gaps. }
+  P := THeadlessPlatform.Create(1.25);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Snap', 301, 40);
+  Row := THBox.Create(nil);
+  Row.Spacing := 0;
+  A := TWidget.Create(Row);
+  A.Layout.Stretch := 1;
+  B := TWidget.Create(Row);
+  B.Layout.Stretch := 1;
+  C := TWidget.Create(Row);
+  C.Layout.Stretch := 1;
+  W.SetRoot(Row);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  AssertEquals(125, Int64(RoundHalfUp(A.Bounds.Width * 1.25)));
+  AssertEquals(126, Int64(RoundHalfUp(B.Bounds.Width * 1.25)));
+  AssertEquals(125, Int64(RoundHalfUp(C.Bounds.Width * 1.25)));
+  AssertEquals('A and B share an edge', Float64(A.Bounds.Right()), Float64(B.Bounds.Left), 0);
+  AssertEquals('B and C share an edge', Float64(B.Bounds.Right()), Float64(C.Bounds.Left), 0);
+end;
+
+procedure TWidgetTests.TestScrollAreaWheel;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  S: TScrollArea;
+  Col: TVBox;
+  I: Int;
+  D: TTestDriver;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Scroll', 200, 100);
+  S := TScrollArea.Create(nil);
+  Col := TVBox.Create(nil);
+  for I := 1 to 20 do
+    TLabel.Create(Col, 'Line ' + IntToStr(I));
+  S.SetContent(Col);
+  W.SetRoot(S);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  AssertTrue('content taller than the viewport', S.ContentSize.Height > 300);
+  D.Scroll(PointF(100, 50), 60);
+  AssertEquals(Float64(60), Float64(S.Offset.Y), 0);
+  D.Scroll(PointF(100, 50), 100000);
+  AssertEquals('clamped at the end', Float64(S.ContentSize.Height - 100), Float64(S.Offset.Y), 0.01);
+  D.Scroll(PointF(100, 50), -100000);
+  AssertEquals(Float64(0), Float64(S.Offset.Y), 0);
+end;
+
+procedure TWidgetTests.TestResizeRelayouts;
+var
+  D: TTestDriver;
+  G: TGreeterWindow;
+begin
+  D := NewGreeter();
+  G := TGreeterWindow(D.Window);
+  AssertEquals(Float64(360 - 32), Float64(G.NameEdit.Bounds.Width), 0);
+  D.Resize(500, 220);
+  D.RunFrames(1);
+  AssertEquals(Float64(500 - 32), Float64(G.NameEdit.Bounds.Width), 0);
+end;
+
+procedure TWidgetTests.TestGoldenGreeter;
+var
+  D: TTestDriver;
+begin
+  D := NewGreeter();
+  D.PressKey(kcTab, []);
+  D.TypeText('Graeme');
+  D.Click(srButton, 'Greet');
+  D.Click(srCheckBox, 'Shout');
+  D.Focus(srTextField, 'Your name');
+  D.RunFrames(1);
+  CheckGolden(D, 'greeter-1x');
+end;
+
+procedure TWidgetTests.TestGoldenGreeterAt2;
+var
+  D: TTestDriver;
+begin
+  D := NewGreeter(2);
+  D.Focus(srTextField, 'Your name');
+  D.TypeText('Ελληνικά');
+  D.Click(srButton, 'Greet');
+  D.RunFrames(1);
+  CheckGolden(D, 'greeter-2x');
+end;
+
+procedure TWidgetTests.TestGoldenGreeterDark;
+var
+  D: TTestDriver;
+begin
+  CurrentTheme().Dark := True;
+  try
+    D := NewGreeter();
+    D.PressKey(kcTab, []);
+    D.PressKey(kcTab, []);
+    D.RunFrames(1);
+    CheckGolden(D, 'greeter-dark');
+  finally
+    CurrentTheme().Dark := False;
+  end;
+end;
+
+initialization
+  RegisterTest(TWidgetTests);
+
+end.

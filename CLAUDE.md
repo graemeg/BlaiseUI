@@ -15,10 +15,13 @@ ideas.
 decided, what is pending), then `docs/README.adoc` and
 `docs/design-overview.adoc`.
 
-Status (2026-10-30): design reviewed; decisions D17–D24 are in
-`docs/design-overview.adoc`. The module skeleton exists; next work is
-milestone M0 (roadmap in `docs/design-overview.adoc`). The questions still
-open in `docs/handoff.adoc` do not block M0.
+Status (2026-10-31): milestones M0–M4 are implemented (see "Implementation
+progress" in `docs/handoff.adoc`); the Cocoa backend is verified on macOS.
+Run everything with `pasbuild test` (Blaise compiler) from the root; the
+widget tests use the headless backend and golden images
+(`CUI_UPDATE_GOLDEN=1` rewrites goldens: review them before committing).
+Before trusting a surprising result, check `docs/blaise-patches/README.adoc`
+for known compiler issues.
 
 ## Related repositories
 

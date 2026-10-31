@@ -21,9 +21,10 @@
     <module>platform-cocoa</module>
     <module>graphics</module>
     <module>text</module>
-    <module activeByDefault="false">toolkit</module>
-    <module activeByDefault="false">widgets</module>
+    <module>toolkit</module>
+    <module>widgets</module>
     <module>examples/hello-window</module>
+    <module>examples/greeter</module>
   </modules>
 
   <profiles>

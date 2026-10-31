@@ -1,0 +1,239 @@
+{
+  Blaise Canvas UI
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+
+{ The headless test driver (docs/testing-design.adoc, "The headless test
+  driver").
+
+  Tests find widgets by role and accessible name through the semantic tree,
+  as a screen reader would, and operate them with synthetic input delivered
+  through the same sink a real backend calls, on the headless backend's
+  virtual clock:
+
+    D.Find(srTextField, 'Your name') ... D.Click(srButton, 'Greet');
+    D.TypeText('Graeme');  D.RunFrames(1);
+    AssertTrue(D.Exists(srLabel, 'Hello, Graeme')); }
+
+unit cui.toolkit.testing;
+
+interface
+
+uses
+  SysUtils,
+  cui.core.geometry, cui.core.pixels,
+  cui.graphics.golden,
+  cui.platform, cui.platform.events, cui.platform.headless,
+  cui.toolkit.types, cui.toolkit.widget;
+
+type
+  ETestDriverError = class(Exception)
+  end;
+
+  TTestDriver = class
+  private
+    FPlatform: THeadlessPlatform;
+    [Weak] FWindow: TWindow;
+    function Headless(): THeadlessWindow;
+  public
+    constructor Create(AWindow: TWindow; APlatform: THeadlessPlatform);
+    { Show the window and run the first frame. }
+    procedure Show();
+    function Semantics(): TSemanticNode;
+    { The node, or nil. }
+    function TryFind(ARole: TSemanticRole; const AName: string): TSemanticNode;
+    { The node; raises ETestDriverError when missing. }
+    function Find(ARole: TSemanticRole; const AName: string): TSemanticNode;
+    function Exists(ARole: TSemanticRole; const AName: string): Boolean;
+    function WidgetOf(ARole: TSemanticRole; const AName: string): TWidget;
+    { Pointer input at the centre of a node, or at a window position. }
+    procedure Click(ARole: TSemanticRole; const AName: string);
+    procedure ClickAt(const AWindowPoint: TPointF; AClicks: Int = 1);
+    procedure MoveTo(const AWindowPoint: TPointF);
+    procedure Drag(const AFrom, ATo: TPointF);
+    procedure Scroll(const AWindowPoint: TPointF; ADY: Float32);
+    { Perform a semantic action, as an assistive technology would. }
+    function Perform(ARole: TSemanticRole; const AName: string; AAction: TSemanticAction): Boolean;
+    procedure Focus(ARole: TSemanticRole; const AName: string);
+    procedure TypeText(const AText: string);
+    procedure PressKey(AKey: TKeyCode; AModifiers: TModifiers);
+    procedure PressChar(const AChar: string; AModifiers: TModifiers);
+    procedure Resize(AWidth, AHeight: Float32);
+    { Advance the virtual clock by about one display refresh per frame. }
+    procedure RunFrames(ACount: Int);
+    procedure AdvanceTime(AMs: Int64);
+    function Screenshot(): TPixelBuffer;
+    function MatchesGolden(const ADir, AName: string; out AMessage: string): Boolean;
+    property Window: TWindow read FWindow;
+    property Platform_: THeadlessPlatform read FPlatform;
+  end;
+
+implementation
+
+constructor TTestDriver.Create(AWindow: TWindow; APlatform: THeadlessPlatform);
+begin
+  FWindow := AWindow;
+  FPlatform := APlatform;
+end;
+
+function TTestDriver.Headless(): THeadlessWindow;
+begin
+  Result := THeadlessWindow(FWindow.PlatformWindow);
+end;
+
+procedure TTestDriver.Show();
+begin
+  FWindow.Show();
+  RunFrames(1);
+end;
+
+function TTestDriver.Semantics(): TSemanticNode;
+begin
+  Result := FWindow.BuildSemantics();
+end;
+
+function TTestDriver.TryFind(ARole: TSemanticRole; const AName: string): TSemanticNode;
+begin
+  Result := Semantics().Find(ARole, AName);
+end;
+
+function TTestDriver.Find(ARole: TSemanticRole; const AName: string): TSemanticNode;
+begin
+  Result := TryFind(ARole, AName);
+  if Result = nil then
+    raise ETestDriverError.Create('no ' + SemanticRoleName(ARole) + ' named "' + AName
+      + '" in:' + LineEnding + Semantics().Dump());
+end;
+
+function TTestDriver.Exists(ARole: TSemanticRole; const AName: string): Boolean;
+begin
+  Result := TryFind(ARole, AName) <> nil;
+end;
+
+function TTestDriver.WidgetOf(ARole: TSemanticRole; const AName: string): TWidget;
+begin
+  Result := TWidget(Find(ARole, AName).Source);
+end;
+
+procedure TTestDriver.ClickAt(const AWindowPoint: TPointF; AClicks: Int = 1);
+var
+  I: Int;
+  E: TPointerEvent;
+begin
+  Headless().InjectMouseMove(AWindowPoint);
+  for I := 1 to AClicks do
+  begin
+    E := PointerEvent(ppDown, AWindowPoint, mbLeft);
+    E.Buttons := [mbLeft];
+    E.ClickCount := Int32(I);
+    E.TimestampNs := FPlatform.NowNs();
+    Headless().InjectPointer(E);
+    E := PointerEvent(ppUp, AWindowPoint, mbLeft);
+    E.ClickCount := Int32(I);
+    E.TimestampNs := FPlatform.NowNs();
+    Headless().InjectPointer(E);
+  end;
+  FPlatform.ProcessPending();
+end;
+
+procedure TTestDriver.Click(ARole: TSemanticRole; const AName: string);
+begin
+  ClickAt(Find(ARole, AName).Bounds.Center());
+end;
+
+procedure TTestDriver.MoveTo(const AWindowPoint: TPointF);
+begin
+  Headless().InjectMouseMove(AWindowPoint);
+  FPlatform.ProcessPending();
+end;
+
+procedure TTestDriver.Drag(const AFrom, ATo: TPointF);
+var
+  I: Int;
+  P: TPointF;
+begin
+  Headless().InjectMouseMove(AFrom);
+  Headless().InjectMouseDown(AFrom);
+  for I := 1 to 4 do
+  begin
+    P := PointF(AFrom.X + (ATo.X - AFrom.X) * I / 4, AFrom.Y + (ATo.Y - AFrom.Y) * I / 4);
+    Headless().InjectMouseMove(P);
+  end;
+  Headless().InjectMouseUp(ATo);
+  FPlatform.ProcessPending();
+end;
+
+procedure TTestDriver.Scroll(const AWindowPoint: TPointF; ADY: Float32);
+begin
+  Headless().InjectWheel(AWindowPoint, PointF(0, ADY));
+  FPlatform.ProcessPending();
+end;
+
+function TTestDriver.Perform(ARole: TSemanticRole; const AName: string; AAction: TSemanticAction): Boolean;
+begin
+  Result := WidgetOf(ARole, AName).PerformAction(AAction);
+  FPlatform.ProcessPending();
+end;
+
+procedure TTestDriver.Focus(ARole: TSemanticRole; const AName: string);
+begin
+  Perform(ARole, AName, saFocus);
+end;
+
+procedure TTestDriver.TypeText(const AText: string);
+begin
+  Headless().InjectText(AText);
+  FPlatform.ProcessPending();
+end;
+
+procedure TTestDriver.PressKey(AKey: TKeyCode; AModifiers: TModifiers);
+begin
+  Headless().InjectKey(KeyEventMod(kpDown, AKey, '', AModifiers));
+  Headless().InjectKey(KeyEventMod(kpUp, AKey, '', AModifiers));
+  FPlatform.ProcessPending();
+end;
+
+procedure TTestDriver.PressChar(const AChar: string; AModifiers: TModifiers);
+begin
+  Headless().InjectKey(KeyEventMod(kpDown, kcCharacter, AChar, AModifiers));
+  Headless().InjectKey(KeyEventMod(kpUp, kcCharacter, AChar, AModifiers));
+  FPlatform.ProcessPending();
+end;
+
+procedure TTestDriver.Resize(AWidth, AHeight: Float32);
+begin
+  Headless().InjectResize(SizeF(AWidth, AHeight));
+  FPlatform.ProcessPending();
+end;
+
+procedure TTestDriver.RunFrames(ACount: Int);
+var
+  I: Int;
+begin
+  for I := 1 to ACount do
+    FPlatform.AdvanceTime(16);
+end;
+
+procedure TTestDriver.AdvanceTime(AMs: Int64);
+begin
+  FPlatform.AdvanceTime(AMs);
+end;
+
+function TTestDriver.Screenshot(): TPixelBuffer;
+begin
+  Result := Headless().PresentedImage();
+end;
+
+function TTestDriver.MatchesGolden(const ADir, AName: string; out AMessage: string): Boolean;
+var
+  R: TGoldenResult;
+begin
+  R := CompareGolden(Screenshot(), ADir, AName);
+  AMessage := R.Message;
+  Result := R.Passed;
+end;
+
+end.

@@ -6,11 +6,16 @@
 
 [NOTE]
 ====
-*Status: written and cross-compiled, not yet run.*  The Cocoa backend
-(`platform-cocoa/`, milestone M3) was developed in a Linux cloud session.  It
-compiles and links for `macos-arm64` with the Blaise cross-compiler, but it
-has not been run on a Mac.  This document lists how to build it and what to
-check first.  The design is in link:platform-design.adoc[Platform Backends].
+*Status: verified on macOS (2026-10-31).*  The Cocoa backend
+(`platform-cocoa/`, milestone M3) was developed in a Linux cloud session
+and cross-compiled for `macos-arm64`.  The owner then built it on a Mac mini
+with an unpatched Blaise v0.16.0-pre and ran the hello-window demo: the
+window opened, rendered and animated, and pointer tracking, clicking,
+typing and live resizing all worked.  This confirms the typed
+`objc_msgSend` calls (including `NSRect` arguments and results),
+`class_addMethod` with Blaise routines, and the CGImage presentation.
+The checklist below remains for the items the demo does not exercise
+(scale changes between displays, the wake channel).  The design is in link:platform-design.adoc[Platform Backends].
 ====
 
 == How it is built

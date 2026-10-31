@@ -153,6 +153,35 @@ Graeme also asked what UI toolkits Rust desktop applications use, and what
 this project can learn from them; the answer is in the session transcript,
 and any resulting design changes will be recorded as decisions.
 
+== Implementation progress (2026-10-31)
+
+Working on `master` without interruption, as asked:
+
+[cols="1,4", options="header"]
+|===
+| Milestone | State
+
+| M0 | Done: `cui.core` geometry, colour, signals, pixels; `cui.platform`
+  contract, timer heap, `InvokeLater` queue, headless backend.
+| M1 | Done: exact integer rasteriser, stroker, paints and gradients,
+  compositing, `ICanvas`, software canvas, display lists, PNG codec,
+  inflate/deflate, golden tests at 1×, 1.25× and 2×.
+| M2 | Done: TrueType parsing (glyf, cmap 4/12, GPOS kerning), basic
+  shaper, single-line layout, embedded Noto Sans.  Glyph atlas deferred
+  (glyphs are filled as paths).
+| M3 | Done and verified by Graeme on a Mac mini: Cocoa backend bound
+  at run time through `dlopen`/`dlsym`; `examples/hello-window`.
+| M4 | Done: widget tree, dispatch, focus, commands and shortcuts, theme
+  tokens with light and dark variants, box/grid/stack layouts with pixel
+  snapping, semantic tree, headless test driver; Label, Button, CheckBox,
+  Edit, ScrollArea; `examples/greeter`.
+|===
+
+Five Blaise compiler issues were found; three are patched in
+`docs/blaise-patches/` and the others are worked around (see its README).
+The cloud session builds with a patched compiler; the toolkit also builds
+with an unpatched v0.16.0-pre on macOS.
+
 == Design documents
 
 [cols="1,3", options="header"]
