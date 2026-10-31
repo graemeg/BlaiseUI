@@ -201,8 +201,11 @@ Working on `master` without interruption, as asked:
   glyph cache (D29); media widgets (`TVideoView`, `TTimelineView`) and
   `examples/bench`, whose video-timeline scene runs at 7.4 ms (1080p) and
   22 ms (4K); `examples/media-player` plays a generated clip with them in
-  a window.  The GPU renderer is not started (no GPU here; Metal first).
-  See "Performance plan" and "GPU renderer" in `rendering-design.adoc`.
+  a window.  The GPU renderer is implemented for Metal (D31–D37):
+  `graphics-gpu` (the GPU canvas, frame format and reference executor),
+  `graphics-metal` (the Metal executor) and `cui.toolkit.metal` (Cocoa
+  windows on a `CAMetalLayer`).  See "Performance plan" and "GPU renderer"
+  in `rendering-design.adoc`.
 |===
 
 Several Blaise compiler issues were found while writing the toolkit
@@ -270,9 +273,11 @@ owner's machines or an upstream Blaise release:
   text-input-v3 with IBus or Fcitx.
 . When Blaise generates Windows code: `scripts/check-win32.sh`, then the
   checklist in `platform-win32.adoc`, then UI Automation.
-. The GPU renderer: designed in `rendering-design.adoc` (D31–D37) after a
-  Metal probe on the Mac; next is the `graphics-gpu` batcher and
-  reference executor, then the Metal executor, both developed on the Mac.
+. The GPU renderer: Metal is implemented; the deferred items are listed
+  under "Implementation notes" in `rendering-design.adoc` (frames in
+  flight, keeping glyphs on the GPU, clip-sized layers, analytic strokes).
+  Vulkan or OpenGL on Linux reuses `graphics-gpu` and the shader's
+  arithmetic.
 . X11 input methods, the macOS global menu
   bar, client-side decorations (`TWindowFrame`), `TImageView`.
 

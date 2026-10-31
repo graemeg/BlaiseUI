@@ -74,6 +74,10 @@ type
     function NewTargetTexture(AWidth, AHeight: Int32): Id;
     procedure Upload(ATexture: Id; APixels: TPixelBuffer);
     procedure ReadBack(ATexture: Id; APixels: TPixelBuffer);
+    { Copy ATexture into the next drawable of ALayer (a CAMetalLayer of the
+      same size and pixel format) and present it (D36).  False when no
+      drawable of that size was available. }
+    function Present(ATexture: Id; ALayer: Id): Boolean;
   end;
 
 { The shader source, for tests and diagnostics. }
@@ -122,6 +126,7 @@ type
   TMsgGetBytes = procedure(R: Id; S: TSel; ABytes: Pointer; ARow: UInt64; ARegion: MTLRegion;
     AMip: UInt64);
   TMsgPtr = function(R: Id; S: TSel): Pointer;
+  TMsgVoidIdId = procedure(R: Id; S: TSel; A, B: Id);
   PU8 = ^UInt8;
   TMsgU = function(R: Id; S: TSel): UInt64;
 
@@ -145,6 +150,7 @@ var
   MsgGetBytes: TMsgGetBytes;
   MsgPtr: TMsgPtr;
   MsgU: TMsgU;
+  MsgVoidIdId: TMsgVoidIdId;
 
 function MetalShaderSource(): string;
 begin
@@ -190,6 +196,7 @@ begin
   MsgGetBytes := TMsgGetBytes(MsgSend);
   MsgPtr := TMsgPtr(MsgSend);
   MsgU := TMsgU(MsgSend);
+  MsgVoidIdId := TMsgVoidIdId(MsgSend);
   GLoaded := True;
   Result := True;
 end;
@@ -459,6 +466,35 @@ begin
     Err := Send(CmdBuf, 'error');
     if Err <> nil then
       FError := 'command buffer failed: ' + ErrorText(Err);
+  finally
+    SendV(Pool, 'drain');
+  end;
+end;
+
+function TMetalExecutor.Present(ATexture: Id; ALayer: Id): Boolean;
+var
+  Pool, Drawable, Dest, CmdBuf, Blit: Id;
+begin
+  Result := False;
+  if not Ready() then
+    Exit;
+  Pool := Send(Send(Cls('NSAutoreleasePool'), 'alloc'), 'init');
+  try
+    Drawable := Send(ALayer, 'nextDrawable');
+    if Drawable = nil then
+      Exit;
+    Dest := Send(Drawable, 'texture');
+    { During a live resize the drawable can still have the old size. }
+    if (MsgU(Dest, Sel('width')) <> MsgU(ATexture, Sel('width')))
+      or (MsgU(Dest, Sel('height')) <> MsgU(ATexture, Sel('height'))) then
+      Exit;
+    CmdBuf := Send(FQueue, 'commandBuffer');
+    Blit := Send(CmdBuf, 'blitCommandEncoder');
+    MsgVoidIdId(Blit, Sel('copyFromTexture:toTexture:'), ATexture, Dest);
+    SendV(Blit, 'endEncoding');
+    SendV1(CmdBuf, 'presentDrawable:', Drawable);
+    SendV(CmdBuf, 'commit');
+    Result := True;
   finally
     SendV(Pool, 'drain');
   end;

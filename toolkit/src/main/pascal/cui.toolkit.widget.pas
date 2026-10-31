@@ -34,6 +34,7 @@ uses
   SysUtils, Classes, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.pixels, cui.core.signals,
   cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas, cui.graphics.displaylist,
+  cui.graphics.gpu.frame, cui.graphics.gpu.canvas,
   cui.platform, cui.platform.events, cui.platform.posix,
   cui.text.layout,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command;
@@ -191,6 +192,22 @@ type
     function Text(): string;
   end;
 
+  { Draws a window's frames on the GPU (docs/rendering-design.adoc, D36).
+    The window paints through a TGpuCanvas and hands the frame over; the
+    renderer executes it and shows the result. }
+  IWindowGpuRenderer = interface
+    { The device pixels the window covers (the frame's size). }
+    function Bounds(): TRectI;
+    { Execute AFrame and show it; ADamage is the device rectangle that
+      changed (pixels outside it keep their previous contents). }
+    procedure RenderFrame(AFrame: TGpuFrame; const ADamage: TRectI);
+    { For diagnostics: 'metal', 'reference'. }
+    function Name(): string;
+  end;
+
+  { Creates a GPU renderer for a platform window, or nil when it cannot. }
+  TGpuRendererFactory = reference to function(AWindow: IPlatformWindow): IWindowGpuRenderer;
+
   TWindow = class(IPlatformWindowSink)
   private
     [Weak] FApp: TApplication;
@@ -221,6 +238,8 @@ type
     FClickCount: Int32;
     FFrameCount: Int;
     FBackground: TColorRole;
+    FGpu: IWindowGpuRenderer;
+    FGpuChecked: Boolean;
     procedure DoLayout();
     procedure PaintWidget(W: TWidget; C: ICanvas; const ADamage: TRectF);
     function WidgetAt(const APoint: TPointF): TWidget;
@@ -292,6 +311,9 @@ type
     property RenderThreads: Int read FRenderThreads write FRenderThreads;
     { Damage below this many device pixels renders on one thread. }
     property BandMinArea: Int read FBandMinArea write FBandMinArea;
+    { The GPU renderer drawing this window, or nil for the software
+      renderer.  Chosen at the first frame. }
+    function GpuRenderer(): IWindowGpuRenderer;
   end;
 
   TApplication = class
@@ -316,6 +338,10 @@ var
     accessibility bridges install themselves here, so linking one is
     enough to enable it. }
   ApplicationStarting: TApplicationHook;
+
+  { Set by a linked GPU renderer unit (cui.toolkit.metal).  Windows use it
+    unless $CUI_RENDERER is 'software'; nil means software only (D36). }
+  GpuRendererFactory: TGpuRendererFactory;
 
 { The most recently created application. }
 function Application(): TApplication;
@@ -1146,7 +1172,8 @@ var
   I, Threads: Int;
   Surface: IPlatformSurface;
   Canvas: TSoftwareCanvas;
-  Dev: TRectI;
+  Gpu: TGpuCanvas;
+  Dev, Bounds: TRectI;
   D: TRectF;
 begin
   if FClosed then
@@ -1157,6 +1184,19 @@ begin
     Exit;
   D := FDamage;
   FHasDamage := False;
+  if GpuRenderer() <> nil then
+  begin
+    { Repaint whole device pixels covering the damage, as below. }
+    Bounds := FGpu.Bounds();
+    Dev := D.ToDeviceBounds(FPlatformWindow.ScaleFactor()).Intersect(Bounds);
+    D := RectF(Dev.Left / FScale, Dev.Top / FScale, Dev.Width / FScale, Dev.Height / FScale);
+    Gpu := TGpuCanvas.Create(Bounds.Width, Bounds.Height, FPlatformWindow.ScaleFactor());
+    Gpu.SetDeviceClip(Dev);
+    PaintFrame(Gpu, D);
+    FGpu.RenderFrame(Gpu.Frame(), Dev);
+    FFrameCount := FFrameCount + 1;
+    Exit;
+  end;
   Surface := FPlatformWindow.AcquireSurface();
   Canvas := TSoftwareCanvas.Create(Surface.Pixels(), Surface.ScaleFactor());
   { Repaint whole device pixels covering the damage. }
@@ -1174,6 +1214,18 @@ begin
   end;
   FPlatformWindow.Present(Surface, [Dev]);
   FFrameCount := FFrameCount + 1;
+end;
+
+function TWindow.GpuRenderer(): IWindowGpuRenderer;
+begin
+  if not FGpuChecked then
+  begin
+    FGpuChecked := True;
+    if Assigned(GpuRendererFactory)
+      and (LowerCase(GetEnvironmentVariable('CUI_RENDERER')) <> 'software') then
+      FGpu := GpuRendererFactory(FPlatformWindow);
+  end;
+  Result := FGpu;
 end;
 
 function TWindow.WidgetAt(const APoint: TPointF): TWidget;

@@ -20,6 +20,9 @@ full details; this page says what each one is for and when to use it.
 | `arm64-emu.sh`
 | Reproduce a Mac-only (arm64) failure on Linux under qemu.
 
+| `check-metal-goldens.sh`
+| Run the widget tests with every window rendered by Metal (macOS).
+
 | `check-tutorial.py`
 | Check that the tutorial's code listings match the step projects.
 
@@ -65,6 +68,27 @@ scripts/check-win32.sh [path-to-blaise]
 ----
 
 The compiler is the argument, else `$PASBUILD_COMPILER`, else `blaise`.
+
+== check-metal-goldens.sh
+
+Runs the widget tests with every window rendered by the Metal GPU
+renderer, on macOS.  It builds the widgets test runner with
+`cui.toolkit.metal` linked and `UseMetalSurfaceRenderer` installed, so each
+frame goes through the GPU canvas and the Metal executor and is read back
+into the headless surface, and the goldens are compared within the GPU
+tolerance (`docs/rendering-design.adoc`, D37).  It is a separate program
+because the `widgets` module must not depend on Metal.  Run it after
+changing the GPU canvas, the shader or the Metal executor.
+
+[source,sh]
+----
+scripts/check-metal-goldens.sh [path-to-blaise]
+----
+
+The compiler is the argument, else `$PASBUILD_COMPILER`, else `blaise`.
+Each golden's largest difference is printed; set `CUI_GPU_REPORT=0` to
+silence it.  On any host, `CUI_RENDERER=reference pasbuild test -m
+cui-widgets` makes the same check with the CPU reference executor.
 
 == arm64-emu.sh
 

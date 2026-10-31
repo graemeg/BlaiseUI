@@ -6,7 +6,10 @@
   See LICENSE file in the project root for full license terms.
 }
 
-{ Test runner for the cui-widgets module: `pasbuild test -m cui-widgets`. }
+{ Test runner for the cui-widgets module: `pasbuild test -m cui-widgets`.
+  With CUI_RENDERER=reference every window renders through the GPU canvas
+  and the reference executor, and goldens are compared within the GPU
+  equivalence tolerance (docs/rendering-design.adoc, D37). }
 
 program TestRunner;
 
@@ -20,8 +23,10 @@ uses
   cui.widgets.dialogs.tests,
   cui.widgets.codeedit.tests,
   cui.widgets.atspi.tests,
-  cui.widgets.media.tests;
+  cui.widgets.media.tests,
+  cui.toolkit.gpu;
 
 begin
+  UseRendererFromEnvironment();
   Halt(RunAll());
 end.

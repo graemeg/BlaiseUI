@@ -29,7 +29,7 @@ uses
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
   cui.toolkit.layouts, cui.toolkit.testing,
   cui.widgets.basic, cui.widgets.edit, cui.widgets.scrollarea,
-  cui.toolkit.atspi, cui.toolkit.nsaccessibility,
+  cui.toolkit.atspi, cui.toolkit.nsaccessibility, cui.toolkit.metal,
   cui.platform.native;
 
 type

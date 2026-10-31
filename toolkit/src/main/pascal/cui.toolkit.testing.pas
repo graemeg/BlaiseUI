@@ -280,7 +280,15 @@ function TTestDriver.MatchesGolden(const ADir, AName: string; out AMessage: stri
 var
   R: TGoldenResult;
 begin
-  R := CompareGolden(Screenshot(), ADir, AName);
+  if FWindow.GpuRenderer() <> nil then
+    { Through the GPU path the goldens hold within the equivalence
+      tolerance (docs/rendering-design.adoc, D37). }
+    R := CompareGoldenTolerant(Screenshot(), ADir, AName, 12, 1,
+      ADir + '/' + AName + '.' + FWindow.GpuRenderer().Name() + '.actual.png')
+  else
+    R := CompareGolden(Screenshot(), ADir, AName);
+  if (FWindow.GpuRenderer() <> nil) and (GetEnvironmentVariable('CUI_GPU_REPORT') = '1') then
+    WriteLn(FWindow.GpuRenderer().Name(), ' ', R.Message);
   AMessage := R.Message;
   Result := R.Passed;
 end;

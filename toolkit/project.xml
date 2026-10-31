@@ -9,6 +9,7 @@
   <moduleDependencies>
     <module>../core</module>
     <module>../graphics</module>
+    <module>../graphics-gpu</module>
     <module>../text</module>
     <module>../platform</module>
   </moduleDependencies>

@@ -566,7 +566,12 @@ through the display list would waste memory bandwidth.
 
 [NOTE]
 ====
-Status (2026-10-31): designed (D31–D37); not yet implemented.  A probe
+Status (2026-10-31): implemented for Metal (`graphics-gpu`,
+`graphics-metal`, `cui.toolkit.metal`); see "Implementation notes" below
+for what differs from the decisions and what is deferred.  Every graphics
+and widget golden passes through the reference executor and through
+Metal on an Apple M6, and Metal output is bit-identical to the reference
+executor.  A probe
 on an Apple M6 confirmed the Metal path end to end from Blaise through
 the Objective-C runtime C API: device, run-time shader compilation,
 instanced drawing with premultiplied blending, and read-back into a
@@ -597,7 +602,7 @@ The GPU renderer is an alternative executor of the same display lists.
 ----
  TDisplayList.Replay
    -> TGpuCanvas (ICanvas)             graphics-gpu: backend-neutral
-        records TGpuFrame: instances, atlas uploads, passes
+        records TGpuFrame: instances, coverage and pixel stores, passes
    -> IGpuExecutor.Execute(Frame)
         TReferenceExecutor              graphics-gpu: CPU, every platform
         TMetalExecutor                  graphics-metal: macOS
@@ -820,7 +825,10 @@ the toolkit's frame logic stays the same for both renderers.
 * `graphics-metal` tests run the same scenes through the Metal executor
   into an offscreen texture when a Metal device exists, and are reported
   as ignored otherwise.
-* The widget goldens get the same two runs.
+* The widget goldens get the same two runs: `CUI_RENDERER=reference
+  pasbuild test -m cui-widgets` renders every window through the
+  reference executor, and `scripts/check-metal-goldens.sh` through Metal
+  (a separate program, because `widgets` must not depend on Metal).
 * Comparison allows a per-channel difference of 12/255 on edge pixels
   (those that differ from a neighbour in the golden); every other pixel
   must match within 1/255 (rounding of blending).
@@ -832,6 +840,50 @@ the toolkit's frame logic stays the same for both renderers.
 The reference executor checks batching, ordering, clipping, atlas
 placement and layers without a GPU, which is where most GPU-renderer bugs
 are; the Metal run then only has to agree on coverage and blending.
+
+=== Implementation notes (2026-10-31)
+
+Where the code realises the decisions differently:
+
+* *Stores instead of atlas textures (D33).*  Masks are not packed into
+  atlas pages.  A frame keeps one byte store holding every mask it uses
+  (each row-major at an offset, its width as stride) and one 32-bit store
+  holding image pixels and gradient lookup tables; the shader indexes them
+  as buffers.  There is no packing, no texture bind per glyph or image, and
+  no batch break between them; a mask or image used many times is stored
+  once per frame (keyed by object identity).
+* *Quads cut to the clip, no scissor (D32).*  Every instance's quad is
+  intersected with the current clip rectangle on the CPU, so batches break
+  only on passes, blend mode (clears replace) and layer reads.  A typical
+  widget frame is two or three draw calls.
+* *Software arithmetic in the shader.*  The fragment function works in
+  8-bit coverage, `MulDiv255`, premultiplied ARGB, the gradient tables and
+  the software image sampling; only the final blend is the GPU's.  Mask
+  content (glyphs, paths, strokes, shadows, clips), gradients, images and
+  layers therefore match the software renderer exactly, and only analytic
+  edges differ.  The reference executor's `ShadePixel` is the same
+  function in Pascal; keep the two in step.
+* *Rectangles have exact straight edges.*  Analytic coverage is the exact
+  area on straight edges and a signed distance only inside the corner
+  squares of rounded rectangles and circles.
+
+Deferred:
+
+* `Render` waits for the GPU before returning, so buffers are reused at
+  once; a frame in flight while the next is recorded needs triple
+  buffering and a completion handler (a block, through the runtime API).
+* Stores are rebuilt and copied every frame; glyph masks and shadows are
+  not yet kept on the GPU across frames.
+* Layer textures are window-sized, not bounded by the clip (D34).
+* Strokes of rectangles and rounded rectangles go through masks; the
+  analytic ring of D32 is not written.
+* The Metal renderer is used whenever `cui.toolkit.metal` is linked (the
+  examples link it) unless `$CUI_RENDERER` is `software`.  With
+  `CUI_GPU_REPORT=1` a window says when it gets the Metal renderer.
+
+Results on an Apple M6: graphics scenes differ from the goldens by at
+most 11/255 on analytic edges and not at all elsewhere; widget goldens by
+at most 10/255 on edges and not at all elsewhere; text is identical.
 
 == Open questions
 

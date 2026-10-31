@@ -9,5 +9,7 @@
   <moduleDependencies>
     <module>../toolkit</module>
     <module>../platform-cocoa</module>
+    <module>../graphics-gpu</module>
+    <module>../graphics-metal</module>
   </moduleDependencies>
 </project>
