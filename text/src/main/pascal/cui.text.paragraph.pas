@@ -139,6 +139,10 @@ type
     property MaxWidth: Float32 read FMaxWidth;
   end;
 
+{ Letters, digits, marks and connector underscores: what word movement
+  and double-click selection treat as part of a word. }
+function IsWordCharacter(ACp: UInt32): Boolean;
+
 { Faces tried, in order, for code points the primary face lacks. }
 procedure AddFallbackFace(AFace: TFontFace);
 procedure ClearFallbackFaces();
@@ -788,7 +792,7 @@ begin
   Result := OffsetOf(I);
 end;
 
-function IsWordCodepoint(ACp: UInt32): Boolean;
+function IsWordCharacter(ACp: UInt32): Boolean;
 var
   C: TLineBreakClass;
 begin
@@ -815,12 +819,12 @@ begin
     if I < 0 then
       I := 0;
   end;
-  Word := IsWordCodepoint(FCps[I]);
+  Word := IsWordCharacter(FCps[I]);
   S := I;
-  while (S > 0) and (IsWordCodepoint(FCps[S - 1]) = Word) and not IsLineSeparator(FCps[S - 1]) do
+  while (S > 0) and (IsWordCharacter(FCps[S - 1]) = Word) and not IsLineSeparator(FCps[S - 1]) do
     S := S - 1;
   E := I + 1;
-  while (E < Length(FCps)) and (IsWordCodepoint(FCps[E]) = Word) and not IsLineSeparator(FCps[E]) do
+  while (E < Length(FCps)) and (IsWordCharacter(FCps[E]) = Word) and not IsLineSeparator(FCps[E]) do
     E := E + 1;
   AStart := OffsetOf(S);
   AEnd := OffsetOf(E);

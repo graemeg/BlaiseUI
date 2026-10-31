@@ -6,16 +6,23 @@
   See LICENSE file in the project root for full license terms.
 }
 
-{ TEdit: a single-line text field (M4).
+{ Text editing widgets: TEdit (one line) and TMemo (several lines, with
+  word wrap and vertical scrolling).
 
-  Text positions are 0-based byte offsets that always fall on code-point
-  boundaries (grapheme clusters arrive with the Unicode segmentation in M6).
-  Supports caret movement (by character, word and line end), selection with
-  Shift and the mouse, double-click word selection, select all, cut, copy
-  and paste through the platform clipboard, horizontal scrolling to keep the
-  caret visible, a blinking caret driven by the platform's timer (the
-  headless backend's virtual clock in tests), a placeholder and read-only
-  mode.  IME composition arrives with M6. }
+  Both build on TTextEditor, which lays its text out with TParagraphLayout
+  (cui.text.paragraph), so editing is bidi-aware and moves by grapheme
+  cluster.  Text positions are 0-based byte offsets on grapheme
+  boundaries.  Arrow keys move logically (in storage order), as the
+  platforms' native fields do by default.
+
+  Supported: caret movement by grapheme, word, line and document; selection
+  with Shift and the mouse (double-click selects a word, triple-click
+  everything); cut, copy and paste through the platform clipboard; undo
+  and redo (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y; Cmd on macOS) with typing
+  coalesced into one step; scrolling to keep the caret visible; a blinking
+  caret driven by the platform timer (the headless virtual clock in tests);
+  a placeholder; read-only mode.  IME composition is not yet supported
+  (docs/text-design.adoc, "Input methods"). }
 
 unit cui.widgets.edit;
 
@@ -23,42 +30,73 @@ interface
 
 uses
   SysUtils,
-  cui.core.geometry, cui.core.colour, cui.core.signals,
+  cui.core.geometry, cui.core.colour, cui.core.signals, cui.core.bidi,
   cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
-  cui.text.layout, cui.text.utf8,
+  cui.text.layout, cui.text.utf8, cui.text.paragraph,
   cui.platform, cui.platform.events,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.widget;
 
 type
-  TEdit = class(TWidget)
+  TEditKind = (ekNone, ekTyping, ekOther);
+
+  TEditorState = record
+    Text: string;
+    Caret, Anchor: Int;
+  end;
+
+  TEditorStates = array of TEditorState;
+
+  { The editing engine shared by TEdit and TMemo. }
+  TTextEditor = class(TWidget)
   private
     FText: string;
     FPlaceholder: string;
     FCaret: Int;
     FAnchor: Int;
-    FScrollX: Float32;
+    FScroll: TPointF;
     FReadOnly: Boolean;
     FCaretOn: Boolean;
     FBlinkTimer: TTimerId;
     FBlinking: Boolean;
-    FLine: TTextLine;
+    FLayout: TParagraphLayout;
+    FLayoutWidth: Float32;
     FDragging: Boolean;
     FAccessibleName: string;
-    function Line(): TTextLine;
-    function TextLeft(): Float32;
+    FPreferredX: Float32;
+    FUndo, FRedo: TEditorStates;
+    FUndoCount, FRedoCount: Int;
+    FLastEdit: TEditKind;
     procedure SetText(const AValue: string);
-    procedure ReplaceSelection(const AText: string);
-    procedure MoveCaret(APos: Int; AExtend: Boolean);
-    procedure EnsureCaretVisible();
     procedure RestartBlink();
     procedure StopBlink();
     procedure BlinkTick();
+    function PrimaryDown(const E: TKeyEvent): Boolean;
+    function State(): TEditorState;
+    procedure Restore(const AState: TEditorState);
+    procedure PushState(var AStack: TEditorStates; var ACount: Int; const AState: TEditorState);
+    procedure BeginEdit(AKind: TEditKind);
+  protected
+    FMultiLine: Boolean;
+    FWordWrap: Boolean;
+    function Inset(): TInsets; virtual;
+    function WrapWidth(): Float32; virtual;
+    { Where the layout's top-left lies in widget coordinates. }
+    function TextOrigin(): TPointF; virtual;
+    function VisibleSize(): TSizeF;
+    function CleanInput(const AText: string): string; virtual;
+    procedure ReplaceSelection(const AText: string; AKind: TEditKind = ekOther);
+    procedure MoveCaret(APos: Int; AExtend: Boolean; AKeepPreferredX: Boolean = False);
+    procedure EnsureCaretVisible();
+    procedure ClampScroll();
     function WordLeft(APos: Int): Int;
     function WordRight(APos: Int): Int;
-    function PrimaryDown(const E: TKeyEvent): Boolean;
+    function LineHomeOffset(APos: Int): Int;
+    function LineEndOffset(APos: Int): Int;
+    function VerticalMove(APos: Int; ALines: Int): Int;
     procedure Changed();
-  protected
-    function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
+    procedure PaintFrame(ACanvas: ICanvas);
+    procedure PaintText(ACanvas: ICanvas);
+    procedure ArrangeContent(const ABounds: TRectF); override;
     procedure Paint(ACanvas: ICanvas); override;
     function PointerDown(const E: TPointerEvent): Boolean; override;
     function PointerMove(const E: TPointerEvent): Boolean; override;
@@ -69,76 +107,218 @@ type
     function TextInput(const AText: string): Boolean; override;
     procedure FocusChanged(AFocused: Boolean); override;
     function ClaimsShortcut(const E: TKeyEvent): Boolean; override;
-    procedure Describe(ANode: TSemanticNode); override;
   public
     TextChanged: TSignal<string>;
     constructor Create(AParent: TWidget; const AText: string = '');
+    function Layout(): TParagraphLayout;
     procedure SelectAll();
     procedure SetSelection(AAnchor, ACaret: Int);
     function SelectedText(): string;
     procedure CopyToClipboard();
     procedure CutToClipboard();
     procedure PasteFromClipboard();
+    function CanUndo(): Boolean;
+    function CanRedo(): Boolean;
+    procedure Undo();
+    procedure Redo();
     property Text: string read FText write SetText;
     property Placeholder: string read FPlaceholder write FPlaceholder;
     property CaretPosition: Int read FCaret;
     property SelectionAnchor: Int read FAnchor;
     property ReadOnly: Boolean read FReadOnly write FReadOnly;
+    property ScrollOffset: TPointF read FScroll;
     { The accessible name, usually the text of the field's label. }
     property AccessibleName: string read FAccessibleName write FAccessibleName;
+  end;
+
+  { A single-line text field. }
+  TEdit = class(TTextEditor)
+  protected
+    function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
+    procedure Describe(ANode: TSemanticNode); override;
+  end;
+
+  { A multi-line text editor with word wrap and vertical scrolling. }
+  TMemo = class(TTextEditor)
+  private
+    procedure SetWordWrap(AValue: Boolean);
+  protected
+    function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
+    function Wheel(const E: TWheelEvent): Boolean; override;
+    procedure Describe(ANode: TSemanticNode); override;
+  public
+    constructor Create(AParent: TWidget; const AText: string = '');
+    function LineCount(): Int;
+    property WordWrap: Boolean read FWordWrap write SetWordWrap;
   end;
 
 implementation
 
 const
   HorizontalInset = 8;
+  VerticalInset = 6;
+  UndoLimit = 200;
 
-constructor TEdit.Create(AParent: TWidget; const AText: string = '');
+{ ------------------------------------------------------------------------
+  TTextEditor
+  ------------------------------------------------------------------------ }
+
+constructor TTextEditor.Create(AParent: TWidget; const AText: string = '');
 begin
   inherited Create(AParent);
   FText := AText;
   FCaret := Length(AText);
   FAnchor := FCaret;
+  FPreferredX := -1;
   TextChanged := TSignal<string>.Create();
   Focusable := True;
 end;
 
-function TEdit.Line(): TTextLine;
+function TTextEditor.Inset(): TInsets;
 begin
-  if FLine = nil then
-    FLine := TTextLine.Create(Theme().Font(tsBody), FText);
-  Result := FLine;
+  if FMultiLine then
+    Result := TInsets.Create(HorizontalInset, VerticalInset, HorizontalInset, VerticalInset)
+  else
+    Result := TInsets.Create(HorizontalInset, 0, HorizontalInset, 0);
 end;
 
-function TEdit.TextLeft(): Float32;
+function TTextEditor.WrapWidth(): Float32;
 begin
-  Result := HorizontalInset - FScrollX;
+  if FMultiLine and FWordWrap then
+    Result := MaxF(1, Bounds.Width - Inset().Left - Inset().Right)
+  else
+    Result := 0;
 end;
 
-procedure TEdit.Changed();
+function TTextEditor.Layout(): TParagraphLayout;
+var
+  W: Float32;
 begin
-  FLine := nil;
+  W := WrapWidth();
+  if (FLayout = nil) or (W <> FLayoutWidth) then
+  begin
+    FLayout := TParagraphLayout.Create(Theme().Font(tsBody), FText, W, taStart, bdAuto);
+    FLayoutWidth := W;
+  end;
+  Result := FLayout;
+end;
+
+function TTextEditor.VisibleSize(): TSizeF;
+var
+  I: TInsets;
+begin
+  I := Inset();
+  Result := SizeF(Bounds.Width - I.Left - I.Right, Bounds.Height - I.Top - I.Bottom);
+end;
+
+function TTextEditor.TextOrigin(): TPointF;
+var
+  I: TInsets;
+begin
+  I := Inset();
+  if FMultiLine then
+    Result := PointF(I.Left - FScroll.X, I.Top - FScroll.Y)
+  else
+    Result := PointF(I.Left - FScroll.X, (Bounds.Height - Layout().Height()) / 2);
+end;
+
+procedure TTextEditor.Changed();
+begin
+  FLayout := nil;
   EnsureCaretVisible();
   Invalidate();
   TextChanged.Emit(FText);
 end;
 
-procedure TEdit.SetText(const AValue: string);
+function TTextEditor.State(): TEditorState;
+begin
+  Result.Text := FText;
+  Result.Caret := FCaret;
+  Result.Anchor := FAnchor;
+end;
+
+procedure TTextEditor.Restore(const AState: TEditorState);
+begin
+  FText := AState.Text;
+  FCaret := AState.Caret;
+  FAnchor := AState.Anchor;
+  FLastEdit := ekNone;
+  FPreferredX := -1;
+  RestartBlink();
+  Changed();
+end;
+
+procedure TTextEditor.PushState(var AStack: TEditorStates; var ACount: Int; const AState: TEditorState);
+var
+  I: Int;
+begin
+  if ACount >= UndoLimit then
+  begin
+    for I := 1 to ACount - 1 do
+      AStack[I - 1] := AStack[I];
+    ACount := ACount - 1;
+  end;
+  if ACount >= Length(AStack) then
+    SetLength(AStack, ACount * 2 + 8);
+  AStack[ACount] := AState;
+  ACount := ACount + 1;
+end;
+
+procedure TTextEditor.BeginEdit(AKind: TEditKind);
+begin
+  if not ((AKind = ekTyping) and (FLastEdit = ekTyping)) then
+    PushState(FUndo, FUndoCount, State());
+  FRedoCount := 0;
+  FLastEdit := AKind;
+end;
+
+function TTextEditor.CanUndo(): Boolean;
+begin
+  Result := FUndoCount > 0;
+end;
+
+function TTextEditor.CanRedo(): Boolean;
+begin
+  Result := FRedoCount > 0;
+end;
+
+procedure TTextEditor.Undo();
+begin
+  if FUndoCount = 0 then
+    Exit;
+  PushState(FRedo, FRedoCount, State());
+  FUndoCount := FUndoCount - 1;
+  Restore(FUndo[FUndoCount]);
+end;
+
+procedure TTextEditor.Redo();
+begin
+  if FRedoCount = 0 then
+    Exit;
+  PushState(FUndo, FUndoCount, State());
+  FRedoCount := FRedoCount - 1;
+  Restore(FRedo[FRedoCount]);
+end;
+
+procedure TTextEditor.SetText(const AValue: string);
 begin
   if FText = AValue then
     Exit;
   FText := AValue;
   FCaret := Length(FText);
   FAnchor := FCaret;
+  FUndoCount := 0;
+  FRedoCount := 0;
+  FLastEdit := ekNone;
   Changed();
 end;
 
-procedure TEdit.SelectAll();
+procedure TTextEditor.SelectAll();
 begin
   SetSelection(0, Length(FText));
 end;
 
-procedure TEdit.SetSelection(AAnchor, ACaret: Int);
+procedure TTextEditor.SetSelection(AAnchor, ACaret: Int);
 begin
   if AAnchor < 0 then AAnchor := 0;
   if ACaret < 0 then ACaret := 0;
@@ -146,105 +326,185 @@ begin
   if ACaret > Length(FText) then ACaret := Length(FText);
   FAnchor := AAnchor;
   FCaret := ACaret;
+  FLastEdit := ekNone;
+  FPreferredX := -1;
   EnsureCaretVisible();
   RestartBlink();
   Invalidate();
 end;
 
-function TEdit.SelectedText(): string;
+function TTextEditor.SelectedText(): string;
 var
   A, B: Int;
 begin
-  A := FAnchor;
-  B := FCaret;
-  if A > B then
-  begin
-    A := FCaret;
-    B := FAnchor;
-  end;
+  A := MinI(Int32(FAnchor), Int32(FCaret));
+  B := MaxI(Int32(FAnchor), Int32(FCaret));
   Result := Copy(FText, A, B - A);
 end;
 
-procedure TEdit.ReplaceSelection(const AText: string);
+procedure TTextEditor.ReplaceSelection(const AText: string; AKind: TEditKind = ekOther);
 var
   A, B: Int;
 begin
-  A := FAnchor;
-  B := FCaret;
-  if A > B then
-  begin
-    A := FCaret;
-    B := FAnchor;
-  end;
+  A := MinI(Int32(FAnchor), Int32(FCaret));
+  B := MaxI(Int32(FAnchor), Int32(FCaret));
+  if (A = B) and (AText = '') then
+    Exit;
+  if A <> B then
+    AKind := ekOther;
+  BeginEdit(AKind);
   FText := Copy(FText, 0, A) + AText + Copy(FText, B, Length(FText) - B);
   FCaret := A + Length(AText);
   FAnchor := FCaret;
+  FPreferredX := -1;
   RestartBlink();
   Changed();
 end;
 
-procedure TEdit.MoveCaret(APos: Int; AExtend: Boolean);
+procedure TTextEditor.MoveCaret(APos: Int; AExtend: Boolean; AKeepPreferredX: Boolean = False);
 begin
   if APos < 0 then APos := 0;
   if APos > Length(FText) then APos := Length(FText);
   FCaret := APos;
   if not AExtend then
     FAnchor := APos;
+  FLastEdit := ekNone;
+  if not AKeepPreferredX then
+    FPreferredX := -1;
   EnsureCaretVisible();
   RestartBlink();
   Invalidate();
 end;
 
-procedure TEdit.EnsureCaretVisible();
+procedure TTextEditor.ClampScroll();
 var
-  X, Visible: Float32;
+  V: TSizeF;
+  L: TParagraphLayout;
 begin
-  FLine := nil;
-  X := Line().CaretX(FCaret);
-  Visible := Bounds.Width - 2 * HorizontalInset;
-  if Visible <= 0 then
+  V := VisibleSize();
+  L := Layout();
+  FScroll.X := ClampF(FScroll.X, 0, MaxF(0, L.Width() - V.Width + 1));
+  if FMultiLine then
+    FScroll.Y := ClampF(FScroll.Y, 0, MaxF(0, L.Height() - V.Height))
+  else
+    FScroll.Y := 0;
+end;
+
+procedure TTextEditor.EnsureCaretVisible();
+var
+  C: TRectF;
+  V: TSizeF;
+  L: TParagraphLayout;
+  Left: Float32;
+begin
+  V := VisibleSize();
+  if (V.Width <= 0) or (V.Height <= 0) then
     Exit;
-  if X - FScrollX > Visible then
-    FScrollX := X - Visible
-  else if X - FScrollX < 0 then
-    FScrollX := X;
-  if Line().Width() - FScrollX < Visible then
-    FScrollX := MaxF(0, Line().Width() - Visible);
+  L := Layout();
+  C := L.CaretRect(FCaret);
+  { A right-aligned (right-to-left) single line starts at its own left. }
+  Left := 0;
+  if L.LineCount() > 0 then
+    Left := MinF(0, L.Line(0).Left);
+  if C.Left - FScroll.X > V.Width - 1 then
+    FScroll.X := C.Left - V.Width + 1
+  else if C.Left - FScroll.X < Left then
+    FScroll.X := C.Left - Left;
+  if FMultiLine then
+  begin
+    if C.Bottom() - FScroll.Y > V.Height then
+      FScroll.Y := C.Bottom() - V.Height
+    else if C.Top - FScroll.Y < 0 then
+      FScroll.Y := C.Top;
+  end;
+  ClampScroll();
 end;
 
-function IsWordByte(B: UInt8): Boolean;
+procedure TTextEditor.ArrangeContent(const ABounds: TRectF);
 begin
-  { ASCII letters, digits, underscore, and any non-ASCII byte (letters of
-    other scripts) count as word characters until UAX #29 arrives. }
-  Result := ((B >= Ord('a')) and (B <= Ord('z'))) or ((B >= Ord('A')) and (B <= Ord('Z')))
-    or ((B >= Ord('0')) and (B <= Ord('9'))) or (B = Ord('_')) or (B >= $80);
+  inherited ArrangeContent(ABounds);
+  EnsureCaretVisible();
 end;
 
-function TEdit.WordLeft(APos: Int): Int;
+function CodepointAt(const S: string; AOffset: Int): UInt32;
+var
+  L: Int;
 begin
+  Result := DecodeUtf8(S, AOffset, L);
+end;
+
+function TTextEditor.WordLeft(APos: Int): Int;
+var
+  P: TParagraphLayout;
+begin
+  P := Layout();
   Result := APos;
-  while (Result > 0) and not IsWordByte(FText[Result - 1]) do
-    Result := PrevCodepoint(FText, Result);
-  while (Result > 0) and IsWordByte(FText[Result - 1]) do
-    Result := PrevCodepoint(FText, Result);
+  while (Result > 0) and not IsWordCharacter(CodepointAt(FText, PrevCodepoint(FText, Result))) do
+    Result := P.PrevCaretOffset(Result);
+  while (Result > 0) and IsWordCharacter(CodepointAt(FText, PrevCodepoint(FText, Result))) do
+    Result := P.PrevCaretOffset(Result);
 end;
 
-function TEdit.WordRight(APos: Int): Int;
+function TTextEditor.WordRight(APos: Int): Int;
+var
+  P: TParagraphLayout;
 begin
+  P := Layout();
   Result := APos;
-  while (Result < Length(FText)) and not IsWordByte(FText[Result]) do
-    Result := NextCodepoint(FText, Result);
-  while (Result < Length(FText)) and IsWordByte(FText[Result]) do
-    Result := NextCodepoint(FText, Result);
+  while (Result < Length(FText)) and not IsWordCharacter(CodepointAt(FText, Result)) do
+    Result := P.NextCaretOffset(Result);
+  while (Result < Length(FText)) and IsWordCharacter(CodepointAt(FText, Result)) do
+    Result := P.NextCaretOffset(Result);
 end;
 
-procedure TEdit.BlinkTick();
+function TTextEditor.LineHomeOffset(APos: Int): Int;
+var
+  P: TParagraphLayout;
+begin
+  P := Layout();
+  Result := P.Line(P.LineOfOffset(APos)).StartOffset;
+end;
+
+function TTextEditor.LineEndOffset(APos: Int): Int;
+var
+  P: TParagraphLayout;
+  I: Int;
+  L: TLayoutLine;
+begin
+  P := Layout();
+  I := P.LineOfOffset(APos);
+  L := P.Line(I);
+  if (L.HardBreak or (I < P.LineCount() - 1)) and (L.GraphemeCount > 0) then
+    { Before the hard break, or before the space a soft wrap hangs. }
+    Result := L.Graphemes[L.GraphemeCount - 1].StartOffset
+  else
+    Result := L.EndOffset;
+end;
+
+function TTextEditor.VerticalMove(APos: Int; ALines: Int): Int;
+var
+  P: TParagraphLayout;
+  I, Target: Int;
+begin
+  P := Layout();
+  I := P.LineOfOffset(APos);
+  if FPreferredX < 0 then
+    FPreferredX := P.CaretX(APos);
+  Target := I + ALines;
+  if Target < 0 then
+    Exit(0);
+  if Target >= P.LineCount() then
+    Exit(Length(FText));
+  Result := P.OffsetInLine(Target, FPreferredX);
+end;
+
+procedure TTextEditor.BlinkTick();
 begin
   FCaretOn := not FCaretOn;
   Invalidate();
 end;
 
-procedure TEdit.RestartBlink();
+procedure TTextEditor.RestartBlink();
 var
   W: TWindow;
   Ms: Int32;
@@ -265,7 +525,7 @@ begin
   FBlinking := True;
 end;
 
-procedure TEdit.StopBlink();
+procedure TTextEditor.StopBlink();
 var
   W: TWindow;
 begin
@@ -277,7 +537,7 @@ begin
   FBlinking := False;
 end;
 
-procedure TEdit.FocusChanged(AFocused: Boolean);
+procedure TTextEditor.FocusChanged(AFocused: Boolean);
 begin
   if AFocused then
     RestartBlink()
@@ -289,18 +549,11 @@ begin
   Invalidate();
 end;
 
-function TEdit.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
-begin
-  Result := SizeF(160, Theme().Metric(mtControlHeight));
-end;
-
-procedure TEdit.Paint(ACanvas: ICanvas);
+procedure TTextEditor.PaintFrame(ACanvas: ICanvas);
 var
   T: TTheme;
-  R, Sel: TRectF;
+  R: TRectF;
   St: TWidgetStates;
-  L: TTextLine;
-  Y, X0, X1: Float32;
   BW: Float32;
 begin
   T := Theme();
@@ -317,64 +570,93 @@ begin
       PaintSolid(T.ColorFor(crBorderStrong, StyleClass, St)), StrokeStyle(BW));
   if wsFocusVisible in St then
     T.PaintFocusRing(ACanvas, R, T.Metric(mtCornerRadius));
+end;
+
+procedure TTextEditor.PaintText(ACanvas: ICanvas);
+var
+  T: TTheme;
+  R: TRectF;
+  St: TWidgetStates;
+  L: TParagraphLayout;
+  O: TPointF;
+  Sel: TRectFArray;
+  I: Int;
+  C: TRectF;
+begin
+  T := Theme();
+  St := States();
+  R := LocalRect();
+  L := Layout();
+  O := TextOrigin();
   ACanvas.Save();
   ACanvas.ClipRect(RectF(2, 2, R.Width - 4, R.Height - 4));
-  L := Line();
-  Y := (R.Height - L.Height()) / 2;
   if (FAnchor <> FCaret) and (wsFocused in St) then
   begin
-    X0 := L.CaretX(FAnchor);
-    X1 := L.CaretX(FCaret);
-    Sel := TRectF.FromEdges(TextLeft() + MinF(X0, X1), Y, TextLeft() + MaxF(X0, X1), Y + L.Height());
-    ACanvas.FillRect(Sel, PaintSolid(T.Color(crSelection)));
+    Sel := L.SelectionRects(FAnchor, FCaret);
+    for I := 0 to Length(Sel) - 1 do
+      ACanvas.FillRect(Sel[I].Offset(O.X, O.Y), PaintSolid(T.Color(crSelection)));
   end;
   if (FText = '') and (FPlaceholder <> '') then
-    TTextLine.Create(T.Font(tsBody), FPlaceholder).DrawAt(ACanvas, PointF(HorizontalInset, Y),
+    TTextLine.Create(T.Font(tsBody), FPlaceholder).DrawAt(ACanvas, PointF(Inset().Left, O.Y),
       PaintSolid(T.Color(crTextSecondary)))
   else
-    L.DrawAt(ACanvas, PointF(TextLeft(), Y), PaintSolid(T.ColorFor(crText, StyleClass, St)));
+    L.Draw(ACanvas, O, PaintSolid(T.ColorFor(crText, StyleClass, St)));
   if (wsFocused in St) and FCaretOn and not FReadOnly then
   begin
-    X0 := TextLeft() + L.CaretX(FCaret);
-    ACanvas.FillRect(RectF(X0, Y + 1, 1, L.Height() - 2), PaintSolid(T.Color(crText)));
+    C := L.CaretRect(FCaret);
+    ACanvas.FillRect(RectF(O.X + C.Left, O.Y + C.Top + 1, 1, C.Height - 2), PaintSolid(T.Color(crText)));
   end;
   ACanvas.Restore();
 end;
 
-function TEdit.PointerDown(const E: TPointerEvent): Boolean;
+procedure TTextEditor.Paint(ACanvas: ICanvas);
+begin
+  PaintFrame(ACanvas);
+  PaintText(ACanvas);
+end;
+
+function TTextEditor.PointerDown(const E: TPointerEvent): Boolean;
 var
-  Pos: Int;
+  Pos, A, B: Int;
+  O: TPointF;
 begin
   if E.Button <> mbLeft then
     Exit(False);
-  Pos := Line().HitTest(E.Position.X - TextLeft());
+  O := TextOrigin();
+  Pos := Layout().HitTest(PointF(E.Position.X - O.X, E.Position.Y - O.Y));
   if E.ClickCount >= 3 then
     SetSelection(0, Length(FText))
   else if E.ClickCount = 2 then
-    SetSelection(WordLeft(Pos), WordRight(Pos))
+  begin
+    Layout().WordAt(Pos, A, B);
+    SetSelection(A, B);
+  end
   else
     MoveCaret(Pos, mdShift in E.Modifiers);
   FDragging := E.ClickCount = 1;
   Result := True;
 end;
 
-function TEdit.PointerMove(const E: TPointerEvent): Boolean;
+function TTextEditor.PointerMove(const E: TPointerEvent): Boolean;
+var
+  O: TPointF;
 begin
   if FDragging and (mbLeft in E.Buttons) then
   begin
-    MoveCaret(Line().HitTest(E.Position.X - TextLeft()), True);
+    O := TextOrigin();
+    MoveCaret(Layout().HitTest(PointF(E.Position.X - O.X, E.Position.Y - O.Y)), True);
     Exit(True);
   end;
   Result := False;
 end;
 
-function TEdit.PointerUp(const E: TPointerEvent): Boolean;
+function TTextEditor.PointerUp(const E: TPointerEvent): Boolean;
 begin
   FDragging := False;
   Result := E.Button = mbLeft;
 end;
 
-procedure TEdit.PointerEnter();
+procedure TTextEditor.PointerEnter();
 var
   W: TWindow;
 begin
@@ -383,7 +665,7 @@ begin
     W.SetCursorShape(csText);
 end;
 
-procedure TEdit.PointerLeave();
+procedure TTextEditor.PointerLeave();
 var
   W: TWindow;
 begin
@@ -392,7 +674,7 @@ begin
     W.SetCursorShape(csDefault);
 end;
 
-function TEdit.PrimaryDown(const E: TKeyEvent): Boolean;
+function TTextEditor.PrimaryDown(const E: TKeyEvent): Boolean;
 var
   W: TWindow;
 begin
@@ -403,26 +685,32 @@ begin
     Result := mdControl in E.Modifiers;
 end;
 
-function TEdit.ClaimsShortcut(const E: TKeyEvent): Boolean;
+function TTextEditor.ClaimsShortcut(const E: TKeyEvent): Boolean;
 begin
   { Editing shortcuts belong to the field while it has focus. }
   Result := PrimaryDown(E) and (E.Key = kcCharacter)
-    and ((E.KeyText = 'a') or (E.KeyText = 'c') or (E.KeyText = 'x') or (E.KeyText = 'v'));
+    and ((E.KeyText = 'a') or (E.KeyText = 'c') or (E.KeyText = 'x') or (E.KeyText = 'v')
+      or (E.KeyText = 'z') or (E.KeyText = 'y'));
 end;
 
-function TEdit.KeyDown(const E: TKeyEvent): Boolean;
+function TTextEditor.KeyDown(const E: TKeyEvent): Boolean;
 var
-  Shift, Word: Boolean;
+  Shift, Word, Primary: Boolean;
+  Page: Int;
 begin
   Shift := mdShift in E.Modifiers;
   Word := (mdControl in E.Modifiers) or (mdAlt in E.Modifiers);
+  Primary := PrimaryDown(E);
   Result := True;
-  if PrimaryDown(E) and (E.Key = kcCharacter) then
+  if Primary and (E.Key = kcCharacter) then
   begin
     if E.KeyText = 'a' then SelectAll()
     else if E.KeyText = 'c' then CopyToClipboard()
     else if E.KeyText = 'x' then CutToClipboard()
     else if E.KeyText = 'v' then PasteFromClipboard()
+    else if (E.KeyText = 'z') and Shift then Redo()
+    else if E.KeyText = 'z' then Undo()
+    else if E.KeyText = 'y' then Redo()
     else Result := False;
     Exit;
   end;
@@ -433,16 +721,51 @@ begin
       else if Word then
         MoveCaret(WordLeft(FCaret), Shift)
       else
-        MoveCaret(PrevCodepoint(FText, FCaret), Shift);
+        MoveCaret(Layout().PrevCaretOffset(FCaret), Shift);
     kcRight:
       if (FAnchor <> FCaret) and not Shift then
         MoveCaret(MaxI(Int32(FAnchor), Int32(FCaret)), False)
       else if Word then
         MoveCaret(WordRight(FCaret), Shift)
       else
-        MoveCaret(NextCodepoint(FText, FCaret), Shift);
-    kcHome: MoveCaret(0, Shift);
-    kcEnd: MoveCaret(Length(FText), Shift);
+        MoveCaret(Layout().NextCaretOffset(FCaret), Shift);
+    kcUp:
+      if FMultiLine then
+        MoveCaret(VerticalMove(FCaret, -1), Shift, True)
+      else
+        Result := False;
+    kcDown:
+      if FMultiLine then
+        MoveCaret(VerticalMove(FCaret, 1), Shift, True)
+      else
+        Result := False;
+    kcPageUp, kcPageDown:
+      if FMultiLine then
+      begin
+        Page := MaxI(1, FloorI(VisibleSize().Height / Theme().Font(tsBody).LineHeight()) - 1);
+        if E.Key = kcPageUp then
+          Page := -Page;
+        FScroll.Y := FScroll.Y + Page * Theme().Font(tsBody).LineHeight();
+        ClampScroll();
+        MoveCaret(VerticalMove(FCaret, Page), Shift, True);
+      end
+      else
+        Result := False;
+    kcHome:
+      if FMultiLine and not (mdControl in E.Modifiers) then
+        MoveCaret(LineHomeOffset(FCaret), Shift)
+      else
+        MoveCaret(0, Shift);
+    kcEnd:
+      if FMultiLine and not (mdControl in E.Modifiers) then
+        MoveCaret(LineEndOffset(FCaret), Shift)
+      else
+        MoveCaret(Length(FText), Shift);
+    kcEnter:
+      if FMultiLine and not FReadOnly then
+        ReplaceSelection(#10)
+      else
+        Result := False;
     kcBackspace:
       if not FReadOnly then
       begin
@@ -451,7 +774,7 @@ begin
           if Word then
             FAnchor := WordLeft(FCaret)
           else
-            FAnchor := PrevCodepoint(FText, FCaret);
+            FAnchor := Layout().PrevCaretOffset(FCaret);
         end;
         ReplaceSelection('');
       end;
@@ -463,7 +786,7 @@ begin
           if Word then
             FAnchor := WordRight(FCaret)
           else
-            FAnchor := NextCodepoint(FText, FCaret);
+            FAnchor := Layout().NextCaretOffset(FCaret);
         end;
         ReplaceSelection('');
       end;
@@ -472,25 +795,47 @@ begin
   end;
 end;
 
-function TEdit.TextInput(const AText: string): Boolean;
+function TTextEditor.CleanInput(const AText: string): string;
 var
   I: Int;
+  B: UInt8;
+begin
+  Result := '';
+  I := 0;
+  while I < Length(AText) do
+  begin
+    B := AText[I];
+    if FMultiLine and (B = 13) then
+    begin
+      { CR LF and lone CR become LF. }
+      Result := Result + #10;
+      if (I + 1 < Length(AText)) and (AText[I + 1] = 10) then
+        I := I + 1;
+    end
+    else if FMultiLine and (B = 10) then
+      Result := Result + #10
+    else if B = 9 then
+      Result := Result + ' '
+    else if B >= 32 then
+      Result := Result + Chr(B);
+    I := I + 1;
+  end;
+end;
+
+function TTextEditor.TextInput(const AText: string): Boolean;
+var
   Clean: string;
 begin
   if FReadOnly then
     Exit(False);
-  { A single line: control characters (including newlines) are dropped. }
-  Clean := '';
-  for I := 0 to Length(AText) - 1 do
-    if AText[I] >= 32 then
-      Clean := Clean + Chr(AText[I]);
+  Clean := CleanInput(AText);
   if Clean = '' then
     Exit(False);
-  ReplaceSelection(Clean);
+  ReplaceSelection(Clean, ekTyping);
   Result := True;
 end;
 
-procedure TEdit.CopyToClipboard();
+procedure TTextEditor.CopyToClipboard();
 var
   W: TWindow;
   Clip: IPlatformClipboard;
@@ -502,7 +847,7 @@ begin
   Clip.SetText(SelectedText());
 end;
 
-procedure TEdit.CutToClipboard();
+procedure TTextEditor.CutToClipboard();
 begin
   if FReadOnly or (FAnchor = FCaret) then
     Exit;
@@ -510,20 +855,88 @@ begin
   ReplaceSelection('');
 end;
 
-procedure TEdit.PasteFromClipboard();
+procedure TTextEditor.PasteFromClipboard();
 var
   W: TWindow;
+  Clean: string;
 begin
   W := Window();
   if (W = nil) or FReadOnly then
     Exit;
   if W.Backend().Clipboard(ckStandard).HasText() then
-    TextInput(W.Backend().Clipboard(ckStandard).GetText());
+  begin
+    Clean := CleanInput(W.Backend().Clipboard(ckStandard).GetText());
+    if Clean <> '' then
+      ReplaceSelection(Clean);
+  end;
+end;
+
+{ ------------------------------------------------------------------------
+  TEdit
+  ------------------------------------------------------------------------ }
+
+function TEdit.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
+begin
+  Result := SizeF(160, Theme().Metric(mtControlHeight));
 end;
 
 procedure TEdit.Describe(ANode: TSemanticNode);
 begin
   ANode.Role := srTextField;
+  ANode.Name := FAccessibleName;
+  ANode.Value := FText;
+  if FReadOnly then
+    ANode.States := ANode.States + [ssReadOnly];
+  ANode.Actions := [saFocus];
+end;
+
+{ ------------------------------------------------------------------------
+  TMemo
+  ------------------------------------------------------------------------ }
+
+constructor TMemo.Create(AParent: TWidget; const AText: string = '');
+begin
+  inherited Create(AParent, AText);
+  FMultiLine := True;
+  FWordWrap := True;
+end;
+
+procedure TMemo.SetWordWrap(AValue: Boolean);
+begin
+  if FWordWrap = AValue then
+    Exit;
+  FWordWrap := AValue;
+  FLayout := nil;
+  EnsureCaretVisible();
+  Invalidate();
+end;
+
+function TMemo.LineCount(): Int;
+begin
+  Result := Layout().LineCount();
+end;
+
+function TMemo.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
+begin
+  Result := SizeF(240, 5 * Theme().Font(tsBody).LineHeight() + 2 * VerticalInset);
+end;
+
+function TMemo.Wheel(const E: TWheelEvent): Boolean;
+var
+  Old: TPointF;
+begin
+  Old := FScroll;
+  FScroll.Y := FScroll.Y + E.Delta.Y;
+  FScroll.X := FScroll.X + E.Delta.X;
+  ClampScroll();
+  Result := (Old.X <> FScroll.X) or (Old.Y <> FScroll.Y);
+  if Result then
+    Invalidate();
+end;
+
+procedure TMemo.Describe(ANode: TSemanticNode);
+begin
+  ANode.Role := srMultiLineText;
   ANode.Name := FAccessibleName;
   ANode.Value := FText;
   if FReadOnly then
