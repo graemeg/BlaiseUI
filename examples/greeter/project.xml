@@ -5,17 +5,6 @@
   <build>
     <mainSource>Greeter.pas</mainSource>
     <executableName>greeter</executableName>
-    <unitPaths>
-      <path>../../core/src/main/pascal</path>
-      <path>../../graphics/src/main/pascal</path>
-      <path>../../text/src/main/pascal</path>
-      <path>../../platform/src/main/pascal</path>
-      <path>../../platform-cocoa/src/main/pascal</path>
-      <path>../../platform-wayland/src/main/pascal</path>
-      <path>../../platform-default/src/main/pascal</path>
-      <path>../../toolkit/src/main/pascal</path>
-      <path>../../widgets/src/main/pascal</path>
-    </unitPaths>
   </build>
 
   <moduleDependencies>

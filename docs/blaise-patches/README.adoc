@@ -205,13 +205,11 @@ end;
 
 == Related tooling: PasBuild unit paths for Blaise modules
 
-*Status:* open (PasBuild); worked around.
+*Status:* fixed in PasBuild master (`dbca547`, 1.10.0-SNAPSHOT).
 
-For a module dependency PasBuild adds the dependency's `target/units` to
-the unit path.  Blaise compiles every unit from source and leaves nothing
-there, so a dependent module cannot find the dependency's units.  Each
-module's `project.xml` therefore also lists its dependencies' source
-directories under `<unitPaths>`, as Blaise's own stdlib module does.
+PasBuild now adds every module dependency's source directory (transitive
+dependencies included) to a Blaise build's unit path.  The `<unitPaths>`
+workaround entries were removed from the module `project.xml` files.
 
 == Default value of a set parameter
 
@@ -227,14 +225,30 @@ Not a bug: Blaise adds the integer to a typed pointer in *bytes*
 scales by the element size.  `P + X` on a `^UInt32` must be written
 `P + X * 4`.  Pointer indexing (`P[I]`) is not available.
 
-== PasBuild reports success when Blaise fails a library bootstrap
+== PasBuild reports success when the compiler crashes
 
-*Status:* open (PasBuild or Blaise exit code); worked around.
+*Status:* fixed in PasBuild master (`dbca547`).
 
-When the generated bootstrap program of a library module fails to compile,
-`pasbuild compile` can still print `BUILD SUCCESS` (seen with an
-`EImportError`).  The development wrapper used in this repository scans
-every `target/pasbuild-status/*/compiler.log` for errors after a build.
+FPC's `TProcess.ExitCode` reports 0 for a child killed by a signal, so a
+crashing compiler looked successful.  PasBuild now decodes the wait status
+(a crash is 128 + the signal number) and shows the compiler's last output
+lines when no diagnostic matched.
+
+== `--no-incremental`: duplicate label for a generic method
+
+*Status:* open (Blaise); incremental builds are not affected.
+
+A whole-program build without the unit cache fails in the assembler:
+
+----
+Internal assembler error: line 45313: duplicate label: TList_String_Grow
+----
+
+Seen on x86-64 building `cui-platform` (`TList_String_Grow`) and, reported
+by the owner, on arm64 building `cui-graphics`
+(`_TList_TContour_Grow`).  It does not depend on the unit paths.  The
+instantiated generic method is apparently emitted once per unit that uses
+the instance.
 
 == A generic type alias cannot be imported from another unit
 

@@ -92,8 +92,11 @@ pipeline. Builds and tests are driven by PasBuild (`project.xml`), e.g.
 `pasbuild compile -m <module> --compiler <path-to-blaise>` and
 `pasbuild test -m <module> --compiler <path-to-blaise>` (or set
 `PASBUILD_COMPILER`; without either, PasBuild uses `fpc`, which cannot build
-this project). Modules not yet started are `activeByDefault="false"`; `--all`
-includes them.
+this project). Use PasBuild from its master branch (1.10.0-SNAPSHOT or
+later): it puts dependency modules' sources on the Blaise unit path and
+reports compiler crashes; `scripts/setup-dev-env.sh` builds it. Do not use
+`--no-incremental` until the Blaise duplicate-label issue in
+`docs/blaise-patches/README.adoc` is fixed.
 
 ## Blaise language rules that matter here
 

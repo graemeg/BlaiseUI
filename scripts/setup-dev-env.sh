@@ -17,7 +17,8 @@
 #     writes a blaise.cfg pointing at a Blaise master checkout ($BLAISE_SRC).
 #
 # Environment overrides:
-#   PASBUILD_VERSION  PasBuild tag to build (default v1.9.0)
+#   PASBUILD_VERSION  PasBuild tag or branch to build (default master: the
+#                     Blaise multi-module fixes are not in a release yet)
 #   TOOLS_PREFIX      install prefix for pasbuild (default /usr/local)
 #   BLAISE_TARBALL    Blaise bundle to install (optional)
 #   BLAISE_SRC        Blaise master checkout (default ~/blaise-master)
@@ -25,7 +26,7 @@
 
 set -euo pipefail
 
-PASBUILD_VERSION="${PASBUILD_VERSION:-v1.9.0}"
+PASBUILD_VERSION="${PASBUILD_VERSION:-master}"
 TOOLS_PREFIX="${TOOLS_PREFIX:-/usr/local}"
 BLAISE_SRC="${BLAISE_SRC:-$HOME/blaise-master}"
 BLAISE_HOME="${BLAISE_HOME:-$HOME/blaise-pre}"
@@ -36,19 +37,26 @@ if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
 log() { printf '[setup] %s\n' "$*"; }
 
 # 1. Free Pascal 3.2.2 ------------------------------------------------------
-if command -v fpc >/dev/null 2>&1 && [ "$(fpc -iV)" = "3.2.2" ]; then
+if command -v fpc >/dev/null 2>&1 && [ "$(fpc -iV)" = "3.2.2" ] \
+   && dpkg -s fp-units-net-3.2.2 >/dev/null 2>&1; then
   log "FPC $(fpc -iV) already installed"
 else
   log "installing FPC 3.2.2"
   $SUDO apt-get update -qq
   DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq \
-    fp-compiler-3.2.2 fp-units-base-3.2.2 fp-units-fcl-3.2.2 fp-utils-3.2.2
+    fp-compiler-3.2.2 fp-units-base-3.2.2 fp-units-fcl-3.2.2 fp-units-net-3.2.2 fp-utils-3.2.2
 fi
 
 # 2. PasBuild -----------------------------------------------------------------
-if command -v pasbuild >/dev/null 2>&1 \
-   && pasbuild --version 2>/dev/null | grep -q "version ${PASBUILD_VERSION#v}"; then
-  log "PasBuild ${PASBUILD_VERSION#v} already installed"
+# A tag (vX.Y.Z) is checked against the installed version; a branch is
+# always rebuilt, since its version string does not name the commit.
+case "$PASBUILD_VERSION" in
+  v[0-9]*) PB_VER="${PASBUILD_VERSION#v}" ;;
+  *) PB_VER="" ;;
+esac
+if [ -n "$PB_VER" ] && command -v pasbuild >/dev/null 2>&1 \
+   && pasbuild --version 2>/dev/null | grep -q "version $PB_VER"; then
+  log "PasBuild $PB_VER already installed"
 else
   log "building PasBuild $PASBUILD_VERSION"
   work="$(mktemp -d)"
@@ -60,10 +68,11 @@ else
     # Bootstrap with FPC (BOOTSTRAP.txt), then let PasBuild rebuild itself
     # so that its resources (version, build date) are filtered properly.
     mkdir -p target/units
-    sed "s/\${project.version}/${PASBUILD_VERSION#v}/g" \
+    sed "s/\${project.version}/${PB_VER:-0.0.0-bootstrap}/g" \
       src/main/resources/version.inc > target/version.inc
     fpc -Mobjfpc -O1 -FEtarget -FUtarget/units -Fitarget \
-      -Fisrc/main/resources -Fusrc/main/pascal src/main/pascal/PasBuild.pas >/dev/null
+      -Fisrc/main/resources -Fusrc/main/pascal src/main/pascal/PasBuild.pas >/dev/null \
+      || { echo "[setup] FPC failed to bootstrap PasBuild" >&2; exit 1; }
     ./target/PasBuild compile -q >/dev/null
   )
   $SUDO install -m 0755 "$work/pasbuild/target/pasbuild" "$TOOLS_PREFIX/bin/pasbuild"

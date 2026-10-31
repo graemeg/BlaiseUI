@@ -5,13 +5,6 @@
   <build>
     <mainSource>HelloWindow.pas</mainSource>
     <executableName>hello-window</executableName>
-    <unitPaths>
-      <path>../../core/src/main/pascal</path>
-      <path>../../graphics/src/main/pascal</path>
-      <path>../../text/src/main/pascal</path>
-      <path>../../platform/src/main/pascal</path>
-      <path>../../platform-cocoa/src/main/pascal</path>
-    </unitPaths>
   </build>
 
   <moduleDependencies>

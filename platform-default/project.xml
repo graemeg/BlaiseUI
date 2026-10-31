@@ -4,15 +4,6 @@
 
   <build>
     <packaging>library</packaging>
-    <unitPaths>
-      <!-- PasBuild passes a dependency's target/units, which Blaise
-           does not populate (it compiles from source), so name the
-           dependencies' source directories as well. -->
-      <path>../core/src/main/pascal</path>
-      <path>../platform/src/main/pascal</path>
-      <path>../platform-cocoa/src/main/pascal</path>
-      <path>../platform-wayland/src/main/pascal</path>
-    </unitPaths>
   </build>
 
   <moduleDependencies>
