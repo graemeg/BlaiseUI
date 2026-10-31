@@ -23,6 +23,7 @@
     <module>platform-x11</module>
     <module>platform-default</module>
     <module>graphics</module>
+    <module>graphics-gpu</module>
     <module>text</module>
     <module>toolkit</module>
     <module>toolkit-cocoa</module>
