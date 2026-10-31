@@ -68,6 +68,16 @@ builds and installs PasBuild, and either unpacks a Blaise bundle into
 `~/blaise-pre/blaise.cfg` for a bare binary. It is idempotent and suits a cloud
 environment setup script.
 
+*Compiler patch required.* Blaise v0.16.0-pre has an x86-64 code-generation
+bug (float arguments to methods returning small records) that breaks the
+toolkit. Until it is fixed upstream, build a patched compiler: apply
+`docs/blaise-patches/0001-*.patch` to a Blaise checkout at the bundle's commit
+and run `blaise --source compiler/src/main/pascal/Blaise.pas --unit-path
+compiler/src/main/pascal --unit-path stdlib/src/main/pascal --output blaise`,
+then use that binary in place of the bundle's (keep `blaise.cfg`, `rtl-src/`,
+`stdlib-src/` beside it and delete the bundle's `rtl/` cache). See
+`docs/blaise-patches/README.adoc` for all issues found.
+
 Compiling a program:
 
 ```sh

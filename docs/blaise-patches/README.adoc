@@ -1,0 +1,83 @@
+= Blaise Compiler Issues Found by the Toolkit
+:toc: left
+:sectnums:
+:icons: font
+
+Issues in Blaise v0.16.0-pre (master `4dff597`) found while writing the
+toolkit.  Each entry has a minimal reproduction, its status and the
+toolkit's workaround, if any.
+
+== x86-64: float arguments to a method that returns a small record
+
+*Status:* fixed by `0001-x86_64-float-args-register-return-method.patch`
+(apply to `graemeg/blaise`); the toolkit is built with a compiler that has it.
+
+A method (record or class) whose result is a record small enough to be
+returned in registers (`ClassifyRecordReturn <> rcSret`, for example
+`TPointF` or `TSizeF`) passed every argument through the integer registers.
+Float arguments therefore arrived as garbage in the callee, which reads
+them from `%xmm0`...  Free functions and methods returning larger records
+(sret) were not affected.
+
+[source,pascal]
+----
+type
+  TQ = record
+    L, T: Float32;
+    function Off(DX, DY: Float32): TQ;
+  end;
+
+function TQ.Off(DX, DY: Float32): TQ;
+begin
+  Result.L := L + DX;
+  Result.T := T + DY;
+end;
+
+{ Q.Off(1, 2) with Q = (10, 20) gave (12, 20); expected (11, 22). }
+----
+
+The register-return branch of `TX86_64Backend.EmitMethodSretCall` popped
+`CountArgSlots` integer registers.  The patch calls the existing
+`EmitPopMethodArgsToRegs(MD.Params, ACall.Args, 1)`, which assigns integer
+slots from `%rsi` and float slots from `%xmm0`, as the sret branch's slot
+path already did.
+
+The arm64 backend was not checked (no arm64 host in the session); the same
+reproduction should be run there.
+
+== `[Weak]` on a field of a generic class is ignored
+
+*Status:* open; worked around.
+
+[source,pascal]
+----
+type
+  TG<T> = class
+  public
+    [Weak] W: TObject;
+  end;
+
+{ G.W := R; R := nil;  ->  G.W is still assigned and R is not destroyed
+  until G is.  The same field in a non-generic class behaves correctly. }
+----
+
+Workaround: `cui.core.signals` keeps weak references in a non-generic
+`TWeakRef` holder.
+
+== A closure cannot capture a local of the routine enclosing its enclosing closure
+
+*Status:* language limitation (reported as `Undeclared variable`); worked
+around in tests by using fields.
+
+[source,pascal]
+----
+procedure T.Test;
+var
+  Log: string;
+begin
+  S.Connect(procedure(V: Int)
+    begin
+      S.Connect(procedure(W: Int) begin Log := Log + 'n'; end);  { error }
+    end);
+end;
+----
