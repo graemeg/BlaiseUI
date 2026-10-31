@@ -566,14 +566,15 @@ through the display list would waste memory bandwidth.
 
 [NOTE]
 ====
-Status (2026-10-31): not started.  The development container has no GPU
-(only Mesa's software `llvmpipe`), and the first GPU renderer is Metal,
-which needs a Mac to write and verify.  The software renderer meets the
-1080p target and reaches about 45 frames per second at 4K for the video
-timeline; the pieces a GPU renderer builds on exist: display lists
-(D3), recorded frames (band rendering), cached glyph masks (D29) ready to
-upload to an atlas, and video frames reaching the canvas as images that
-a GPU path can map to textures.
+Status (2026-10-31): designed (D31–D37); not yet implemented.  A probe
+on an Apple M6 confirmed the Metal path end to end from Blaise through
+the Objective-C runtime C API: device, run-time shader compilation,
+instanced drawing with premultiplied blending, and read-back into a
+`TPixelBuffer` (`BGRA8Unorm` has the same byte layout, so no conversion
+is needed).  Blaise passes Metal's structures correctly on arm64,
+including the 48-byte `MTLRegion` by value.  The probe's analytic
+rounded-rectangle coverage was unbiased against an exact reference, which
+led to D30.
 ====
 
 The GPU renderer is an alternative executor of the same display lists.
@@ -582,16 +583,255 @@ The GPU renderer is an alternative executor of the same display lists.
   Linux, then Direct3D 11 on Windows.  Each API is a system interface under
   the dependency policy, and the GPU renderer is optional: the software
   renderer stays the default and the fallback.
-* *Approach:* rectangles, rounded rectangles, shadows and images become
-  instanced quads with analytic coverage in the fragment shader; glyphs come
-  from a GPU copy of the glyph atlas; general paths are rasterised by the
-  software rasteriser into a coverage atlas (first version) or by compute
-  shaders (later).
+* *Approach:* rectangles, rounded rectangles and images become instanced
+  quads with analytic coverage in the fragment shader; glyphs, general
+  paths, shadows and mask clips are rasterised by the software rasteriser
+  into coverage atlases and drawn as textured quads (D33).
 * *Shaders* are written in each API's own language and embedded with
-  `{$EMBED}`.  There is no shader cross-compiler dependency.
+  `{$EMBEDSTR}`.  There is no shader cross-compiler dependency.
 * *Equivalence:* golden tests run on both renderers; GPU output is compared
-  against software output with a small per-channel tolerance, because GPU
-  rasterisation rules differ slightly.
+  against software output with a small per-channel tolerance (D37).
+
+=== Structure
+
+----
+ TDisplayList.Replay
+   -> TGpuCanvas (ICanvas)             graphics-gpu: backend-neutral
+        records TGpuFrame: instances, atlas uploads, passes
+   -> IGpuExecutor.Execute(Frame)
+        TReferenceExecutor              graphics-gpu: CPU, every platform
+        TMetalExecutor                  graphics-metal: macOS
+   -> pixels in a texture (tests read them back) or on screen (D36)
+----
+
+New modules:
+
+[cols="1,1,3", options="header"]
+|===
+| Module | Depends on | Contents
+
+| `graphics-gpu`
+| `graphics`
+| `cui.graphics.gpu.*`: the batcher (`TGpuCanvas`), the frame format,
+  atlas packing, the executor interface and the reference executor.  Pure
+  Pascal; builds and tests on every host.
+
+| `graphics-metal`
+| `graphics-gpu`, `platform-cocoa`
+| `cui.graphics.metal.*`: the Metal executor and its shaders.  Binds
+  Metal at run time with `dlopen`, as `platform-cocoa` binds AppKit, so it
+  builds on every host and runs only on macOS.  It uses the Objective-C
+  runtime layer in `cui.platform.cocoa.objc`.
+|===
+
+=== D31: the batcher is an ICanvas
+
+==== Decision
+
+`TGpuCanvas` implements `ICanvas`.  Replaying a display list onto it
+produces a `TGpuFrame`: a list of render passes, each holding a sequence
+of draw batches over one instance buffer, plus the atlas and texture
+uploads the frame needs.  A `TGpuFrame` is plain data; an `IGpuExecutor`
+turns it into pixels.  The toolkit paints through `ICanvas` exactly as
+today, whether the frame goes to the software canvas or the GPU canvas.
+
+==== Alternatives rejected
+
+* *A separate walker over `TDLCommand`s:* duplicates the replay and the
+  canvas state machine (save/restore, transforms, clips, layers), and only
+  works for recorded frames, not for direct painting.
+* *Executing GPU commands from inside the canvas:* ties the batcher to one
+  API and makes it untestable without a GPU.
+
+==== Rationale
+
+`ICanvas` is already the seam between widgets and renderers, and display
+lists replay onto any `ICanvas`.  Keeping the frame as data lets the same
+batcher feed Metal, later Vulkan and Direct3D, and a CPU executor that runs
+in CI on Linux and FreeBSD.
+
+=== D32: one shader, painter's order, few draw calls
+
+==== Decision
+
+Every primitive is one instance of a quad drawn by a single pipeline (an
+"uber-shader") whose fragment stage switches on an instance kind:
+
+[cols="1,3", options="header"]
+|===
+| Kind | Coverage and colour
+
+| Rectangle, rounded rectangle
+| Analytic: signed distance to the (rounded) rectangle in device space,
+  coverage `clamp(0.5 - d, 0, 1)`.  Per-corner radii.
+
+| Rounded-rectangle stroke (uniform width)
+| Analytic: outer coverage minus inner coverage.
+
+| Circle
+| Analytic, as a rounded rectangle whose radius is half its side.
+
+| Coverage mask
+| An 8-bit coverage atlas sample (glyphs, paths, shadows, ellipses,
+  strokes other than the above).
+
+| Image
+| A texture sample, nearest or bilinear, with the software renderer's
+  pixel-centre convention.
+|===
+
+Paint is solid or gradient for every kind.  Gradients sample a row of a
+gradient texture holding the software renderer's 256-entry lookup table,
+with the same parameter `t` computed in the shader, so colours match
+exactly.  Instances are drawn in recorded order; a new batch starts only
+when the pass, the scissor rectangle or a texture binding changes.
+
+Transforms are applied on the CPU: instances carry device-space
+geometry.  A rectangle under a rotation or skew is emitted as a coverage
+mask instead (rare in this toolkit).
+
+==== Alternatives rejected
+
+* *One pipeline per primitive type:* every change of type breaks the batch,
+  and sorting by type to avoid that reorders overlapping translucent
+  drawing.  A UI frame alternates types constantly (background, text,
+  border, icon).
+* *Analytic ellipses:* no exact signed distance exists; the
+  approximations differ from the software renderer by more than the
+  tolerance on thin ellipses.  Ellipses that are circles take the analytic
+  path.
+
+==== Rationale
+
+A typical frame becomes a handful of draw calls.  The branches in the
+shader are uniform within a quad and cheap on current GPUs.
+
+=== D33: software coverage atlases for glyphs, paths, shadows and clips
+
+==== Decision
+
+Everything that is not analytic is rasterised by the existing software
+code into an 8-bit coverage mask and packed into a coverage atlas
+texture (shelf packing, 2048×2048 pages):
+
+* *Glyphs* use the masks of the glyph cache (D29) at the same
+  quarter-pixel phases.  Atlas entries are kept across frames, keyed like
+  the cache.
+* *Paths, strokes, lines and ellipses* are rasterised per frame into the
+  frame's region of the atlas, bounded by the clip.
+* *Box shadows* use the software mask and three-box blur, kept across
+  frames keyed by size, radii, blur and spread (shadows repeat across a
+  UI).
+* *Rounded-rectangle and path clips* use the software clip mask; every
+  instance drawn under the clip multiplies its coverage by a second atlas
+  sample.  Rectangle clips become scissor rectangles, snapped to device
+  pixels exactly as the software canvas snaps them.
+
+Compute-shader path rasterisation is a later optimisation behind the same
+frame format.
+
+==== Alternatives rejected
+
+* *Stencil-buffer clips:* not antialiased, so clipped edges would differ
+  from the software renderer.
+* *Analytic (error-function) shadows:* fast, but they approximate a
+  Gaussian on rounded corners while the software renderer uses three box
+  blurs; the difference exceeds the tolerance on large blurs.  They remain
+  a possible fast path once measured.
+
+==== Rationale
+
+Glyphs, paths and shadows drawn this way are pixel-identical to the
+software renderer before compositing, so differences can only come from
+the analytic shapes and from blending.  It is also the least code: the
+rasteriser, stroker, blur and glyph cache already exist and are tested.
+
+=== D34: layers are offscreen passes
+
+==== Decision
+
+`PushLayer` ends the current pass and starts one that renders into an
+offscreen texture covering the layer's clip bounds; `PopLayer` ends it and
+draws that texture into the enclosing pass as an image instance with the
+layer opacity.  Offscreen textures are pooled by size.
+
+==== Rationale
+
+This is the software renderer's model (a separate buffer composited with
+opacity) expressed as GPU passes, so the result matches.  Bounding the
+texture by the clip keeps a translucent button from allocating a
+window-sized texture.
+
+=== D35: shaders compiled at run time from embedded source
+
+==== Decision
+
+Each executor embeds its shader source with `{$EMBEDSTR}` and compiles it
+when the device is created (Metal: `newLibraryWithSource:options:error:`).
+A compile failure is reported and the window falls back to the software
+renderer.
+
+==== Alternatives rejected
+
+* *Precompiled `.metallib`:* needs the `metal` compiler, which ships with
+  the full Xcode installation and not with the command-line tools; it would
+  become a build dependency on macOS and block cross-compiling from Linux.
+
+==== Rationale
+
+The probe compiled the shader in milliseconds.  A precompiled library can
+be added later as an optional cache without changing the executor
+interface.
+
+=== D36: on-screen presentation keeps the damage model
+
+==== Decision
+
+A window rendered by the GPU keeps a persistent window-sized texture,
+which plays the role of the software back buffer.  Each frame renders only
+the damaged region into it (scissored to the damage, as today), then copies
+it to the `CAMetalLayer` drawable and presents.  A backend exposes this
+through an optional interface on the platform window (a native view or
+layer handle and drawable size); the toolkit chooses the GPU renderer
+when that interface exists, a GPU executor is linked, and
+`CUI_RENDERER` is not `software`.  The default stays software until the
+equivalence tests (D37) pass on all goldens.
+
+==== Alternatives rejected
+
+* *Redrawing the whole window every frame:* simple, but it changes
+  behaviour that the damage tests and the caret-move benchmark rely on,
+  and wastes power on a blinking caret.
+* *Rendering straight into drawables using buffer age:* `CAMetalLayer`
+  does not report buffer age, and drawables rotate through three textures.
+
+==== Rationale
+
+The copy of a 4K texture costs well under a millisecond on the GPU, and
+the toolkit's frame logic stays the same for both renderers.
+
+=== D37: equivalence tests
+
+==== Decision
+
+* `graphics-gpu` tests replay the existing graphics golden scenes through
+  `TGpuCanvas` and the reference executor, on every host, and compare with
+  the goldens.
+* `graphics-metal` tests run the same scenes through the Metal executor
+  into an offscreen texture when a Metal device exists, and are reported
+  as ignored otherwise.
+* The widget goldens get the same two runs.
+* Comparison allows a per-channel difference of 12/255 on edge pixels
+  (those that differ from a neighbour in the golden); every other pixel
+  must match within 1/255 (rounding of blending).
+  The figure comes from the probe (analytic corners within 11/255 of the
+  exact coverage) and is revisited when the analytic shapes are tuned.
+
+==== Rationale
+
+The reference executor checks batching, ordering, clipping, atlas
+placement and layers without a GPU, which is where most GPU-renderer bugs
+are; the Metal run then only has to agree on coverage and blending.
 
 == Open questions
 

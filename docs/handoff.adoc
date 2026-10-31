@@ -270,7 +270,10 @@ owner's machines or an upstream Blaise release:
   text-input-v3 with IBus or Fcitx.
 . When Blaise generates Windows code: `scripts/check-win32.sh`, then the
   checklist in `platform-win32.adoc`, then UI Automation.
-. The GPU renderer (Metal first), X11 input methods, the macOS global menu
+. The GPU renderer: designed in `rendering-design.adoc` (D31–D37) after a
+  Metal probe on the Mac; next is the `graphics-gpu` batcher and
+  reference executor, then the Metal executor, both developed on the Mac.
+. X11 input methods, the macOS global menu
   bar, client-side decorations (`TWindowFrame`), `TImageView`.
 
 == Earlier next steps (2026-10-30)
