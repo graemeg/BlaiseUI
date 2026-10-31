@@ -16,7 +16,8 @@ uses
   cui.core.geometry.tests,
   cui.core.colour.tests,
   cui.core.signals.tests,
-  cui.core.deflate.tests;
+  cui.core.deflate.tests,
+  cui.core.segmentation.tests;
 
 begin
   Halt(RunAll());

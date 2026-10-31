@@ -41,6 +41,8 @@ function Deflate(const AData: TBytes): TBytes;
 { zlib streams (2-byte header, DEFLATE data, Adler-32). }
 function ZlibDecompress(const AData: TBytes): TBytes;
 function ZlibCompress(const AData: TBytes): TBytes;
+{ Decompress a gzip (RFC 1952) member, checking its CRC and size. }
+function GzipDecompress(const AData: TBytes): TBytes;
 
 implementation
 
@@ -614,6 +616,50 @@ begin
   B.AddBytes(Deflate(AData));
   B.AddUInt32BE(Adler32(AData));
   Result := B.ToBytes();
+end;
+
+function GzipDecompress(const AData: TBytes): TBytes;
+var
+  Flags: UInt32;
+  P, XLen: Int;
+  Crc, Size: UInt32;
+  N: Int;
+begin
+  N := Length(AData);
+  if (N < 18) or (AData[0] <> $1F) or (AData[1] <> $8B) or (AData[2] <> 8) then
+    raise EDeflateError.Create('gzip: bad header');
+  Flags := AData[3];
+  P := 10;
+  if (Flags and 4) <> 0 then
+  begin
+    XLen := Int(AData[P]) or (Int(AData[P + 1]) shl 8);
+    P := P + 2 + XLen;
+  end;
+  if (Flags and 8) <> 0 then
+  begin
+    while (P < N) and (AData[P] <> 0) do
+      P := P + 1;
+    P := P + 1;
+  end;
+  if (Flags and 16) <> 0 then
+  begin
+    while (P < N) and (AData[P] <> 0) do
+      P := P + 1;
+    P := P + 1;
+  end;
+  if (Flags and 2) <> 0 then
+    P := P + 2;
+  if P + 8 > N then
+    raise EDeflateError.Create('gzip: truncated');
+  Result := InflateRange(AData, P, N - 8 - P);
+  Crc := UInt32(AData[N - 8]) or (UInt32(AData[N - 7]) shl 8) or (UInt32(AData[N - 6]) shl 16)
+    or (UInt32(AData[N - 5]) shl 24);
+  Size := UInt32(AData[N - 4]) or (UInt32(AData[N - 3]) shl 8) or (UInt32(AData[N - 2]) shl 16)
+    or (UInt32(AData[N - 1]) shl 24);
+  if Crc32(Result) <> Crc then
+    raise EDeflateError.Create('gzip: CRC mismatch');
+  if UInt32(Length(Result)) <> Size then
+    raise EDeflateError.Create('gzip: size mismatch');
 end;
 
 end.
