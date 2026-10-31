@@ -289,3 +289,24 @@ unit with `EImportError: Type alias TContours = TList<TContour>: base not
 found`.  Declaring `TContours = class(TList<TContour>) end;` compiles but
 the inherited members are then not visible from other units.  The toolkit
 uses `TList<TContour>` directly.
+
+== Incremental builds keep stale objects of dependent units
+
+*Status:* open (Blaise unit cache); worked around by deleting `target/`.
+
+After a change to a unit's interface, units that depend on it are not
+always recompiled:
+
+* Adding two fields to the record `TShapedGlyph` (`cui.text.shaping`) left
+  `cui.text.paragraph` compiled against the old record size.  The test run
+  then crashed in `_DynArraySetLength` on a field of a freshly created
+  object: heap corruption from writes past the old element size.
+* After changes in `cui.core`, linking `cui-graphics` failed with
+  `internal error: the compiler emitted references to symbols it never
+  defined (vtable_cui_core_signals_TWeakRef)`.
+
+The compiler notices some cases (`note: cui.core.bidi.o iface stale vs
+source on path; recompiling from source`) but not a changed record layout
+seen through another unit.  Deleting every module's `target/` directory
+and building again fixes both.  When a test crashes for no clear reason
+after an interface change, clean first.

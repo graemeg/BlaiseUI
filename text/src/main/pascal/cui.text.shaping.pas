@@ -21,7 +21,7 @@ unit cui.text.shaping;
 interface
 
 uses
-  cui.text.font, cui.text.utf8;
+  cui.text.font, cui.text.utf8, cui.text.otlayout;
 
 type
   TShapedGlyph = record
@@ -31,6 +31,8 @@ type
     Advance: Int32;
     { Byte offset of the first code point this glyph represents. }
     Cluster: Int32;
+    { Offset from the pen position in font units, y up (mark attachment). }
+    XOffset, YOffset: Int32;
   end;
 
   TGlyphRun = class
@@ -46,6 +48,8 @@ type
 
   TShapeOptions = record
     Kerning: Boolean;
+    { GSUB ccmp/rlig/liga and GPOS mark/mkmk (cui.text.otlayout). }
+    Layout: Boolean;
   end;
 
   ITextShaper = interface
@@ -68,6 +72,7 @@ var
 function DefaultShapeOptions(): TShapeOptions;
 begin
   Result.Kerning := True;
+  Result.Layout := True;
 end;
 
 function DefaultShaper(): ITextShaper;
@@ -97,42 +102,57 @@ end;
 function TBasicShaper.Shape(AFace: TFontFace; const AText: string;
   const AOptions: TShapeOptions): TGlyphRun;
 var
-  I, L: Int;
+  I, L, K: Int;
   CP: UInt32;
-  G, Prev: TGlyphId;
-  K: Int32;
-  HavePrev: Boolean;
+  Buf: TGlyphBuffer;
+  Ot: TOtLayout;
+  Kern: Int32;
+  Prev: Int;
 begin
   Result := TGlyphRun.Create();
   Result.Face := AFace;
   Result.TextLength := Length(AText);
+  Buf := TGlyphBuffer.Create();
   I := 0;
-  HavePrev := False;
-  Prev := 0;
   while I < Length(AText) do
   begin
     CP := DecodeUtf8(AText, I, L);
     { Variation selectors and joiners have no glyph of their own here. }
-    if ((CP >= $FE00) and (CP <= $FE0F)) or (CP = $200D) or (CP = $200C) then
-    begin
-      I := I + L;
-      Continue;
-    end;
-    G := AFace.GlyphIndex(CP);
-    if AOptions.Kerning and HavePrev then
-    begin
-      K := AFace.Kerning(Prev, G);
-      if K <> 0 then
-      begin
-        { Kerning adjusts the advance of the previous glyph. }
-        Result.Glyphs[Result.Count - 1].Advance := Result.Glyphs[Result.Count - 1].Advance + K;
-        Result.Width := Result.Width + K;
-      end;
-    end;
-    Result.Add(G, AFace.AdvanceWidth(G), Int32(I));
-    Prev := G;
-    HavePrev := True;
+    if not (((CP >= $FE00) and (CP <= $FE0F)) or (CP = $200D) or (CP = $200C)) then
+      Buf.Add(AFace.GlyphIndex(CP), Int32(I));
     I := I + L;
+  end;
+  Ot := nil;
+  if AOptions.Layout then
+  begin
+    Ot := OtLayoutOf(AFace);
+    Ot.Substitute(Buf);
+  end;
+  for K := 0 to Buf.Count - 1 do
+    Buf.Advances[K] := AFace.AdvanceWidth(Buf.Glyphs[K]);
+  if AOptions.Kerning then
+  begin
+    { Kerning adjusts the advance of the previous glyph; marks are skipped. }
+    Prev := -1;
+    for K := 0 to Buf.Count - 1 do
+    begin
+      if (Ot <> nil) and (Ot.GlyphClass(Buf.Glyphs[K]) = 3) then
+        Continue;
+      if Prev >= 0 then
+      begin
+        Kern := AFace.Kerning(Buf.Glyphs[Prev], Buf.Glyphs[K]);
+        Buf.Advances[Prev] := Buf.Advances[Prev] + Kern;
+      end;
+      Prev := K;
+    end;
+  end;
+  if Ot <> nil then
+    Ot.PositionMarks(Buf);
+  for K := 0 to Buf.Count - 1 do
+  begin
+    Result.Add(Buf.Glyphs[K], Buf.Advances[K], Buf.Clusters[K]);
+    Result.Glyphs[Result.Count - 1].XOffset := Buf.XOffsets[K];
+    Result.Glyphs[Result.Count - 1].YOffset := Buf.YOffsets[K];
   end;
 end;
 

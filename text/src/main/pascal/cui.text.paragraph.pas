@@ -46,8 +46,9 @@ type
   TPlacedGlyph = record
     Face: TFontFace;
     Glyph: TGlyphId;
-    { Pen x relative to the layout's left edge, and the font scale. }
-    X: Float32;
+    { Glyph origin relative to the layout's left edge and the line's
+      baseline (y down), and the font scale. }
+    X, Y: Float32;
     Scale: Float32;
   end;
 
@@ -100,11 +101,12 @@ type
     FGlyphFace: array of TFontFace;
     FGlyphId: array of TGlyphId;
     FGlyphDx: array of Float32;      { offset from the code point's pen x }
+    FGlyphDy: array of Float32;      { offset from the baseline, y down }
     FGlyphCount: Int;
     FFirstGlyph: array of Int32;     { code point -> first glyph or -1 }
     procedure Build();
     procedure ShapeItems(AStart, AEnd: Int);
-    procedure AddShapedGlyph(ACp: Int; AFace: TFontFace; AGlyph: TGlyphId; ADx: Float32);
+    procedure AddShapedGlyph(ACp: Int; AFace: TFontFace; AGlyph: TGlyphId; ADx, ADy: Float32);
     function FaceFor(ACp: UInt32): TFontFace;
     function IsHanging(AIndex: Int): Boolean;
     procedure BreakParagraph(AStart, AEnd: Int; AHard: Boolean);
@@ -224,7 +226,7 @@ begin
       Exit(GFallbacks[I]);
 end;
 
-procedure TParagraphLayout.AddShapedGlyph(ACp: Int; AFace: TFontFace; AGlyph: TGlyphId; ADx: Float32);
+procedure TParagraphLayout.AddShapedGlyph(ACp: Int; AFace: TFontFace; AGlyph: TGlyphId; ADx, ADy: Float32);
 begin
   if FGlyphCount >= Length(FGlyphCp) then
   begin
@@ -232,11 +234,13 @@ begin
     SetLength(FGlyphFace, FGlyphCount * 2 + 16);
     SetLength(FGlyphId, FGlyphCount * 2 + 16);
     SetLength(FGlyphDx, FGlyphCount * 2 + 16);
+    SetLength(FGlyphDy, FGlyphCount * 2 + 16);
   end;
   FGlyphCp[FGlyphCount] := Int32(ACp);
   FGlyphFace[FGlyphCount] := AFace;
   FGlyphId[FGlyphCount] := AGlyph;
   FGlyphDx[FGlyphCount] := ADx;
+  FGlyphDy[FGlyphCount] := ADy;
   if FFirstGlyph[ACp] < 0 then
     FFirstGlyph[ACp] := Int32(FGlyphCount);
   FGlyphCount := FGlyphCount + 1;
@@ -295,7 +299,8 @@ begin
       CpPen[Cp - I] := PenX;
       while (K < Run.Count) and (UInt32(Run.Glyphs[K].Cluster) = Ch) do
       begin
-        AddShapedGlyph(Cp, Face, Run.Glyphs[K].Glyph, Run.Glyphs[K].X * Scale - PenX);
+        AddShapedGlyph(Cp, Face, Run.Glyphs[K].Glyph,
+          (Run.Glyphs[K].X + Run.Glyphs[K].XOffset) * Scale - PenX, -Run.Glyphs[K].YOffset * Scale);
         FAdvance[Cp] := FAdvance[Cp] + Run.Glyphs[K].Advance * Scale;
         K := K + 1;
       end;
@@ -433,6 +438,7 @@ begin
         PG.Face := FGlyphFace[G];
         PG.Glyph := FGlyphId[G];
         PG.X := Pos[Cp - AStart] + FGlyphDx[G];
+        PG.Y := FGlyphDy[G];
         PG.Scale := FFont.Size / PG.Face.UnitsPerEm;
         L.AddGlyph(PG);
         G := G + 1;
@@ -850,7 +856,7 @@ begin
       GP := G.Face.GlyphPath(G.Glyph);
       if GP.IsEmpty() then
         Continue;
-      M := TMatrix2D.Scaling(G.Scale, G.Scale).Multiply(TMatrix2D.Translation(G.X, L.Baseline));
+      M := TMatrix2D.Scaling(G.Scale, G.Scale).Multiply(TMatrix2D.Translation(G.X, L.Baseline + G.Y));
       FPath.AddPath(GP, M);
     end;
   end;

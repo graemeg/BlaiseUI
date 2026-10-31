@@ -14,7 +14,7 @@ uses
   blaise.testing, SysUtils,
   cui.core.geometry, cui.core.colour, cui.core.pixels,
   cui.graphics.path, cui.graphics.paint, cui.graphics.canvas, cui.graphics.golden,
-  cui.text.utf8, cui.text.font, cui.text.shaping, cui.text.layout, cui.text.defaultfonts;
+  cui.text.utf8, cui.text.font, cui.text.shaping, cui.text.otlayout, cui.text.layout, cui.text.defaultfonts;
 
 type
   TTextTests = class(TTestCase)
@@ -32,6 +32,9 @@ type
     procedure TestShapingAppliesKerning;
     procedure TestLineMeasureAndCaret;
     procedure TestMissingGlyphIsNotdef;
+    procedure TestLigatureSubstitution;
+    procedure TestMarkAttachment;
+    procedure TestLayoutCanBeDisabled;
     procedure TestGoldenTextSample;
     procedure TestGoldenTextSampleAt2;
   end;
@@ -210,6 +213,50 @@ begin
   Y := Y + 20;
   TTextLine.Create(DefaultFont(12, dfMono), 'mono: if (x != 0) { return x; }')
     .DrawAt(C, PointF(6, Y), PaintSolid(TColor.FromHex('#30a46c')));
+end;
+
+procedure TTextTests.TestLigatureSubstitution;
+var
+  R: TGlyphRun;
+begin
+  R := DefaultShaper().Shape(DefaultFace(), 'fit', DefaultShapeOptions());
+  AssertEquals('f+i form one glyph', 2, R.Count);
+  AssertEquals('ligature cluster', 0, Int(R.Glyphs[0].Cluster));
+  AssertEquals('t cluster', 2, Int(R.Glyphs[1].Cluster));
+  AssertTrue('not the plain f', R.Glyphs[0].Glyph <> DefaultFace().GlyphIndex(Ord('f')));
+end;
+
+procedure TTextTests.TestMarkAttachment;
+var
+  R: TGlyphRun;
+  Ot: TOtLayout;
+  BaseCentre, MarkCentre: Float32;
+  Base, Mark: TPath;
+begin
+  { x + COMBINING ACUTE ACCENT: no precomposed form, so GPOS places it. }
+  R := DefaultShaper().Shape(DefaultFace(), 'x' + EncodeUtf8($0301), DefaultShapeOptions());
+  AssertEquals('two glyphs', 2, R.Count);
+  Ot := OtLayoutOf(DefaultFace());
+  AssertEquals('second is a mark', 3, Int(Ot.GlyphClass(R.Glyphs[1].Glyph)));
+  AssertTrue('mark is moved', (R.Glyphs[1].XOffset <> 0) or (R.Glyphs[1].YOffset <> 0));
+  { The accent sits over the x: their horizontal centres are close. }
+  Base := DefaultFace().GlyphPath(R.Glyphs[0].Glyph);
+  Mark := DefaultFace().GlyphPath(R.Glyphs[1].Glyph);
+  BaseCentre := R.Glyphs[0].X + (Base.Bounds().Left + Base.Bounds().Right()) / 2;
+  MarkCentre := R.Glyphs[1].X + R.Glyphs[1].XOffset + (Mark.Bounds().Left + Mark.Bounds().Right()) / 2;
+  AssertTrue('centred: ' + FloatToStrShort(BaseCentre) + ' vs ' + FloatToStrShort(MarkCentre),
+    Abs(BaseCentre - MarkCentre) < 120);
+end;
+
+procedure TTextTests.TestLayoutCanBeDisabled;
+var
+  O: TShapeOptions;
+  R: TGlyphRun;
+begin
+  O := DefaultShapeOptions();
+  O.Layout := False;
+  R := DefaultShaper().Shape(DefaultFace(), 'fit', O);
+  AssertEquals('no ligature', 3, R.Count);
 end;
 
 procedure TTextTests.TestGoldenTextSample;

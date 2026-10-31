@@ -190,7 +190,7 @@ begin
     GP := FFont.Face.GlyphPath(G.Glyph);
     if GP.IsEmpty() then
       Continue;
-    M := TMatrix2D.Scaling(S, S).Multiply(TMatrix2D.Translation(G.X * S, 0));
+    M := TMatrix2D.Scaling(S, S).Multiply(TMatrix2D.Translation((G.X + G.XOffset) * S, -G.YOffset * S));
     FPath.AddPath(GP, M);
   end;
 end;

@@ -57,8 +57,6 @@ type
     function U16(AOffset: Int): UInt32;
     function S16(AOffset: Int): Int32;
     function U32(AOffset: Int): UInt32;
-    function TableOffset(const ATag: string): Int;
-    function TableLength(const ATag: string): Int;
     procedure ParseTables();
     procedure ParseCmap();
     procedure ParseNames();
@@ -82,6 +80,11 @@ type
       without outlines (space). }
     function GlyphPath(AGlyph: TGlyphId): TPath;
     function HasTable(const ATag: string): Boolean;
+    { The offset of a table in Data, or -1 when the font lacks it. }
+    function TableOffset(const ATag: string): Int;
+    function TableLength(const ATag: string): Int;
+    { The raw font file, for table readers such as cui.text.otlayout. }
+    property Data: TBytes read FData;
     property UnitsPerEm: Int32 read FUnitsPerEm;
     property NumGlyphs: Int32 read FNumGlyphs;
     { Typographic metrics in font units; Descender is negative. }
