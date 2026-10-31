@@ -1243,15 +1243,82 @@ end;
 
 { Compare cell texts: numerically when both are numbers, otherwise
   case-insensitively. }
+{ The fraction digits of S when it is a plain decimal number (an optional
+  minus sign, digits, and optionally a point and more digits), else -1. }
+function DecimalFractionDigits(const S: string): Int;
+var
+  I, Digits: Int;
+  Point: Boolean;
+begin
+  I := 0;
+  if (Length(S) > 0) and (S[0] = Ord('-')) then
+    I := 1;
+  Digits := 0;
+  Point := False;
+  Result := 0;
+  while I < Length(S) do
+  begin
+    if (S[I] >= Ord('0')) and (S[I] <= Ord('9')) then
+    begin
+      Digits := Digits + 1;
+      if Point then
+        Result := Result + 1;
+    end
+    else if (S[I] = Ord('.')) and not Point then
+      Point := True
+    else
+      Exit(-1);
+    I := I + 1;
+  end;
+  if (Digits = 0) or (Digits > 18) or (Point and (Result = 0)) then
+    Result := -1;
+end;
+
+{ S (a plain decimal number) scaled by 10^AFraction, as an integer. }
+function DecimalKey(const S: string; AFraction: Int): Int64;
+var
+  I, Frac: Int;
+  Point, Negative: Boolean;
+begin
+  Result := 0;
+  Frac := 0;
+  Point := False;
+  Negative := (Length(S) > 0) and (S[0] = Ord('-'));
+  for I := 0 to Length(S) - 1 do
+    if S[I] = Ord('.') then
+      Point := True
+    else if (S[I] >= Ord('0')) and (S[I] <= Ord('9')) then
+    begin
+      Result := Result * 10 + (S[I] - Ord('0'));
+      if Point then
+        Frac := Frac + 1;
+    end;
+  while Frac < AFraction do
+  begin
+    Result := Result * 10;
+    Frac := Frac + 1;
+  end;
+  if Negative then
+    Result := -Result;
+end;
+
+{ Numbers (whole or decimal, such as 12 and 3.50) compare by value, the
+  rest case-insensitively as text. }
 function CompareCells(const A, B: string): Int;
 var
   X, Y: Int64;
+  FA, FB, F: Int;
   LA, LB: string;
 begin
-  X := StrToInt64Def(A, Low(Int64));
-  Y := StrToInt64Def(B, Low(Int64));
-  if (X <> Low(Int64)) and (Y <> Low(Int64)) then
+  FA := DecimalFractionDigits(A);
+  FB := DecimalFractionDigits(B);
+  if (FA >= 0) and (FB >= 0) then
   begin
+    F := FA;
+    if FB > F then
+      F := FB;
+    X := DecimalKey(A, F);
+    Y := DecimalKey(B, F);
     if X < Y then Exit(-1);
     if X > Y then Exit(1);
     Exit(0);

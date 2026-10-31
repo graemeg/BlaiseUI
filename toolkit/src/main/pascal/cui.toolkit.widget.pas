@@ -235,6 +235,7 @@ type
     procedure ScheduleTooltip();
     procedure ShowTooltipNow();
     function InsidePopup(W: TWidget): TPopup;
+    procedure SetTitle(const AValue: string);
   public
     { Fired after the window closes (the application drops it). }
     Closed: TNotifySignal;
@@ -281,7 +282,8 @@ type
     property ScaleFactor: Float32 read FScale;
     property Size: TSizeF read FSize;
     property PlatformWindow: IPlatformWindow read FPlatformWindow;
-    property Title: string read FTitle;
+    { The title bar text; the accessible name of the window. }
+    property Title: string read FTitle write SetTitle;
     property IsClosed: Boolean read FClosed;
     property FrameCount: Int read FFrameCount;
     property Background: TColorRole read FBackground write FBackground;
@@ -978,6 +980,14 @@ end;
 procedure TWindow.AddCommand(ACommand: TCommand);
 begin
   FCommands.Add(ACommand);
+end;
+
+procedure TWindow.SetTitle(const AValue: string);
+begin
+  if AValue = FTitle then
+    Exit;
+  FTitle := AValue;
+  FPlatformWindow.SetTitle(AValue);
 end;
 
 procedure TWindow.Show();

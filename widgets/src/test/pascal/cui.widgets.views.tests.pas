@@ -57,6 +57,7 @@ type
     procedure TestListFollowsModel;
     procedure TestTreeExpandCollapse;
     procedure TestTableSortAndResize;
+    procedure TestTableSortsDecimalsByValue;
     procedure TestGoldenViews;
     procedure TestGoldenViewsBanded;
   end;
@@ -307,6 +308,30 @@ begin
   AssertTrue('rows have cells', D.Find(srRow, 'widget.pas').Children.Count = 3);
   D.Drag(PointF(B.Left + 120, B.Top + 12), PointF(B.Left + 170, B.Top + 12));
   AssertEquals('column resized', Float64(170), Float64(FWin.Table.ColumnWidth(0)), 0);
+end;
+
+procedure TViewsTests.TestTableSortsDecimalsByValue;
+var
+  M: TStringTableModel;
+  T: TTableView;
+  I: Int;
+  Order: string;
+begin
+  M := TStringTableModel.Create(['Amount']);
+  M.AddRow(['12.50']);
+  M.AddRow(['3']);
+  M.AddRow(['-0.75']);
+  M.AddRow(['100.05']);
+  M.AddRow(['3.5']);
+  M.AddRow(['n/a']);
+  T := TTableView.Create(nil);
+  T.Model := M;
+  T.SortBy(0, True);
+  Order := '';
+  for I := 0 to M.RowCount() - 1 do
+    Order := Order + M.Cell(T.ModelRow(I), 0) + ' ';
+  { Numbers by value; text after them (a number compares to text as text). }
+  AssertEquals('-0.75 3 3.5 12.50 100.05 n/a ', Order);
 end;
 
 procedure TViewsTests.TestGoldenViews;
