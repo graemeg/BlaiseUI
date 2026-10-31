@@ -52,10 +52,11 @@ function SendWithFds(AFd: Int32; ABuf: Pointer; ALen: Int; const AFds: array of 
 function RecvWithFds(AFd: Int32; ABuf: Pointer; ALen: Int; var AFds: array of Int32;
   var AFdCount: Int): Int;
 function PollFds(var AFds: array of TPollFd; ATimeoutMs: Int32): Int32;
+{ An eventfd for waking a poll loop; -1 on macOS. }
 function CreateEventFd(): Int32;
 procedure SignalEventFd(AFd: Int32);
 procedure DrainEventFd(AFd: Int32);
-{ An anonymous shared-memory file of ASize bytes (memfd). }
+{ An anonymous shared-memory file of ASize bytes (memfd); -1 on macOS. }
 function CreateShmFile(ASize: Int64): Int32;
 function MapShared(AFd: Int32; ASize: Int64; AWritable: Boolean): Pointer;
 procedure Unmap(AAddr: Pointer; ASize: Int64);
@@ -77,8 +78,11 @@ function c_connect(AFd: Int32; AAddr: Pointer; ALen: UInt32): Int32; external na
 function c_sendmsg(AFd: Int32; AMsg: Pointer; AFlags: Int32): Int64; external name 'sendmsg';
 function c_recvmsg(AFd: Int32; AMsg: Pointer; AFlags: Int32): Int64; external name 'recvmsg';
 function c_poll(AFds: Pointer; ACount: UInt64; ATimeout: Int32): Int32; external name 'poll';
+{$IFNDEF DARWIN}
+{ Linux and FreeBSD only: the macOS linker rejects them. }
 function c_eventfd(AInit: UInt32; AFlags: Int32): Int32; external name 'eventfd';
 function c_memfd_create(AName: PChar; AFlags: UInt32): Int32; external name 'memfd_create';
+{$ENDIF}
 function c_ftruncate(AFd: Int32; ALen: Int64): Int32; external name 'ftruncate';
 function c_mmap(AAddr: Pointer; ALen: UInt64; AProt, AFlags, AFd: Int32; AOffset: Int64): Pointer;
   external name 'mmap';
@@ -349,7 +353,11 @@ end;
 
 function CreateEventFd(): Int32;
 begin
+  {$IFDEF DARWIN}
+  Result := -1;   { not needed: the Cocoa backend wakes through AppKit }
+  {$ELSE}
   Result := c_eventfd(0, EFD_CLOEXEC or EFD_NONBLOCK);
+  {$ENDIF}
 end;
 
 procedure SignalEventFd(AFd: Int32);
@@ -369,6 +377,9 @@ end;
 
 function CreateShmFile(ASize: Int64): Int32;
 begin
+  {$IFDEF DARWIN}
+  Result := -1;   { only the Wayland backend shares memory this way }
+  {$ELSE}
   Result := c_memfd_create(PChar('cui-shm'), MFD_CLOEXEC);
   if Result < 0 then
     Exit;
@@ -377,6 +388,7 @@ begin
     c_close(Result);
     Result := -1;
   end;
+  {$ENDIF}
 end;
 
 function MapShared(AFd: Int32; ASize: Int64; AWritable: Boolean): Pointer;
