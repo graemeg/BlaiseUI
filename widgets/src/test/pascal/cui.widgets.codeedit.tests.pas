@@ -1,0 +1,237 @@
+{
+  Blaise Canvas UI
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+
+unit cui.widgets.codeedit.tests;
+
+interface
+
+uses
+  blaise.testing, SysUtils,
+  cui.core.geometry, cui.core.colour,
+  cui.graphics.golden,
+  cui.platform, cui.platform.events, cui.platform.headless,
+  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
+  cui.widgets.codeedit;
+
+type
+  TCodeEditTests = class(TTestCase)
+  private
+    FPlatform: THeadlessPlatform;
+    FApp: TApplication;
+    FEd: TCodeEditor;
+    function NewDriver(): TTestDriver;
+  published
+    procedure TestPascalHighlighter;
+    procedure TestMultiLineCommentState;
+    procedure TestTypingEnterAutoIndent;
+    procedure TestBackspaceJoinsLines;
+    procedure TestNavigation;
+    procedure TestSelectionCopyPaste;
+    procedure TestUndoRedo;
+    procedure TestLargeFileScrolls;
+    procedure TestGoldenCodeEditor;
+  end;
+
+implementation
+
+const
+  Sample = 'unit demo;' + #10 + '' + #10 + '{ A comment' + #10 + '  over two lines }' + #10
+    + 'procedure Hello(const AName: string);' + #10 + 'begin' + #10
+    + '  WriteLn(''Hello, '' + AName, 42); // greet' + #10 + 'end;';
+
+function TCodeEditTests.NewDriver(): TTestDriver;
+var
+  W: TWindow;
+begin
+  FPlatform := THeadlessPlatform.Create(1);
+  FApp := TApplication.Create(FPlatform);
+  W := TWindow.Create(FApp, 'Code', 480, 220);
+  FEd := TCodeEditor.Create(nil);
+  FEd.AccessibleName := 'Source';
+  FEd.Highlighter := TPascalHighlighter.Create();
+  W.SetRoot(FEd);
+  Result := TTestDriver.Create(W, FPlatform);
+  Result.Show();
+  Result.Focus(srMultiLineText, 'Source');
+end;
+
+procedure TCodeEditTests.TestPascalHighlighter;
+var
+  H: TPascalHighlighter;
+  S: TTokenSpans;
+  E: Int32;
+begin
+  H := TPascalHighlighter.Create();
+  S := H.Highlight('if X > 10 then Y := ''a''; // c', 0, E);
+  AssertEquals('state', 0, Int(E));
+  AssertTrue('if keyword', S[0].Kind = tkKeyword);
+  AssertTrue('X text', S[1].Kind = tkText);
+  AssertTrue('> symbol', S[2].Kind = tkSymbol);
+  AssertTrue('10 number', S[3].Kind = tkNumber);
+  AssertTrue('then keyword', S[4].Kind = tkKeyword);
+  AssertTrue('string', S[8].Kind = tkString);
+  AssertEquals('string length', 3, S[8].Length);
+  AssertTrue('comment last', S[Length(S) - 1].Kind = tkComment);
+  S := H.Highlight('{$MODE x} a', 0, E);
+  AssertTrue('directive', S[0].Kind = tkDirective);
+end;
+
+procedure TCodeEditTests.TestMultiLineCommentState;
+var
+  H: TPascalHighlighter;
+  S: TTokenSpans;
+  E: Int32;
+begin
+  H := TPascalHighlighter.Create();
+  S := H.Highlight('x := 1; { open', 0, E);
+  AssertEquals('inside a brace comment', 1, Int(E));
+  S := H.Highlight('still } y', E, E);
+  AssertEquals('closed', 0, Int(E));
+  AssertTrue('first span is comment', S[0].Kind = tkComment);
+  AssertEquals(7, S[0].Length);
+  AssertTrue('then text', S[1].Kind = tkText);
+  H.Highlight('(* a', 0, E);
+  AssertEquals(2, Int(E));
+end;
+
+procedure TCodeEditTests.TestTypingEnterAutoIndent;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  D.TypeText('begin');
+  D.PressKey(kcEnter, []);
+  D.PressKey(kcTab, []);
+  D.TypeText('x := 1;');
+  D.PressKey(kcEnter, []);
+  D.TypeText('y := 2;');
+  AssertEquals('begin' + #10 + '  x := 1;' + #10 + '  y := 2;', FEd.Text);
+  AssertEquals('three lines', 3, FEd.LineCount());
+  AssertEquals(2, FEd.Caret.Line);
+  AssertEquals(9, FEd.Caret.Col);
+end;
+
+procedure TCodeEditTests.TestBackspaceJoinsLines;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'ab' + #10 + 'cd';
+  FEd.SetCaret(1, 0);
+  D.PressKey(kcBackspace, []);
+  AssertEquals('abcd', FEd.Text);
+  AssertEquals(0, FEd.Caret.Line);
+  AssertEquals(2, FEd.Caret.Col);
+  D.PressKey(kcDelete, []);
+  AssertEquals('abd', FEd.Text);
+end;
+
+procedure TCodeEditTests.TestNavigation;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  FEd.SetCaret(6, 4);
+  D.PressKey(kcHome, []);
+  AssertEquals('smart home: first non-blank', 2, FEd.Caret.Col);
+  D.PressKey(kcHome, []);
+  AssertEquals('then column 0', 0, FEd.Caret.Col);
+  D.PressKey(kcEnd, []);
+  D.PressKey(kcDown, []);
+  AssertEquals('down to the short last line', 7, FEd.Caret.Line);
+  AssertEquals(4, FEd.Caret.Col);
+  D.PressKey(kcUp, []);
+  AssertEquals('column restored', Length(FEd.Line(6)), FEd.Caret.Col);
+  D.PressKey(kcRight, []);
+  AssertEquals('right wraps to the next line', 7, FEd.Caret.Line);
+  AssertEquals(0, FEd.Caret.Col);
+  D.PressKey(kcHome, [mdControl]);
+  D.PressKey(kcRight, [mdControl]);
+  AssertEquals('word right', 4, FEd.Caret.Col);
+end;
+
+procedure TCodeEditTests.TestSelectionCopyPaste;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'one' + #10 + 'two' + #10 + 'three';
+  FEd.SetCaret(0, 1);
+  D.PressKey(kcDown, [mdShift]);
+  AssertEquals('ne' + #10 + 't', FEd.SelectedText());
+  D.PressChar('c', [mdControl]);
+  AssertEquals('ne' + #10 + 't', FPlatform.Clipboard(ckStandard).GetText());
+  D.PressKey(kcEnd, [mdControl]);
+  D.PressChar('v', [mdControl]);
+  AssertEquals('one' + #10 + 'two' + #10 + 'threene' + #10 + 't', FEd.Text);
+  D.PressChar('a', [mdControl]);
+  D.PressChar('x', [mdControl]);
+  AssertEquals('', FEd.Text);
+  AssertEquals(1, FEd.LineCount());
+end;
+
+procedure TCodeEditTests.TestUndoRedo;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  D.TypeText('a');
+  D.TypeText('b');
+  D.PressKey(kcEnter, []);
+  D.TypeText('c');
+  AssertEquals('ab' + #10 + 'c', FEd.Text);
+  D.PressChar('z', [mdControl]);
+  AssertEquals('ab' + #10, FEd.Text);
+  D.PressChar('z', [mdControl]);
+  AssertEquals('ab', FEd.Text);
+  D.PressChar('z', [mdControl]);
+  AssertEquals('typing coalesced', '', FEd.Text);
+  D.PressChar('y', [mdControl]);
+  D.PressChar('y', [mdControl]);
+  AssertEquals('ab' + #10, FEd.Text);
+end;
+
+procedure TCodeEditTests.TestLargeFileScrolls;
+var
+  D: TTestDriver;
+  S: string;
+  I: Int;
+begin
+  D := NewDriver();
+  S := '';
+  for I := 1 to 5000 do
+    S := S + 'line ' + IntToStr(I) + #10;
+  FEd.Text := S;
+  AssertEquals(5001, FEd.LineCount());
+  D.PressKey(kcEnd, [mdControl]);
+  AssertTrue('scrolled to the end', FEd.ScrollOffset.Y > 5000 * 15);
+  D.Scroll(PointF(200, 100), -1.0e9);
+  AssertEquals(Float64(0), Float64(FEd.ScrollOffset.Y), 0);
+  D.RunFrames(1);
+  AssertTrue('description has the caret', Pos('line 5001', D.Find(srMultiLineText, 'Source').Description) >= 0);
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditor;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  FEd.SetCaret(4, 10);
+  D.PressKey(kcRight, [mdShift, mdControl]);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+initialization
+  RegisterTest(TCodeEditTests);
+
+end.

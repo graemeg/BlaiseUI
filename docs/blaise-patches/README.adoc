@@ -355,3 +355,15 @@ left `Dlg` invalid (a crash in `_StringAddRef` on its next use).  Computing
 the record first (`Initial := TColor.Create(...)`, then passing `Initial`)
 works.  A standalone program with the same shape did not crash, so the
 trigger is not yet isolated.
+
+== x86-64: a record result assigned to a field its arguments read
+
+*Status:* open (a field variant of patch 0002); worked around.
+
+`FCaret := InsertAt(SelStart(), AText)`, where `FCaret` is a record field
+of `Self` and `SelStart()` reads `FCaret`, inserts at (0, 0): the field is
+cleared as the call's result destination before the arguments are
+evaluated.  Patch 0002 makes the alias check conservative for locals; a
+field of `Self` used as the destination is not covered.  Evaluating into a
+local first (`After := InsertAt(At, AText); FCaret := After;`) works.
+Found in `cui.widgets.codeedit`.

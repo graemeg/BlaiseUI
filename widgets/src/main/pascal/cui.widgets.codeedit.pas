@@ -1,0 +1,1233 @@
+{
+  Blaise Canvas UI
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+
+{ TCodeEditor (M7): a line-virtualised source editor with a line-number
+  gutter and syntax-highlighting hooks.
+
+  The text is a list of lines; only the visible lines are shaped (one
+  TTextLine each, cached until the line changes) and painted, so large
+  files stay cheap.  Highlighting goes through IHighlighter, which turns a
+  line and the state left by the previous line (for multi-line comments)
+  into coloured spans; TPascalHighlighter is included.  Positions are
+  (line, byte offset) pairs on grapheme boundaries.  Lines are laid out
+  left to right without bidi reordering or wrapping, as code editors
+  usually do. }
+
+unit cui.widgets.codeedit;
+
+interface
+
+uses
+  SysUtils, Generics.Collections,
+  cui.core.geometry, cui.core.colour, cui.core.signals, cui.core.segmentation,
+  cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
+  cui.text.layout, cui.text.utf8,
+  cui.platform, cui.platform.events,
+  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.widget;
+
+type
+  TTokenKind = (tkText, tkKeyword, tkComment, tkString, tkNumber, tkSymbol, tkDirective);
+
+  TTokenSpan = record
+    Start, Length: Int;
+    Kind: TTokenKind;
+  end;
+
+  TTokenSpans = array of TTokenSpan;
+
+  IHighlighter = interface
+    { Spans for ALine given the state at its start; AEndState receives the
+      state at its end (0 = normal). }
+    function Highlight(const ALine: string; AState: Int32; out AEndState: Int32): TTokenSpans;
+  end;
+
+  // Object Pascal (Blaise) keywords, comments in braces, (* *) and //,
+  // strings, numbers and compiler directives.
+  TPascalHighlighter = class(IHighlighter)
+  public
+    function Highlight(const ALine: string; AState: Int32; out AEndState: Int32): TTokenSpans;
+  end;
+
+  TCodePos = record
+    Line, Col: Int;
+    class operator Equal(const A, B: TCodePos): Boolean;
+    class operator NotEqual(const A, B: TCodePos): Boolean;
+    class operator LessThan(const A, B: TCodePos): Boolean;
+  end;
+
+  TCodeEditor = class(TWidget)
+  private
+    FLines: TList<string>;
+    FCache: TList<TTextLine>;      { nil entries are rebuilt on demand }
+    FStates: TList<Int32>;         { highlighter state at the start of each line }
+    FStatesValid: Int;             { FStates[0..FStatesValid-1] are current }
+    FHighlighter: IHighlighter;
+    FCaret, FAnchor: TCodePos;
+    FScroll: TPointF;
+    FPreferredX: Float32;
+    FCaretOn: Boolean;
+    FBlinkTimer: TTimerId;
+    FBlinking: Boolean;
+    FDragging: Boolean;
+    FReadOnly: Boolean;
+    FUndo, FRedo: TList<string>;
+    FUndoCarets, FRedoCarets: TList<TCodePos>;
+    FTyping: Boolean;
+    FAccessibleName: string;
+    function LineHeight(): Float32;
+    function GutterWidth(): Float32;
+    function TextLeft(): Float32;
+    function LineLayout(AIndex: Int): TTextLine;
+    function XOf(const P: TCodePos): Float32;
+    function PosAt(const APoint: TPointF): TCodePos;
+    function StateAt(ALine: Int): Int32;
+    procedure LinesChanged(AFirst: Int);
+    function Clamp(const P: TCodePos): TCodePos;
+    function SelStart(): TCodePos;
+    function SelEnd(): TCodePos;
+    function HasSelection(): Boolean;
+    function GetText(): string;
+    procedure SetText(const AValue: string);
+    procedure LoadText(const AValue: string);
+    function TextRange(const A, B: TCodePos): string;
+    procedure DeleteRange(const A, B: TCodePos);
+    function InsertAt(const P: TCodePos; const AText: string): TCodePos;
+    procedure Snapshot(ATyping: Boolean);
+    procedure MoveCaret(const P: TCodePos; AExtend: Boolean; AKeepX: Boolean = False);
+    procedure EnsureCaretVisible();
+    procedure ClampScroll();
+    procedure RestartBlink();
+    procedure StopBlink();
+    function PrimaryDown(const E: TKeyEvent): Boolean;
+    function NextPos(const P: TCodePos): TCodePos;
+    function PrevPos(const P: TCodePos): TCodePos;
+    function WordLeft(const P: TCodePos): TCodePos;
+    function WordRight(const P: TCodePos): TCodePos;
+    procedure Changed();
+  protected
+    procedure Paint(ACanvas: ICanvas); override;
+    function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
+    procedure ArrangeContent(const ABounds: TRectF); override;
+    function PointerDown(const E: TPointerEvent): Boolean; override;
+    function PointerMove(const E: TPointerEvent): Boolean; override;
+    function PointerUp(const E: TPointerEvent): Boolean; override;
+    procedure PointerEnter(); override;
+    procedure PointerLeave(); override;
+    function Wheel(const E: TWheelEvent): Boolean; override;
+    function KeyDown(const E: TKeyEvent): Boolean; override;
+    function TextInput(const AText: string): Boolean; override;
+    function ClaimsShortcut(const E: TKeyEvent): Boolean; override;
+    procedure FocusChanged(AFocused: Boolean); override;
+    function TextInputCaret(out ARect: TRectF): Boolean; override;
+    procedure Describe(ANode: TSemanticNode); override;
+  public
+    TextChanged: TNotifySignal;
+    CaretMoved: TNotifySignal;
+    constructor Create(AParent: TWidget);
+    function LineCount(): Int;
+    function Line(AIndex: Int): string;
+    procedure SetCaret(ALine, ACol: Int);
+    procedure SelectAll();
+    function SelectedText(): string;
+    procedure InsertText(const AText: string);
+    procedure Undo();
+    procedure Redo();
+    function CanUndo(): Boolean;
+    property Text: string read GetText write SetText;
+    property Highlighter: IHighlighter read FHighlighter write FHighlighter;
+    property Caret: TCodePos read FCaret;
+    property Anchor: TCodePos read FAnchor;
+    property ScrollOffset: TPointF read FScroll;
+    property ReadOnly: Boolean read FReadOnly write FReadOnly;
+    property AccessibleName: string read FAccessibleName write FAccessibleName;
+  end;
+
+function CodePos(ALine, ACol: Int): TCodePos;
+function TokenColour(AKind: TTokenKind; ADark: Boolean): TColor;
+
+implementation
+
+const
+  GutterPadding = 12;
+  TextPadding = 6;
+  UndoLimit = 200;
+
+function CodePos(ALine, ACol: Int): TCodePos;
+begin
+  Result.Line := ALine;
+  Result.Col := ACol;
+end;
+
+class operator TCodePos.Equal(const A, B: TCodePos): Boolean;
+begin
+  Result := (A.Line = B.Line) and (A.Col = B.Col);
+end;
+
+class operator TCodePos.NotEqual(const A, B: TCodePos): Boolean;
+begin
+  Result := (A.Line <> B.Line) or (A.Col <> B.Col);
+end;
+
+class operator TCodePos.LessThan(const A, B: TCodePos): Boolean;
+begin
+  Result := (A.Line < B.Line) or ((A.Line = B.Line) and (A.Col < B.Col));
+end;
+
+function TokenColour(AKind: TTokenKind; ADark: Boolean): TColor;
+begin
+  if ADark then
+    case AKind of
+      tkKeyword: Result := TColor.FromHex('#ff7ab2');
+      tkComment: Result := TColor.FromHex('#7f8c98');
+      tkString: Result := TColor.FromHex('#ff8170');
+      tkNumber: Result := TColor.FromHex('#d9c97c');
+      tkDirective: Result := TColor.FromHex('#fd8f3f');
+      tkSymbol: Result := TColor.FromHex('#b3b8bd');
+    else
+      Result := TColor.FromHex('#e6e6e6');
+    end
+  else
+    case AKind of
+      tkKeyword: Result := TColor.FromHex('#9b2393');
+      tkComment: Result := TColor.FromHex('#5d6c79');
+      tkString: Result := TColor.FromHex('#c41a16');
+      tkNumber: Result := TColor.FromHex('#1c00cf');
+      tkDirective: Result := TColor.FromHex('#643820');
+      tkSymbol: Result := TColor.FromHex('#4b4b4b');
+    else
+      Result := TColor.FromHex('#1f2328');
+    end;
+end;
+
+{ ------------------------------------------------------------------------
+  TPascalHighlighter
+  ------------------------------------------------------------------------ }
+
+const
+  // State: 0 normal, 1 inside a brace comment, 2 inside (* *).
+  StBrace = 1;
+  StParen = 2;
+  Keywords: array[0..63] of string = ('and', 'array', 'as', 'begin', 'case', 'class', 'const',
+    'constructor', 'destructor', 'div', 'do', 'downto', 'else', 'end', 'except', 'exit',
+    'finally', 'for', 'function', 'if', 'implementation', 'in', 'inherited', 'initialization',
+    'interface', 'is', 'mod', 'nil', 'not', 'of', 'or', 'out', 'override', 'private',
+    'procedure', 'program', 'property', 'protected', 'public', 'published', 'raise', 'record',
+    'reference', 'repeat', 'result', 'self', 'set', 'shl', 'shr', 'static', 'string', 'then',
+    'to', 'try', 'type', 'unit', 'until', 'uses', 'var', 'virtual', 'while', 'xor', 'true',
+    'false');
+
+function IsIdentStart(B: UInt32): Boolean;
+begin
+  Result := ((B >= Ord('a')) and (B <= Ord('z'))) or ((B >= Ord('A')) and (B <= Ord('Z')))
+    or (B = Ord('_')) or (B >= $80);
+end;
+
+function IsDigitByte(B: UInt32): Boolean;
+begin
+  Result := (B >= Ord('0')) and (B <= Ord('9'));
+end;
+
+function IsKeyword(const AWord: string): Boolean;
+var
+  I: Int;
+  L: string;
+begin
+  L := LowerCase(AWord);
+  for I := 0 to High(Keywords) do
+    if Keywords[I] = L then
+      Exit(True);
+  Result := False;
+end;
+
+function TPascalHighlighter.Highlight(const ALine: string; AState: Int32; out AEndState: Int32): TTokenSpans;
+var
+  I, N, Start, Count: Int;
+  B: UInt32;
+  Spans: TTokenSpans;
+
+  procedure Emit(AStart, ALen: Int; AKind: TTokenKind);
+  begin
+    if ALen <= 0 then
+      Exit;
+    if Count >= Length(Spans) then
+      SetLength(Spans, Count * 2 + 8);
+    Spans[Count].Start := AStart;
+    Spans[Count].Length := ALen;
+    Spans[Count].Kind := AKind;
+    Count := Count + 1;
+  end;
+
+begin
+  SetLength(Spans, 0);
+  Count := 0;
+  N := Length(ALine);
+  I := 0;
+  AEndState := AState;
+  { Finish a comment carried over from the previous line. }
+  if AState = StBrace then
+  begin
+    while (I < N) and (ALine[I] <> Ord('}')) do
+      I := I + 1;
+    if I < N then
+    begin
+      I := I + 1;
+      AEndState := 0;
+    end;
+    Emit(0, I, tkComment);
+  end
+  else if AState = StParen then
+  begin
+    while (I + 1 < N) and not ((ALine[I] = Ord('*')) and (ALine[I + 1] = Ord(')'))) do
+      I := I + 1;
+    if I + 1 < N then
+    begin
+      I := I + 2;
+      AEndState := 0;
+    end
+    else
+      I := N;
+    Emit(0, I, tkComment);
+  end;
+  while (I < N) and (AEndState = 0) do
+  begin
+    B := ALine[I];
+    Start := I;
+    if (B = Ord('/')) and (I + 1 < N) and (ALine[I + 1] = Ord('/')) then
+    begin
+      Emit(I, N - I, tkComment);
+      I := N;
+    end
+    else if B = Ord('{') then
+    begin
+      while (I < N) and (ALine[I] <> Ord('}')) do
+        I := I + 1;
+      if I < N then
+        I := I + 1
+      else
+        AEndState := StBrace;
+      if (Start + 1 < N) and (ALine[Start + 1] = Ord('$')) then
+        Emit(Start, I - Start, tkDirective)
+      else
+        Emit(Start, I - Start, tkComment);
+    end
+    else if (B = Ord('(')) and (I + 1 < N) and (ALine[I + 1] = Ord('*')) then
+    begin
+      I := I + 2;
+      while (I + 1 < N) and not ((ALine[I] = Ord('*')) and (ALine[I + 1] = Ord(')'))) do
+        I := I + 1;
+      if I + 1 < N then
+        I := I + 2
+      else
+      begin
+        I := N;
+        AEndState := StParen;
+      end;
+      Emit(Start, I - Start, tkComment);
+    end
+    else if B = Ord('''') then
+    begin
+      I := I + 1;
+      while I < N do
+      begin
+        if ALine[I] = Ord('''') then
+        begin
+          if (I + 1 < N) and (ALine[I + 1] = Ord('''')) then
+            I := I + 2
+          else
+          begin
+            I := I + 1;
+            Break;
+          end;
+        end
+        else
+          I := I + 1;
+      end;
+      Emit(Start, I - Start, tkString);
+    end
+    else if IsDigitByte(B) or ((B = Ord('$')) and (I + 1 < N)) or (B = Ord('#')) then
+    begin
+      I := I + 1;
+      while (I < N) and (IsDigitByte(ALine[I]) or IsIdentStart(ALine[I]) or (ALine[I] = Ord('.'))) do
+        I := I + 1;
+      Emit(Start, I - Start, tkNumber);
+    end
+    else if IsIdentStart(B) then
+    begin
+      while (I < N) and (IsIdentStart(ALine[I]) or IsDigitByte(ALine[I])) do
+        I := I + 1;
+      if IsKeyword(Copy(ALine, Start, I - Start)) then
+        Emit(Start, I - Start, tkKeyword)
+      else
+        Emit(Start, I - Start, tkText);
+    end
+    else if (B = 32) or (B = 9) then
+      I := I + 1
+    else
+    begin
+      Emit(I, 1, tkSymbol);
+      I := I + 1;
+    end;
+  end;
+  SetLength(Spans, Count);
+  Result := Spans;
+end;
+
+{ ------------------------------------------------------------------------
+  TCodeEditor
+  ------------------------------------------------------------------------ }
+
+constructor TCodeEditor.Create(AParent: TWidget);
+begin
+  inherited Create(AParent);
+  FLines := TList<string>.Create();
+  FLines.Add('');
+  FCache := TList<TTextLine>.Create();
+  FCache.Add(nil);
+  FStates := TList<Int32>.Create();
+  FUndo := TList<string>.Create();
+  FRedo := TList<string>.Create();
+  FUndoCarets := TList<TCodePos>.Create();
+  FRedoCarets := TList<TCodePos>.Create();
+  FPreferredX := -1;
+  TextChanged := TNotifySignal.Create();
+  CaretMoved := TNotifySignal.Create();
+  Focusable := True;
+  SetClipChildren(True);
+  Layout.HAlign := alStretch;
+  Layout.VAlign := alStretch;
+  Layout.Stretch := 1;
+end;
+
+function TCodeEditor.LineCount(): Int;
+begin
+  Result := FLines.Count;
+end;
+
+function TCodeEditor.Line(AIndex: Int): string;
+begin
+  Result := FLines[AIndex];
+end;
+
+function TCodeEditor.LineHeight(): Float32;
+begin
+  Result := RoundHalfUp(Theme().Font(tsMonospace).LineHeight() + 2);
+end;
+
+function TCodeEditor.GutterWidth(): Float32;
+begin
+  Result := TTextLine.Create(Theme().Font(tsMonospace), IntToStr(MaxI(1000, Int32(FLines.Count)))).Width()
+    + 2 * GutterPadding;
+end;
+
+function TCodeEditor.TextLeft(): Float32;
+begin
+  Result := GutterWidth() + TextPadding - FScroll.X;
+end;
+
+function TCodeEditor.LineLayout(AIndex: Int): TTextLine;
+begin
+  Result := FCache[AIndex];
+  if Result = nil then
+  begin
+    Result := TTextLine.Create(Theme().Font(tsMonospace), FLines[AIndex]);
+    FCache[AIndex] := Result;
+  end;
+end;
+
+function TCodeEditor.StateAt(ALine: Int): Int32;
+var
+  I: Int;
+  S, E: Int32;
+begin
+  if FHighlighter = nil then
+    Exit(0);
+  while FStates.Count < FLines.Count do
+    FStates.Add(0);
+  if FStatesValid = 0 then
+  begin
+    FStates[0] := 0;
+    FStatesValid := 1;
+  end;
+  for I := FStatesValid to ALine do
+  begin
+    S := FStates[I - 1];
+    FHighlighter.Highlight(FLines[I - 1], S, E);
+    FStates[I] := E;
+    FStatesValid := I + 1;
+  end;
+  Result := FStates[ALine];
+end;
+
+procedure TCodeEditor.LinesChanged(AFirst: Int);
+var
+  I: Int;
+begin
+  while FCache.Count < FLines.Count do
+    FCache.Add(nil);
+  while FCache.Count > FLines.Count do
+    FCache.Delete(FCache.Count - 1);
+  for I := AFirst to FCache.Count - 1 do
+    FCache[I] := nil;
+  while FStates.Count > FLines.Count do
+    FStates.Delete(FStates.Count - 1);
+  if AFirst + 1 < FStatesValid then
+    FStatesValid := AFirst + 1;
+end;
+
+function TCodeEditor.GetText(): string;
+var
+  I: Int;
+begin
+  Result := FLines[0];
+  for I := 1 to FLines.Count - 1 do
+    Result := Result + #10 + FLines[I];
+end;
+
+procedure TCodeEditor.SetText(const AValue: string);
+begin
+  FUndo.Clear();
+  FRedo.Clear();
+  FUndoCarets.Clear();
+  FRedoCarets.Clear();
+  LoadText(AValue);
+end;
+
+{ Replace the text, keeping the undo history. }
+procedure TCodeEditor.LoadText(const AValue: string);
+var
+  I, Start: Int;
+begin
+  FLines.Clear();
+  Start := 0;
+  for I := 0 to Length(AValue) do
+    if (I = Length(AValue)) or (AValue[I] = 10) then
+    begin
+      if (I > Start) and (AValue[I - 1] = 13) then
+        FLines.Add(Copy(AValue, Start, I - Start - 1))
+      else
+        FLines.Add(Copy(AValue, Start, I - Start));
+      Start := I + 1;
+    end;
+  FCache.Clear();
+  FStatesValid := 0;
+  LinesChanged(0);
+  FCaret := CodePos(0, 0);
+  FAnchor := FCaret;
+  FScroll := PointF(0, 0);
+  Changed();
+end;
+
+function TCodeEditor.Clamp(const P: TCodePos): TCodePos;
+begin
+  Result := P;
+  if Result.Line < 0 then Result := CodePos(0, 0);
+  if Result.Line >= FLines.Count then
+    Result := CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1]));
+  if Result.Col < 0 then Result.Col := 0;
+  if Result.Col > Length(FLines[Result.Line]) then Result.Col := Length(FLines[Result.Line]);
+end;
+
+function TCodeEditor.SelStart(): TCodePos;
+begin
+  if FAnchor < FCaret then Result := FAnchor else Result := FCaret;
+end;
+
+function TCodeEditor.SelEnd(): TCodePos;
+begin
+  if FAnchor < FCaret then Result := FCaret else Result := FAnchor;
+end;
+
+function TCodeEditor.HasSelection(): Boolean;
+begin
+  Result := FAnchor <> FCaret;
+end;
+
+function TCodeEditor.TextRange(const A, B: TCodePos): string;
+var
+  I: Int;
+begin
+  if A.Line = B.Line then
+    Exit(Copy(FLines[A.Line], A.Col, B.Col - A.Col));
+  Result := Copy(FLines[A.Line], A.Col, Length(FLines[A.Line]) - A.Col);
+  for I := A.Line + 1 to B.Line - 1 do
+    Result := Result + #10 + FLines[I];
+  Result := Result + #10 + Copy(FLines[B.Line], 0, B.Col);
+end;
+
+function TCodeEditor.SelectedText(): string;
+begin
+  if not HasSelection() then
+    Exit('');
+  Result := TextRange(SelStart(), SelEnd());
+end;
+
+procedure TCodeEditor.DeleteRange(const A, B: TCodePos);
+var
+  Head, Tail: string;
+  I: Int;
+begin
+  Head := Copy(FLines[A.Line], 0, A.Col);
+  Tail := Copy(FLines[B.Line], B.Col, Length(FLines[B.Line]) - B.Col);
+  for I := B.Line downto A.Line + 1 do
+    FLines.Delete(I);
+  FLines[A.Line] := Head + Tail;
+  LinesChanged(A.Line);
+end;
+
+function TCodeEditor.InsertAt(const P: TCodePos; const AText: string): TCodePos;
+var
+  Head, Tail, Seg: string;
+  I, Start, L: Int;
+begin
+  Head := Copy(FLines[P.Line], 0, P.Col);
+  Tail := Copy(FLines[P.Line], P.Col, Length(FLines[P.Line]) - P.Col);
+  L := P.Line;
+  Start := 0;
+  Seg := '';
+  for I := 0 to Length(AText) do
+    if (I = Length(AText)) or (AText[I] = 10) then
+    begin
+      Seg := Copy(AText, Start, I - Start);
+      if (Length(Seg) > 0) and (Seg[Length(Seg) - 1] = 13) then
+        Seg := Copy(Seg, 0, Length(Seg) - 1);
+      if Start = 0 then
+        FLines[L] := Head + Seg
+      else
+      begin
+        L := L + 1;
+        FLines.Add('');
+        { Shift the following lines down by one. }
+        for Start := FLines.Count - 1 downto L + 1 do
+          FLines[Start] := FLines[Start - 1];
+        FLines[L] := Seg;
+      end;
+      Start := I + 1;
+    end;
+  Result := CodePos(L, Length(FLines[L]));
+  FLines[L] := FLines[L] + Tail;
+  LinesChanged(P.Line);
+end;
+
+procedure TCodeEditor.Snapshot(ATyping: Boolean);
+begin
+  if ATyping and FTyping then
+    Exit;
+  FUndo.Add(GetText());
+  FUndoCarets.Add(FCaret);
+  if FUndo.Count > UndoLimit then
+  begin
+    FUndo.Delete(0);
+    FUndoCarets.Delete(0);
+  end;
+  FRedo.Clear();
+  FRedoCarets.Clear();
+  FTyping := ATyping;
+end;
+
+function TCodeEditor.CanUndo(): Boolean;
+begin
+  Result := FUndo.Count > 0;
+end;
+
+procedure TCodeEditor.Undo();
+var
+  T: string;
+  C: TCodePos;
+begin
+  if FUndo.Count = 0 then
+    Exit;
+  FRedo.Add(GetText());
+  FRedoCarets.Add(FCaret);
+  T := FUndo[FUndo.Count - 1];
+  C := FUndoCarets[FUndoCarets.Count - 1];
+  FUndo.Delete(FUndo.Count - 1);
+  FUndoCarets.Delete(FUndoCarets.Count - 1);
+  LoadText(T);
+  MoveCaret(Clamp(C), False);
+  FTyping := False;
+end;
+
+procedure TCodeEditor.Redo();
+var
+  T: string;
+  C: TCodePos;
+begin
+  if FRedo.Count = 0 then
+    Exit;
+  FUndo.Add(GetText());
+  FUndoCarets.Add(FCaret);
+  T := FRedo[FRedo.Count - 1];
+  C := FRedoCarets[FRedoCarets.Count - 1];
+  FRedo.Delete(FRedo.Count - 1);
+  FRedoCarets.Delete(FRedoCarets.Count - 1);
+  LoadText(T);
+  MoveCaret(Clamp(C), False);
+  FTyping := False;
+end;
+
+procedure TCodeEditor.Changed();
+begin
+  ClampScroll();
+  EnsureCaretVisible();
+  Invalidate();
+  TextChanged.Emit();
+  CaretMoved.Emit();
+end;
+
+procedure TCodeEditor.InsertText(const AText: string);
+var
+  At, After: TCodePos;
+begin
+  if FReadOnly then
+    Exit;
+  At := SelStart();
+  if HasSelection() then
+    DeleteRange(At, SelEnd());
+  { Through locals: assigning a record result straight to FCaret while the
+    arguments read FCaret hits a Blaise bug (docs/blaise-patches). }
+  After := InsertAt(At, AText);
+  FCaret := After;
+  FAnchor := FCaret;
+  FPreferredX := -1;
+  RestartBlink();
+  Changed();
+end;
+
+function TCodeEditor.XOf(const P: TCodePos): Float32;
+begin
+  Result := LineLayout(P.Line).CaretX(P.Col);
+end;
+
+function TCodeEditor.PosAt(const APoint: TPointF): TCodePos;
+var
+  L: Int;
+begin
+  L := FloorI((APoint.Y + FScroll.Y) / LineHeight());
+  if L < 0 then
+    Exit(CodePos(0, 0));
+  if L >= FLines.Count then
+    Exit(CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1])));
+  Result := CodePos(L, LineLayout(L).HitTest(APoint.X - TextLeft()));
+end;
+
+procedure TCodeEditor.SetCaret(ALine, ACol: Int);
+begin
+  MoveCaret(Clamp(CodePos(ALine, ACol)), False);
+end;
+
+procedure TCodeEditor.SelectAll();
+begin
+  FAnchor := CodePos(0, 0);
+  FCaret := CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1]));
+  Invalidate();
+  CaretMoved.Emit();
+end;
+
+procedure TCodeEditor.MoveCaret(const P: TCodePos; AExtend: Boolean; AKeepX: Boolean = False);
+begin
+  FCaret := Clamp(P);
+  if not AExtend then
+    FAnchor := FCaret;
+  if not AKeepX then
+    FPreferredX := -1;
+  FTyping := False;
+  EnsureCaretVisible();
+  RestartBlink();
+  Invalidate();
+  CaretMoved.Emit();
+end;
+
+procedure TCodeEditor.ClampScroll();
+var
+  MaxY: Float32;
+begin
+  MaxY := MaxF(0, FLines.Count * LineHeight() - Bounds.Height + LineHeight());
+  FScroll.Y := ClampF(FScroll.Y, 0, MaxY);
+  if FScroll.X < 0 then
+    FScroll.X := 0;
+end;
+
+procedure TCodeEditor.EnsureCaretVisible();
+var
+  Top, X, W: Float32;
+begin
+  if Bounds.Height <= 0 then
+    Exit;
+  Top := FCaret.Line * LineHeight();
+  if Top < FScroll.Y then
+    FScroll.Y := Top
+  else if Top + LineHeight() > FScroll.Y + Bounds.Height then
+    FScroll.Y := Top + LineHeight() - Bounds.Height;
+  X := XOf(FCaret);
+  W := Bounds.Width - GutterWidth() - 2 * TextPadding;
+  if X - FScroll.X > W then
+    FScroll.X := X - W
+  else if X < FScroll.X then
+    FScroll.X := X;
+  ClampScroll();
+  if (Window() <> nil) and HasFocus() then
+    Window().UpdateTextInputState();
+end;
+
+procedure TCodeEditor.ArrangeContent(const ABounds: TRectF);
+begin
+  inherited ArrangeContent(ABounds);
+  EnsureCaretVisible();
+end;
+
+function TCodeEditor.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
+begin
+  Result := SizeF(400, 12 * LineHeight());
+end;
+
+procedure TCodeEditor.Paint(ACanvas: ICanvas);
+var
+  T: TTheme;
+  First, Last, I, K: Int;
+  Y, GW, X0, X1, Base: Float32;
+  L: TTextLine;
+  Num: TTextLine;
+  Spans: TTokenSpans;
+  S, E: Int32;
+  A, B: TCodePos;
+  Dark: Boolean;
+  Body: TRectF;
+begin
+  T := Theme();
+  Dark := T.Dark;
+  GW := GutterWidth();
+  ACanvas.FillRect(LocalRect(), PaintSolid(T.Color(crSurface)));
+  ACanvas.FillRect(RectF(0, 0, GW, Bounds.Height), PaintSolid(T.Color(crWindow)));
+  ACanvas.FillRect(RectF(GW - 1, 0, 1, Bounds.Height), PaintSolid(T.Color(crBorder)));
+  First := FloorI(FScroll.Y / LineHeight());
+  Last := MinI(Int32(FLines.Count - 1), Int32(First + FloorI(Bounds.Height / LineHeight()) + 1));
+  A := SelStart();
+  B := SelEnd();
+  Body := RectF(GW, 0, Bounds.Width - GW, Bounds.Height);
+  for I := First to Last do
+  begin
+    Y := I * LineHeight() - FScroll.Y;
+    L := LineLayout(I);
+    Base := Y + (LineHeight() - L.Height()) / 2;
+    { Current-line highlight and line number. }
+    if (I = FCaret.Line) and HasFocus() and not HasSelection() then
+      ACanvas.FillRect(RectF(GW, Y, Bounds.Width - GW, LineHeight()), PaintSolid(T.Color(crControlHover)));
+    Num := TTextLine.Create(T.Font(tsMonospace), IntToStr(I + 1));
+    if I = FCaret.Line then
+      Num.DrawAt(ACanvas, PointF(GW - GutterPadding - Num.Width(), Base), PaintSolid(T.Color(crText)))
+    else
+      Num.DrawAt(ACanvas, PointF(GW - GutterPadding - Num.Width(), Base), PaintSolid(T.Color(crTextSecondary)));
+    ACanvas.Save();
+    ACanvas.ClipRect(Body);
+    { Selection. }
+    if HasSelection() and (I >= A.Line) and (I <= B.Line) then
+    begin
+      if I = A.Line then X0 := L.CaretX(A.Col) else X0 := 0;
+      if I = B.Line then X1 := L.CaretX(B.Col) else X1 := L.Width() + 6;
+      ACanvas.FillRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()), PaintSolid(T.Color(crSelection)));
+    end;
+    { Text, one clipped pass per highlighted span. }
+    if FHighlighter = nil then
+      L.DrawAt(ACanvas, PointF(TextLeft(), Base), PaintSolid(T.Color(crText)))
+    else
+    begin
+      S := StateAt(I);
+      Spans := FHighlighter.Highlight(FLines[I], S, E);
+      for K := 0 to Length(Spans) - 1 do
+      begin
+        X0 := L.CaretX(Spans[K].Start);
+        X1 := L.CaretX(Spans[K].Start + Spans[K].Length);
+        ACanvas.Save();
+        ACanvas.ClipRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()));
+        L.DrawAt(ACanvas, PointF(TextLeft(), Base), PaintSolid(TokenColour(Spans[K].Kind, Dark)));
+        ACanvas.Restore();
+      end;
+    end;
+    { Caret. }
+    if (I = FCaret.Line) and HasFocus() and FCaretOn and not FReadOnly then
+      ACanvas.FillRect(RectF(TextLeft() + L.CaretX(FCaret.Col), Y + 1, 2, LineHeight() - 2),
+        PaintSolid(T.Color(crAccent)));
+    ACanvas.Restore();
+  end;
+  if wsFocusVisible in States() then
+    T.PaintFocusRing(ACanvas, LocalRect(), 2);
+end;
+
+function TCodeEditor.NextPos(const P: TCodePos): TCodePos;
+begin
+  if P.Col >= Length(FLines[P.Line]) then
+  begin
+    if P.Line + 1 < FLines.Count then
+      Exit(CodePos(P.Line + 1, 0));
+    Exit(P);
+  end;
+  Result := CodePos(P.Line, NextGraphemeOffset(FLines[P.Line], P.Col));
+end;
+
+function TCodeEditor.PrevPos(const P: TCodePos): TCodePos;
+begin
+  if P.Col = 0 then
+  begin
+    if P.Line > 0 then
+      Exit(CodePos(P.Line - 1, Length(FLines[P.Line - 1])));
+    Exit(P);
+  end;
+  Result := CodePos(P.Line, PrevGraphemeOffset(FLines[P.Line], P.Col));
+end;
+
+function IsWordChar(B: UInt32): Boolean;
+begin
+  Result := IsIdentStart(B) or IsDigitByte(B);
+end;
+
+function TCodeEditor.WordLeft(const P: TCodePos): TCodePos;
+var
+  S: string;
+begin
+  if P.Col = 0 then
+    Exit(PrevPos(P));
+  S := FLines[P.Line];
+  Result := P;
+  while (Result.Col > 0) and not IsWordChar(S[Result.Col - 1]) do
+    Result.Col := Result.Col - 1;
+  while (Result.Col > 0) and IsWordChar(S[Result.Col - 1]) do
+    Result.Col := Result.Col - 1;
+end;
+
+function TCodeEditor.WordRight(const P: TCodePos): TCodePos;
+var
+  S: string;
+begin
+  S := FLines[P.Line];
+  if P.Col >= Length(S) then
+    Exit(NextPos(P));
+  Result := P;
+  while (Result.Col < Length(S)) and not IsWordChar(S[Result.Col]) do
+    Result.Col := Result.Col + 1;
+  while (Result.Col < Length(S)) and IsWordChar(S[Result.Col]) do
+    Result.Col := Result.Col + 1;
+end;
+
+function TCodeEditor.PointerDown(const E: TPointerEvent): Boolean;
+var
+  P: TCodePos;
+begin
+  if E.Button <> mbLeft then
+    Exit(False);
+  P := PosAt(E.Position);
+  if E.ClickCount >= 3 then
+  begin
+    FAnchor := CodePos(P.Line, 0);
+    MoveCaret(CodePos(P.Line, Length(FLines[P.Line])), True);
+  end
+  else if E.ClickCount = 2 then
+  begin
+    FAnchor := WordLeft(CodePos(P.Line, MinI(Int32(Length(FLines[P.Line])), Int32(P.Col + 1))));
+    MoveCaret(WordRight(P), True);
+  end
+  else
+    MoveCaret(P, mdShift in E.Modifiers);
+  FDragging := E.ClickCount = 1;
+  Result := True;
+end;
+
+function TCodeEditor.PointerMove(const E: TPointerEvent): Boolean;
+begin
+  if FDragging and (mbLeft in E.Buttons) then
+  begin
+    MoveCaret(PosAt(E.Position), True);
+    Exit(True);
+  end;
+  Result := False;
+end;
+
+function TCodeEditor.PointerUp(const E: TPointerEvent): Boolean;
+begin
+  FDragging := False;
+  Result := E.Button = mbLeft;
+end;
+
+procedure TCodeEditor.PointerEnter();
+begin
+  if Window() <> nil then
+    Window().SetCursorShape(csText);
+end;
+
+procedure TCodeEditor.PointerLeave();
+begin
+  if Window() <> nil then
+    Window().SetCursorShape(csDefault);
+end;
+
+function TCodeEditor.Wheel(const E: TWheelEvent): Boolean;
+var
+  Old: TPointF;
+begin
+  Old := FScroll;
+  FScroll.Y := FScroll.Y + E.Delta.Y;
+  FScroll.X := FScroll.X + E.Delta.X;
+  ClampScroll();
+  Result := (Old.X <> FScroll.X) or (Old.Y <> FScroll.Y);
+  if Result then
+    Invalidate();
+end;
+
+function TCodeEditor.PrimaryDown(const E: TKeyEvent): Boolean;
+begin
+  if (Window() <> nil) and Window().IsMacStyle() then
+    Result := mdSuper in E.Modifiers
+  else
+    Result := mdControl in E.Modifiers;
+end;
+
+function TCodeEditor.ClaimsShortcut(const E: TKeyEvent): Boolean;
+begin
+  Result := PrimaryDown(E) and (E.Key = kcCharacter)
+    and ((E.KeyText = 'a') or (E.KeyText = 'c') or (E.KeyText = 'x') or (E.KeyText = 'v')
+      or (E.KeyText = 'z') or (E.KeyText = 'y'));
+end;
+
+function LeadingSpace(const S: string): string;
+var
+  I: Int;
+begin
+  I := 0;
+  while (I < Length(S)) and ((S[I] = 32) or (S[I] = 9)) do
+    I := I + 1;
+  Result := Copy(S, 0, I);
+end;
+
+function TCodeEditor.KeyDown(const E: TKeyEvent): Boolean;
+var
+  Shift, Word: Boolean;
+  P: TCodePos;
+  Page: Int;
+  Clip: IPlatformClipboard;
+  Indent: string;
+begin
+  Shift := mdShift in E.Modifiers;
+  Word := (mdControl in E.Modifiers) or (mdAlt in E.Modifiers);
+  Result := True;
+  if PrimaryDown(E) and (E.Key = kcCharacter) then
+  begin
+    if E.KeyText = 'a' then
+      SelectAll()
+    else if (E.KeyText = 'c') or (E.KeyText = 'x') then
+    begin
+      if HasSelection() and (Window() <> nil) then
+      begin
+        Clip := Window().Backend().Clipboard(ckStandard);
+        Clip.SetText(SelectedText());
+        if (E.KeyText = 'x') and not FReadOnly then
+        begin
+          Snapshot(False);
+          InsertText('');
+        end;
+      end;
+    end
+    else if E.KeyText = 'v' then
+    begin
+      if (Window() <> nil) and not FReadOnly then
+      begin
+        Clip := Window().Backend().Clipboard(ckStandard);
+        if Clip.HasText() then
+        begin
+          Snapshot(False);
+          InsertText(Clip.GetText());
+        end;
+      end;
+    end
+    else if (E.KeyText = 'z') and Shift then
+      Redo()
+    else if E.KeyText = 'z' then
+      Undo()
+    else if E.KeyText = 'y' then
+      Redo()
+    else
+      Result := False;
+    Exit;
+  end;
+  case E.Key of
+    kcLeft:
+      if HasSelection() and not Shift then
+        MoveCaret(SelStart(), False)
+      else if Word then
+        MoveCaret(WordLeft(FCaret), Shift)
+      else
+        MoveCaret(PrevPos(FCaret), Shift);
+    kcRight:
+      if HasSelection() and not Shift then
+        MoveCaret(SelEnd(), False)
+      else if Word then
+        MoveCaret(WordRight(FCaret), Shift)
+      else
+        MoveCaret(NextPos(FCaret), Shift);
+    kcUp, kcDown, kcPageUp, kcPageDown:
+      begin
+        if FPreferredX < 0 then
+          FPreferredX := XOf(FCaret);
+        Page := 1;
+        if (E.Key = kcPageUp) or (E.Key = kcPageDown) then
+          Page := MaxI(1, FloorI(Bounds.Height / LineHeight()) - 1);
+        if (E.Key = kcUp) or (E.Key = kcPageUp) then
+          Page := -Page;
+        P.Line := FCaret.Line + Page;
+        if P.Line < 0 then
+          P := CodePos(0, 0)
+        else if P.Line >= FLines.Count then
+          P := CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1]))
+        else
+          P.Col := LineLayout(P.Line).HitTest(FPreferredX);
+        MoveCaret(P, Shift, True);
+      end;
+    kcHome:
+      if mdControl in E.Modifiers then
+        MoveCaret(CodePos(0, 0), Shift)
+      else
+      begin
+        { Smart Home: the first non-blank, then column 0. }
+        P := CodePos(FCaret.Line, Length(LeadingSpace(FLines[FCaret.Line])));
+        if P.Col = FCaret.Col then
+          P.Col := 0;
+        MoveCaret(P, Shift);
+      end;
+    kcEnd:
+      if mdControl in E.Modifiers then
+        MoveCaret(CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1])), Shift)
+      else
+        MoveCaret(CodePos(FCaret.Line, Length(FLines[FCaret.Line])), Shift);
+    kcEnter:
+      if not FReadOnly then
+      begin
+        Snapshot(False);
+        Indent := LeadingSpace(Copy(FLines[FCaret.Line], 0, FCaret.Col));
+        InsertText(#10 + Indent);
+      end;
+    kcTab:
+      begin
+        if FReadOnly or (mdControl in E.Modifiers) then
+          Exit(False);
+        Snapshot(False);
+        InsertText('  ');
+      end;
+    kcBackspace:
+      if not FReadOnly then
+      begin
+        Snapshot(False);
+        if not HasSelection() then
+        begin
+          if Word then
+            FAnchor := WordLeft(FCaret)
+          else
+            FAnchor := PrevPos(FCaret);
+        end;
+        InsertText('');
+      end;
+    kcDelete:
+      if not FReadOnly then
+      begin
+        Snapshot(False);
+        if not HasSelection() then
+        begin
+          if Word then
+            FAnchor := WordRight(FCaret)
+          else
+            FAnchor := NextPos(FCaret);
+        end;
+        InsertText('');
+      end;
+  else
+    Result := False;
+  end;
+end;
+
+function TCodeEditor.TextInput(const AText: string): Boolean;
+var
+  I: Int;
+  Clean: string;
+begin
+  if FReadOnly then
+    Exit(False);
+  Clean := '';
+  for I := 0 to Length(AText) - 1 do
+    if AText[I] >= 32 then
+      Clean := Clean + Chr(AText[I]);
+  if Clean = '' then
+    Exit(False);
+  Snapshot(True);
+  InsertText(Clean);
+  FTyping := True;
+  Result := True;
+end;
+
+procedure TCodeEditor.RestartBlink();
+var
+  W: TWindow;
+  Ms: Int32;
+begin
+  FCaretOn := True;
+  W := Window();
+  if (W = nil) or not HasFocus() then
+    Exit;
+  StopBlink();
+  Ms := W.Backend().Settings().CaretBlinkMs;
+  if Ms <= 0 then
+    Exit;
+  FBlinkTimer := W.Backend().StartTimer(Ms, procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+      begin
+        Self.FCaretOn := not Self.FCaretOn;
+        Self.Invalidate();
+      end;
+    end, True);
+  FBlinking := True;
+end;
+
+procedure TCodeEditor.StopBlink();
+var
+  W: TWindow;
+begin
+  if not FBlinking then
+    Exit;
+  W := Window();
+  if W <> nil then
+    W.Backend().StopTimer(FBlinkTimer);
+  FBlinking := False;
+end;
+
+procedure TCodeEditor.FocusChanged(AFocused: Boolean);
+begin
+  if AFocused then
+    RestartBlink()
+  else
+  begin
+    StopBlink();
+    FCaretOn := False;
+  end;
+  Invalidate();
+end;
+
+function TCodeEditor.TextInputCaret(out ARect: TRectF): Boolean;
+begin
+  ARect := RectF(TextLeft() + XOf(FCaret), FCaret.Line * LineHeight() - FScroll.Y, 2, LineHeight());
+  Result := not FReadOnly;
+end;
+
+procedure TCodeEditor.Describe(ANode: TSemanticNode);
+begin
+  ANode.Role := srMultiLineText;
+  ANode.Name := FAccessibleName;
+  ANode.Value := GetText();
+  ANode.Description := 'line ' + IntToStr(FCaret.Line + 1) + ', column ' + IntToStr(FCaret.Col + 1);
+  if FReadOnly then
+    ANode.States := ANode.States + [ssReadOnly];
+  ANode.Actions := [saFocus];
+end;
+
+end.
