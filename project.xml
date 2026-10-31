@@ -31,6 +31,7 @@
     <module>examples/greeter</module>
     <module>examples/ide</module>
     <module>examples/bench</module>
+    <module>examples/media-player</module>
   </modules>
 
   <profiles>

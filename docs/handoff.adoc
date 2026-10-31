@@ -200,7 +200,8 @@ Working on `master` without interruption, as asked:
   to 15 ms, 4K from 14.7 s to 33 ms; band rendering on four threads; the
   glyph cache (D29); media widgets (`TVideoView`, `TTimelineView`) and
   `examples/bench`, whose video-timeline scene runs at 7.4 ms (1080p) and
-  22 ms (4K).  The GPU renderer is not started (no GPU here; Metal first).
+  22 ms (4K); `examples/media-player` plays a generated clip with them in
+  a window.  The GPU renderer is not started (no GPU here; Metal first).
   See "Performance plan" and "GPU renderer" in `rendering-design.adoc`.
 |===
 

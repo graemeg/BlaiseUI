@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>example-media-player</name>
+
+  <build>
+    <mainSource>MediaPlayer.pas</mainSource>
+    <executableName>media-player</executableName>
+  </build>
+
+  <moduleDependencies>
+    <module>../../widgets</module>
+    <module>../../platform-default</module>
+    <module>../../toolkit-cocoa</module>
+  </moduleDependencies>
+</project>
