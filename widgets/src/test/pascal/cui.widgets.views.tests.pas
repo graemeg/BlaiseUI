@@ -61,6 +61,11 @@ type
     procedure TestTableHeadersAreAccessible;
     procedure TestGoldenViews;
     procedure TestGoldenViewsBanded;
+    procedure TestTreeHorizontalScrollBar;
+    procedure TestTreeHorizontalScrollKeepsExpanderHits;
+    procedure TestTreeNoHorizontalScrollWhenItFits;
+    procedure TestTableHeaderClickWhenScrolled;
+    procedure TestGoldenTreeHorizontalScroll;
   end;
 
 implementation
@@ -127,6 +132,110 @@ begin
   FWin := TViewsWindow.Create(FApp);
   Result := TTestDriver.Create(FWin, FPlatform);
   Result.Show();
+end;
+
+{ A narrow window holding only a tree five levels deep, with names too
+  long to fit: rows 0..5 are the root, four nested folders and a file. }
+function DeepTreeDriver(out ATree: TTreeView): TTestDriver;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  It: TTreeItem;
+  I: Int;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Tree', 220, 160);
+  ATree := TTreeView.Create(nil);
+  ATree.AccessibleName := 'Deep';
+  It := ATree.AddRoot('project-with-a-long-name');
+  It.Expanded := True;
+  for I := 1 to 4 do
+  begin
+    It := It.Add('folder-level-' + IntToStr(I));
+    It.Expanded := True;
+  end;
+  It.Add('a-rather-long-file-name-that-needs-scrolling.pas');
+  ATree.ItemsChanged();
+  W.SetRoot(ATree);
+  Result := TTestDriver.Create(W, P);
+  Result.Show();
+end;
+
+procedure TViewsTests.TestTreeHorizontalScrollBar;
+var
+  D: TTestDriver;
+  Tree: TTreeView;
+begin
+  D := DeepTreeDriver(Tree);
+  AssertEquals(6, Tree.Count());
+  AssertEquals(Float64(0), Float64(Tree.ScrollX), 0);
+  { A press in the bottom track, right of the thumb, scrolls sideways
+    without selecting a row. }
+  D.ClickAt(PointF(200, 155));
+  AssertTrue('track click scrolls', Tree.ScrollX > 0);
+  AssertEquals('no row selected', -1, Tree.CurrentRow());
+  D.Drag(PointF(200, 155), PointF(5000, 155));
+  AssertTrue('drag right', Tree.ScrollX > 100);
+  D.Drag(PointF(200, 155), PointF(-5000, 155));
+  AssertEquals('drag back left', Float64(0), Float64(Tree.ScrollX), 0);
+end;
+
+procedure TViewsTests.TestTreeHorizontalScrollKeepsExpanderHits;
+var
+  D: TTestDriver;
+  Tree: TTreeView;
+  ExpanderX: Float32;
+begin
+  D := DeepTreeDriver(Tree);
+  { Drag the thumb a little, then click the expander of folder-level-4
+    (row 4, depth 4) where it now shows. }
+  D.Drag(PointF(20, 155), PointF(40, 155));
+  AssertTrue('scrolled', Tree.ScrollX > 0);
+  ExpanderX := 4 + 4 * 18 + 8 - Tree.ScrollX;
+  AssertTrue('expander still visible', ExpanderX > 0);
+  D.ClickAt(PointF(ExpanderX, 4 * 24 + 12));
+  AssertEquals('folder-level-4 collapsed', 5, Tree.Count());
+end;
+
+procedure TViewsTests.TestTreeNoHorizontalScrollWhenItFits;
+var
+  D: TTestDriver;
+  B: TRectF;
+begin
+  D := NewDriver();
+  B := FWin.Tree.WindowBounds();
+  D.Drag(PointF(B.Left + 20, B.Bottom() - 5), PointF(B.Right() + 500, B.Bottom() - 5));
+  AssertEquals(Float64(0), Float64(FWin.Tree.ScrollX), 0);
+end;
+
+procedure TViewsTests.TestTableHeaderClickWhenScrolled;
+var
+  D: TTestDriver;
+  B: TRectF;
+begin
+  D := NewDriver();
+  D.Perform(srTab, 'Table', saPress);
+  FWin.Table.SetColumnWidth(0, 600);
+  D.RunFrames(1);
+  B := FWin.Table.WindowBounds();
+  D.Drag(PointF(B.Left + 20, B.Bottom() - 5), PointF(B.Right() + 2000, B.Bottom() - 5));
+  AssertTrue('table scrolled', FWin.Table.ScrollX > 0);
+  { Scrolled to the end, the right edge shows the last column. }
+  D.ClickAt(PointF(B.Right() - 20, B.Top + 12));
+  AssertEquals('sorted by the column under the pointer', 2, FWin.Table.SortColumn);
+end;
+
+procedure TViewsTests.TestGoldenTreeHorizontalScroll;
+var
+  D: TTestDriver;
+  Tree: TTreeView;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := DeepTreeDriver(Tree);
+  D.Drag(PointF(20, 155), PointF(60, 155));
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'tree-hscroll', Msg);
+  AssertTrue(Msg, Ok);
 end;
 
 procedure TViewsTests.TestTooltipAppearsAfterDelay;

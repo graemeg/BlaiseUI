@@ -136,22 +136,30 @@ type
   TRowView = class(TWidget)
   private
     FScrollY: Float32;
+    FScrollX: Float32;
     FSelection: TSelectionModel;
     FSelectionConn: TConnection;
     FMode: TSelectionMode;
     FDraggingBar: Boolean;
+    FDragHorizontal: Boolean;   { which bar FDraggingBar drags }
     FBarGrab: Float32;
     FAccessibleName: string;
     procedure SelectionChanged();
     procedure SetSelection(AValue: TSelectionModel);
-    function BarRect(): TRectF;
-    function ThumbRect(): TRectF;
+    function BodyHeight(): Float32;
+    function MaxScrollX(): Float32;
+    function VBarRect(): TRectF;
+    function VThumbRect(): TRectF;
+    function HBarRect(): TRectF;
+    function HThumbRect(): TRectF;
     function RowNodeAction(ARow: Int): TSemanticActionProc;
   protected
     function RowCount(): Int; virtual;
     function RowText(ARow: Int): string; virtual;
     function RowHeight(): Float32; virtual;
     function HeaderHeight(): Float32; virtual;
+    { The width the rows (and header) need; wider than the view, it
+      scrolls sideways.  The default is the view's own width. }
     function ContentWidth(): Float32; virtual;
     procedure PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean); virtual;
     procedure PaintHeader(ACanvas: ICanvas); virtual;
@@ -160,7 +168,8 @@ type
     { Adds nodes for the header, if any, to the view's node; AOrigin is the
       view's top-left corner in window coordinates. }
     procedure DescribeHeader(ANode: TSemanticNode; const AOrigin: TPointF); virtual;
-    { Click in a row at local X; True when consumed (an expander). }
+    { Click in a row at X in content coordinates (scrolling removed); True
+      when consumed (an expander). }
     function RowClicked(ARow: Int; AX: Float32): Boolean; virtual;
     function RowKey(const E: TKeyEvent): Boolean; virtual;
     procedure HeaderClicked(AX: Float32); virtual;
@@ -189,6 +198,7 @@ type
     property Selection: TSelectionModel read FSelection write SetSelection;
     property SelectionMode: TSelectionMode read FMode write FMode;
     property ScrollY: Float32 read FScrollY;
+    property ScrollX: Float32 read FScrollX;
     property AccessibleName: string read FAccessibleName write FAccessibleName;
   end;
 
@@ -208,11 +218,13 @@ type
   private
     FRoots: TList<TTreeItem>;
     FRows: TList<TTreeItem>;   { visible items, flattened }
+    FContentWidth: Float32;    { widest visible row; negative when stale }
     procedure Flatten();
     procedure AddVisible(AItem: TTreeItem);
   protected
     function RowCount(): Int; override;
     function RowText(ARow: Int): string; override;
+    function ContentWidth(): Float32; override;
     procedure PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean); override;
     function RowRole(): TSemanticRole; override;
     procedure DescribeRow(ARow: Int; ANode: TSemanticNode); override;
@@ -686,12 +698,34 @@ begin
     Result := -1;
 end;
 
+{ The height the rows show in: below the header, above the horizontal
+  bar when there is one, so the last row is not hidden under it. }
+function TRowView.BodyHeight(): Float32;
+begin
+  Result := Bounds.Height - HeaderHeight();
+  if MaxScrollX() > 0 then
+    Result := Result - BarWidth - 2;
+end;
+
+{ Room is left after the content for the vertical bar, so the end of the
+  widest row is not hidden under it. }
+function TRowView.MaxScrollX(): Float32;
+var
+  W: Float32;
+begin
+  W := ContentWidth();
+  if W <= Bounds.Width then
+    Exit(0);
+  Result := W + BarWidth + 2 - Bounds.Width;
+end;
+
 procedure TRowView.ClampScroll();
 var
   MaxY: Float32;
 begin
-  MaxY := MaxF(0, RowCount() * RowHeight() - (Bounds.Height - HeaderHeight()));
+  MaxY := MaxF(0, RowCount() * RowHeight() - BodyHeight());
   FScrollY := ClampF(FScrollY, 0, MaxY);
+  FScrollX := ClampF(FScrollX, 0, MaxScrollX());
 end;
 
 procedure TRowView.ScrollToRow(ARow: Int);
@@ -701,7 +735,7 @@ begin
   if ARow < 0 then
     Exit;
   Top := ARow * RowHeight();
-  Avail := Bounds.Height - HeaderHeight();
+  Avail := BodyHeight();
   if Top < FScrollY then
     FScrollY := Top
   else if Top + RowHeight() > FScrollY + Avail then
@@ -747,19 +781,37 @@ begin
   ClampScroll();
 end;
 
-function TRowView.BarRect(): TRectF;
+{ The scroll bars overlay the right and bottom edges; each stops short of
+  the other when both show. }
+function TRowView.VBarRect(): TRectF;
+var
+  H: Float32;
 begin
-  Result := RectF(Bounds.Width - BarWidth - 1, HeaderHeight() + 1, BarWidth, Bounds.Height - HeaderHeight() - 2);
+  H := Bounds.Height - HeaderHeight() - 2;
+  if MaxScrollX() > 0 then
+    H := H - BarWidth - 1;
+  Result := RectF(Bounds.Width - BarWidth - 1, HeaderHeight() + 1, BarWidth, H);
 end;
 
-function TRowView.ThumbRect(): TRectF;
+function TRowView.HBarRect(): TRectF;
+var
+  W: Float32;
+begin
+  W := Bounds.Width - 2;
+  if RowCount() * RowHeight() > BodyHeight() then
+    W := W - BarWidth - 1;
+  Result := RectF(1, Bounds.Height - BarWidth - 1, W, BarWidth);
+end;
+
+{ The scroll thumbs; empty when the rows fit that way. }
+function TRowView.VThumbRect(): TRectF;
 var
   B: TRectF;
   Total, Avail, H, Y: Float32;
 begin
-  B := BarRect();
+  B := VBarRect();
   Total := RowCount() * RowHeight();
-  Avail := Bounds.Height - HeaderHeight();
+  Avail := BodyHeight();
   if Total <= Avail then
     Exit(RectF(0, 0, 0, 0));
   H := MaxF(20, B.Height * Avail / Total);
@@ -767,40 +819,66 @@ begin
   Result := RectF(B.Left, Y, B.Width, H);
 end;
 
+function TRowView.HThumbRect(): TRectF;
+var
+  B: TRectF;
+  MaxX, W, X: Float32;
+begin
+  MaxX := MaxScrollX();
+  if MaxX <= 0 then
+    Exit(RectF(0, 0, 0, 0));
+  B := HBarRect();
+  W := MaxF(20, B.Width * Bounds.Width / (Bounds.Width + MaxX));
+  X := B.Left + (B.Width - W) * FScrollX / MaxX;
+  Result := RectF(X, B.Top, W, B.Height);
+end;
+
 procedure TRowView.Paint(ACanvas: ICanvas);
 var
   T: TTheme;
   First, Last, I: Int;
-  R, Thumb: TRectF;
+  R, Vis, Thumb: TRectF;
   Sel: Boolean;
   Body: TRectF;
+  W: Float32;
 begin
   T := Theme();
   ACanvas.FillRect(LocalRect(), PaintSolid(T.Color(crSurface)));
   Body := RectF(0, HeaderHeight(), Bounds.Width, Bounds.Height - HeaderHeight());
+  W := MaxF(Bounds.Width, ContentWidth());
   ACanvas.Save();
   ACanvas.ClipRect(Body);
+  { Rows paint in content coordinates: R spans the content, Vis the part
+    on screen, where the selection and the focus ring go. }
+  ACanvas.Translate(-FScrollX, 0);
   First := FloorI(FScrollY / RowHeight());
   Last := MinI(Int32(RowCount() - 1), Int32(First + VisibleRows() + 1));
   for I := First to Last do
   begin
-    R := RectF(0, HeaderHeight() + I * RowHeight() - FScrollY, Bounds.Width, RowHeight());
+    R := RectF(0, HeaderHeight() + I * RowHeight() - FScrollY, W, RowHeight());
+    Vis := RectF(FScrollX, R.Top, Bounds.Width, RowHeight());
     Sel := FSelection.IsSelected(I);
     if Sel then
     begin
       if HasFocus() then
-        ACanvas.FillRect(R, PaintSolid(T.Color(crAccent)))
+        ACanvas.FillRect(Vis, PaintSolid(T.Color(crAccent)))
       else
-        ACanvas.FillRect(R, PaintSolid(T.Color(crSelection)));
+        ACanvas.FillRect(Vis, PaintSolid(T.Color(crSelection)));
     end;
     if (I = FSelection.Current) and (wsFocusVisible in States()) then
-      ACanvas.StrokeRect(R.Inflate(-1.5, -1.5), PaintSolid(T.Color(crFocusRing)), StrokeStyle(1));
+      ACanvas.StrokeRect(Vis.Inflate(-1.5, -1.5), PaintSolid(T.Color(crFocusRing)), StrokeStyle(1));
     PaintRow(ACanvas, I, R, Sel);
   end;
   ACanvas.Restore();
+  ACanvas.Save();
+  ACanvas.Translate(-FScrollX, 0);
   PaintHeader(ACanvas);
-  Thumb := ThumbRect();
+  ACanvas.Restore();
+  Thumb := VThumbRect();
   if Thumb.Height > 0 then
+    ACanvas.FillRoundRect(Thumb, TCornerRadii.Uniform(BarWidth / 2), PaintSolid(T.Color(crBorderStrong)));
+  Thumb := HThumbRect();
+  if Thumb.Width > 0 then
     ACanvas.FillRoundRect(Thumb, TCornerRadii.Uniform(BarWidth / 2), PaintSolid(T.Color(crBorderStrong)));
   ACanvas.StrokeRect(LocalRect().Inflate(-0.5, -0.5), PaintSolid(T.Color(crBorder)), StrokeStyle(1));
 end;
@@ -813,10 +891,13 @@ var
 begin
   if E.Button <> mbLeft then
     Exit(False);
-  Thumb := ThumbRect();
-  if (Thumb.Height > 0) and BarRect().Contains(E.Position) then
+  { A thumb drags from where it was grabbed; a press in its track centres
+    the thumb there. }
+  Thumb := VThumbRect();
+  if (Thumb.Height > 0) and VBarRect().Contains(E.Position) then
   begin
     FDraggingBar := True;
+    FDragHorizontal := False;
     if Thumb.Contains(E.Position) then
       FBarGrab := E.Position.Y - Thumb.Top
     else
@@ -824,15 +905,27 @@ begin
     PointerMove(E);
     Exit(True);
   end;
+  Thumb := HThumbRect();
+  if (Thumb.Width > 0) and HBarRect().Contains(E.Position) then
+  begin
+    FDraggingBar := True;
+    FDragHorizontal := True;
+    if Thumb.Contains(E.Position) then
+      FBarGrab := E.Position.X - Thumb.Left
+    else
+      FBarGrab := Thumb.Width / 2;
+    PointerMove(E);
+    Exit(True);
+  end;
   if E.Position.Y < HeaderHeight() then
   begin
-    HeaderClicked(E.Position.X);
+    HeaderClicked(E.Position.X + FScrollX);
     Exit(True);
   end;
   Row := RowAt(E.Position.Y);
   if Row < 0 then
     Exit(True);
-  if RowClicked(Row, E.Position.X) then
+  if RowClicked(Row, E.Position.X + FScrollX) then
     Exit(True);
   Multi := FMode = smMulti;
   if Multi and (mdShift in E.Modifiers) and (FSelection.Anchor >= 0) then
@@ -856,12 +949,22 @@ var
 begin
   if not FDraggingBar then
     Exit(False);
-  B := BarRect();
-  Thumb := ThumbRect();
-  Total := RowCount() * RowHeight();
-  Avail := Bounds.Height - HeaderHeight();
-  if B.Height > Thumb.Height then
-    FScrollY := (E.Position.Y - FBarGrab - B.Top) / (B.Height - Thumb.Height) * (Total - Avail);
+  if FDragHorizontal then
+  begin
+    B := HBarRect();
+    Thumb := HThumbRect();
+    if B.Width > Thumb.Width then
+      FScrollX := (E.Position.X - FBarGrab - B.Left) / (B.Width - Thumb.Width) * MaxScrollX();
+  end
+  else
+  begin
+    B := VBarRect();
+    Thumb := VThumbRect();
+    Total := RowCount() * RowHeight();
+    Avail := BodyHeight();
+    if B.Height > Thumb.Height then
+      FScrollY := (E.Position.Y - FBarGrab - B.Top) / (B.Height - Thumb.Height) * (Total - Avail);
+  end;
   ClampScroll();
   Invalidate();
   Result := True;
@@ -879,12 +982,14 @@ end;
 
 function TRowView.Wheel(const E: TWheelEvent): Boolean;
 var
-  Old: Float32;
+  OldX, OldY: Float32;
 begin
-  Old := FScrollY;
+  OldX := FScrollX;
+  OldY := FScrollY;
   FScrollY := FScrollY + E.Delta.Y;
+  FScrollX := FScrollX + E.Delta.X;
   ClampScroll();
-  Result := Old <> FScrollY;
+  Result := (OldX <> FScrollX) or (OldY <> FScrollY);
   if Result then
     Invalidate();
 end;
@@ -1028,6 +1133,7 @@ begin
   inherited Create(AParent);
   FRoots := TList<TTreeItem>.Create();
   FRows := TList<TTreeItem>.Create();
+  FContentWidth := -1;
 end;
 
 function TTreeView.AddRoot(const AText: string): TTreeItem;
@@ -1054,6 +1160,7 @@ begin
   FRows.Clear();
   for I := 0 to FRoots.Count - 1 do
     AddVisible(FRoots[I]);
+  FContentWidth := -1;
   ClampScroll();
   Invalidate();
 end;
@@ -1106,6 +1213,28 @@ end;
 function TTreeView.RowText(ARow: Int): string;
 begin
   Result := FRows[ARow].FText;
+end;
+
+{ The widest visible row, as PaintRow lays it out: indent, expander, text
+  and a margin.  Kept until the visible rows change. }
+function TTreeView.ContentWidth(): Float32;
+var
+  I: Int;
+  It: TTreeItem;
+  F: TFont;
+begin
+  if FContentWidth < 0 then
+  begin
+    F := Theme().Font(tsBody);
+    FContentWidth := 0;
+    for I := 0 to FRows.Count - 1 do
+    begin
+      It := FRows[I];
+      FContentWidth := MaxF(FContentWidth,
+        4 + It.Depth() * Indent + 16 + TTextLine.Create(F, It.FText).Width() + 8);
+    end;
+  end;
+  Result := FContentWidth;
 end;
 
 procedure TTreeView.PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean);
@@ -1399,6 +1528,7 @@ end;
 procedure TTableView.SetColumnWidth(AColumn: Int; AWidth: Float32);
 begin
   FWidths[AColumn] := MaxF(30, AWidth);
+  ClampScroll();
   Invalidate();
 end;
 
@@ -1457,8 +1587,10 @@ var
   Title: string;
 begin
   T := Theme();
-  ACanvas.FillRect(RectF(0, 0, Bounds.Width, TableHeaderHeight), PaintSolid(T.Color(crWindow)));
-  ACanvas.FillRect(RectF(0, TableHeaderHeight - 1, Bounds.Width, 1), PaintSolid(T.Color(crBorder)));
+  { The header paints in content coordinates; its background covers the
+    part on screen. }
+  ACanvas.FillRect(RectF(ScrollX, 0, Bounds.Width, TableHeaderHeight), PaintSolid(T.Color(crWindow)));
+  ACanvas.FillRect(RectF(ScrollX, TableHeaderHeight - 1, Bounds.Width, 1), PaintSolid(T.Color(crBorder)));
   if FModel = nil then
     Exit;
   for I := 0 to FModel.ColumnCount() - 1 do
@@ -1535,7 +1667,8 @@ begin
     C.Role := srCell;
     C.Name := FModel.Cell(FOrder[ARow], I);
     C.Description := FModel.ColumnTitle(I);
-    C.Bounds := RectF(ANode.Bounds.Left + ColumnLeft(I), ANode.Bounds.Top, FWidths[I], ANode.Bounds.Height);
+    C.Bounds := RectF(ANode.Bounds.Left + ColumnLeft(I) - ScrollX, ANode.Bounds.Top, FWidths[I],
+      ANode.Bounds.Height);
     ANode.Children.Add(C);
   end;
 end;
@@ -1563,7 +1696,7 @@ begin
     end;
     H.Actions := [saPress];
     H.OnAction := HeaderAction(I);
-    H.Bounds := RectF(AOrigin.X + ColumnLeft(I), AOrigin.Y, FWidths[I], TableHeaderHeight);
+    H.Bounds := RectF(AOrigin.X + ColumnLeft(I) - ScrollX, AOrigin.Y, FWidths[I], TableHeaderHeight);
     ANode.Children.Add(H);
   end;
 end;
@@ -1610,7 +1743,7 @@ var
 begin
   if (E.Button = mbLeft) and (E.Position.Y < TableHeaderHeight) then
   begin
-    D := DividerAt(E.Position.X);
+    D := DividerAt(E.Position.X + ScrollX);
     if D >= 0 then
     begin
       FResizing := D;
@@ -1631,7 +1764,7 @@ begin
   end;
   if (E.Position.Y < TableHeaderHeight) and (Window() <> nil) then
   begin
-    if DividerAt(E.Position.X) >= 0 then
+    if DividerAt(E.Position.X + ScrollX) >= 0 then
       Window().SetCursorShape(csResizeEW)
     else
       Window().SetCursorShape(csDefault);
