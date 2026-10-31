@@ -414,7 +414,32 @@ x86-64 CPU, one thread), 2026-10-31:
 | Rectangle clips snap to pixels; per-span glyph drawing in the editor | 88 ms | 361 ms
 | Sparse row clearing in the sweep; solid pixel-aligned rectangles as spans | 68 ms | 296 ms
 | Glyph coverage cache (D29) | 25 ms | 147 ms
+| Damage-limited caret updates, run cache, row-copy present | 16 ms | 91 ms
+| Tile-parallel bands (4 threads), cached highlighting, row copies | 15 ms | 33 ms
 |===
+
+Caret moves in the editor now cost 2 ms at 1280×800 and 5 ms at 4K.
+
+The M10 "video timeline" scene (`bench timeline`: a video view showing a
+new 1:1 frame every frame above a six-track timeline whose playhead moves
+every frame) runs at 7.4 ms per frame at 1920×1080 and 22 ms at
+3840×2160 (about 45 frames per second) on the container's four cores,
+software only.  The 60 frames per second target at 4K is left to the GPU
+renderer and to presenting video frames as separate layers (below).
+
+How it is done, briefly:
+
+* *Bands:* a large repaint is recorded once into a display list on the UI
+  thread and replayed on up to four threads, one horizontal band each
+  (`TWindow.RenderThreads`, `BandMinArea`).  Bands clip exactly as a
+  damage-limited repaint clips, so the pixels match a single-threaded
+  frame (tested against the goldens).  Bands are simpler than 64×64 tiles
+  with command binning and gave most of the benefit; binning is the next
+  step if the UI-thread recording becomes the bottleneck.
+* *Damage:* the window keeps one damage rectangle (the union of what was
+  invalidated); a list of rectangles would help when two distant small
+  areas change in the same frame.
+* *SIMD* has not been needed yet.
 
 == Presentation surfaces
 
@@ -498,6 +523,18 @@ through the display list would waste memory bandwidth.
   frame is ready, which invalidates only that widget's rectangle.
 
 == GPU renderer (M10)
+
+[NOTE]
+====
+Status (2026-10-31): not started.  The development container has no GPU
+(only Mesa's software `llvmpipe`), and the first GPU renderer is Metal,
+which needs a Mac to write and verify.  The software renderer meets the
+1080p target and reaches about 45 frames per second at 4K for the video
+timeline; the pieces a GPU renderer builds on exist: display lists
+(D3), recorded frames (band rendering), cached glyph masks (D29) ready to
+upload to an atlas, and video frames reaching the canvas as images that
+a GPU path can map to textures.
+====
 
 The GPU renderer is an alternative executor of the same display lists.
 

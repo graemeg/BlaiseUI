@@ -196,6 +196,12 @@ Working on `master` without interruption, as asked:
   yet.  The Win32 backend is written and passes semantic analysis for that
   target (`scripts/check-win32.sh`); UI Automation and OLE drag and drop
   are designed only.  See `platform-win32.adoc`.
+| M10 | Software performance done: a 1280×800 editor frame went from 654 ms
+  to 15 ms, 4K from 14.7 s to 33 ms; band rendering on four threads; the
+  glyph cache (D29); media widgets (`TVideoView`, `TTimelineView`) and
+  `examples/bench`, whose video-timeline scene runs at 7.4 ms (1080p) and
+  22 ms (4K).  The GPU renderer is not started (no GPU here; Metal first).
+  See "Performance plan" and "GPU renderer" in `rendering-design.adoc`.
 |===
 
 Several Blaise compiler issues were found; three are patched in
@@ -251,7 +257,24 @@ These are recorded in the overview's "Gaps and items to verify" table:
 * integrating the toolkit event loop with `async.fibers` and with the macOS
   run loop.
 
-== Next steps
+== Next steps (2026-10-31)
+
+Every roadmap milestone has been worked through; what remains needs the
+owner's machines or an upstream Blaise release:
+
+. On a Mac: run `examples/greeter` and `examples/ide` through the
+  checklists in `platform-cocoa.adoc` (input methods, VoiceOver), and the
+  arm64 Float32 golden difference noted in `blaise-patches/README.adoc`.
+. On a Linux desktop: Orca with the AT-SPI bridge
+  (`CUI_ATSPI=1` if accessibility is not already on), Wayland
+  text-input-v3 with IBus or Fcitx.
+. When Blaise generates Windows code: `scripts/check-win32.sh`, then the
+  checklist in `platform-win32.adoc`, then UI Automation.
+. The GPU renderer (Metal first), X11 input methods, the macOS global menu
+  bar, client-side decorations (`TWindowFrame`), `TImageView`.
+. Report the Blaise issues collected in `docs/blaise-patches/README.adoc`.
+
+== Earlier next steps (2026-10-30)
 
 . Graeme reviews the design and answers the questions above.  Update the
   documents with his decisions before writing code.
