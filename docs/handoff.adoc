@@ -188,6 +188,10 @@ Working on `master` without interruption, as asked:
   bar, combo box, tooltips, toolbar, tabs, splitter, list/tree/table
   views, dialogs, `TCodeEditor`; `examples/ide` (Mini IDE).  Missing:
   `TImageView`, `TScrollBar`, `TWindowFrame`, macOS global menu bar.
+| M8 | Done in code: pure-Blaise D-Bus client, AT-SPI2 bridge (tested over a
+  real bus, checked with gdbus), NSAccessibility bridge (cross-compiled).
+  Not yet tried with Orca or VoiceOver; see "Implementation status" in
+  `accessibility-design.adoc`.
 |===
 
 Several Blaise compiler issues were found; three are patched in

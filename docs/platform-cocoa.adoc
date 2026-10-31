@@ -111,6 +111,14 @@ Work through these in order; each depends on the ones before it.
   with `CUI_COCOA_IME=0` (the M3 path) and report what happened; the new
   routines are `View_InsertText`, `View_SetMarkedText` and
   `View_FirstRect` in `cui.platform.cocoa`.
+. *VoiceOver (M8, run `examples/greeter` or `examples/ide`).*  Turn on
+  VoiceOver (Cmd-F5).  VO-Right walks the controls in order and announces
+  each role and name ("Greet, button", "Shout, unchecked, check box",
+  "Name, text field"); VO-Space presses buttons and toggles check boxes;
+  moving focus with Tab is announced.  The VoiceOver cursor's rectangle
+  should sit on the control (screen coordinates from `El_Frame` in
+  `cui.toolkit.nsaccessibility`).  In the IDE, the menu bar items and the
+  list, tree and table rows should be readable.
 . *Wake channel.*  Not exercised by the demo; `InvokeLater` from a
   background thread posts an application-defined event (see
   `TCocoaWake.Wake`).

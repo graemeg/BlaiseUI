@@ -15,10 +15,12 @@ ideas.
 decided, what is pending), then `docs/README.adoc` and
 `docs/design-overview.adoc`.
 
-Status (2026-10-31): milestones M0–M7 are implemented (see "Implementation
+Status (2026-10-31): milestones M0–M8 are implemented (see "Implementation
 progress" in `docs/handoff.adoc`); the Cocoa backend is verified on macOS.
 Run everything with `pasbuild test` (Blaise compiler) from the root; the
-widget tests use the headless backend and golden images
+widget tests use the headless backend and golden images, and the D-Bus and
+AT-SPI tests use the bus in `DBUS_SESSION_BUS_ADDRESS` (start a private one
+with `dbus-daemon --session --fork --print-address`)
 (`CUI_UPDATE_GOLDEN=1` rewrites goldens: review them before committing).
 Before trusting a surprising result, check `docs/blaise-patches/README.adoc`
 for known compiler issues; after changing a unit's interface (a record's
