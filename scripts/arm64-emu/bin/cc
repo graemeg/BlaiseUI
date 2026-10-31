@@ -1,0 +1,46 @@
+#!/bin/bash
+# Blaise Canvas UI
+# Copyright (c) 2026 Graeme Geldenhuys
+# SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+#
+# Stands in for the C compiler Blaise runs with --assembler external and
+# --linker external: assembles its macOS arm64 output as Linux aarch64 and
+# links a static binary against the Linux-layout RTL objects in
+# $EMU_WORK/rtl.  Set up by scripts/arm64-emu.sh; not meant to be run alone.
+set -e
+D=$EMU_TOOLS; W=$EMU_WORK
+if [[ " $* " == *" -x assembler "* ]]; then
+  out=""; in=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -o) out="$2"; shift 2;;
+      -x) shift 2;;
+      -*) shift;;
+      *) in="$1"; shift;;
+    esac
+  done
+  python3 "$D/macho2elf.py" "$in" "$in.elf.s"
+  exec aarch64-linux-gnu-as -march=armv8.4-a -o "$out" "$in.elf.s"
+fi
+objs=(); out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2;;
+    *.s) python3 "$D/macho2elf.py" "$1" "$1.elf.s"
+         aarch64-linux-gnu-as -march=armv8.4-a -o "$1.o" "$1.elf.s"
+         objs+=("$1.o"); shift;;
+    */emu-rtl-cache/*) shift;;   # the Darwin RTL: replaced by $W/rtl
+    -*) shift;;
+    *) objs+=("$1"); shift;;
+  esac
+done
+aarch64-linux-gnu-as -o "$W/shim.o" "$D/shim.s"
+aarch64-linux-gnu-gcc -O2 -c -o "$W/darwin.o" "$D/darwin.c"
+all=("${objs[@]}" "$W"/rtl/*.o "$W/shim.o" "$W/darwin.o")
+# _sysconf -> sysconf, ___errno_location -> __errno_location, ...
+aarch64-linux-gnu-nm -u "${all[@]}" 2>/dev/null | awk '{print $NF}' | grep '^_' | sort -u |
+  while read -r u; do
+    if grep -qx -- "${u:1}" "$W/libc.syms"; then echo "$u ${u:1}"; fi
+  done > "$W/redefine.txt"
+for o in "${all[@]}"; do aarch64-linux-gnu-objcopy --redefine-syms="$W/redefine.txt" "$o"; done
+exec aarch64-linux-gnu-gcc -static -o "$out" "${all[@]}" -lpthread -lm

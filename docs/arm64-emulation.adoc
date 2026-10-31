@@ -1,0 +1,66 @@
+= Running macOS arm64 Code on Linux
+:toc: left
+:sectnums:
+
+`scripts/arm64-emu.sh` runs the code Blaise generates for `macos-arm64` on
+a Linux x86_64 machine under qemu.  It exists to reproduce Mac-only
+failures (arm64 code generation) in a cloud session, where no Mac is
+available.
+
+== Usage
+
+[source,sh]
+----
+scripts/arm64-emu.sh setup              # qemu-user, aarch64 cross binutils/gcc (apt)
+PASBUILD_COMPILER=~/blaise-pre/blaise scripts/arm64-emu.sh test graphics
+scripts/arm64-emu.sh build --source X.pas --unit-path ... --output X
+scripts/arm64-emu.sh run X
+----
+
+`test <module>` compiles the module's `testrunner.pas` with every module's
+`src/main/pascal` on the unit path, writes `target/TestRunnerArm64` and runs
+it from `target/` (golden images resolve as under PasBuild); test-runner
+options such as `--verbose` and `--suite` are not passed through, so run
+`scripts/arm64-emu.sh run target/TestRunnerArm64 --verbose` from the
+module directory for those.  Work files go to `$CUI_ARM64_EMU_DIR` (default
+`~/.cache/cui-arm64-emu`); the RTL is rebuilt when the compiler changes.
+
+== How it works
+
+Blaise lists `linux-arm64` as a target but cannot generate code for it yet.
+The script therefore:
+
+. compiles for `macos-arm64` with `--assembler external --linker external`,
+  with `scripts/arm64-emu/bin/cc` first on the `PATH` as the "C compiler";
+. rewrites each unit's Mach-O-syntax assembly as GNU ELF assembly
+  (`macho2elf.py`: sections, `@PAGE`/`@PAGEOFF`, weak definitions, libc's
+  leading underscore, duplicate weak bodies);
+. builds the RTL the same way but with the Linux layout and errno leaves
+  (`rtl.platform.layout.linux`, `runtime.errno.linux`) in place of the
+  Darwin ones;
+. links statically against glibc for aarch64, with `shim.s` and `darwin.c`
+  standing in for the remaining Darwin pieces: thread variables (Darwin TLV
+  descriptors, given a per-thread copy each), `__getdirentries64`
+  (`getdents64`), the layout constants, and `stat` (converted to the x86-64
+  arrangement the Linux layout describes).
+
+The machine code of the program and of the toolkit is exactly what the Mac
+runs.  What differs is the RTL's OS layer and the C library, so a failure
+that reproduces here is a code-generation problem, and one that does not
+points at the Mac's environment (stale objects, a different compiler build,
+libSystem).
+
+== Results and limits
+
+Decision:: Keep the emulation as a developer script, not a PasBuild goal.
+Alternatives rejected:: Translating the Darwin RTL objects (Mach-O to ELF
+object conversion is not supported by the available tools); waiting for a
+`linux-arm64` code generator.
+Rationale:: It needs a compiler, apt packages and qemu, and only matters
+when a Mac result disagrees with Linux.
+
+On 2026-10-31, with Blaise `master` at `5fd1b51`, the core (43), graphics
+(22), text (31), toolkit (7) and widgets (88, 5 ignored) suites pass under
+emulation.  The platform suite (D-Bus, Wayland, X11) is not run: it needs
+the Linux services and would test the Linux backends, not the Mac's.
+Cocoa code cannot run here.

@@ -22,6 +22,8 @@ widget tests use the headless backend and golden images, and the D-Bus and
 AT-SPI tests use the bus in `DBUS_SESSION_BUS_ADDRESS` (start a private one
 with `dbus-daemon --session --fork --print-address`)
 (`CUI_UPDATE_GOLDEN=1` rewrites goldens: review them before committing).
+To reproduce a Mac-only (arm64) failure on Linux, use
+`scripts/arm64-emu.sh` (`docs/arm64-emulation.adoc`).
 Before trusting a surprising result, check `docs/blaise-patches/README.adoc`
 for known compiler issues; after changing a unit's interface (a record's
 fields, a class's fields), delete every module's `target/` before testing,

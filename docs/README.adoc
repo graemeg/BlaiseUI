@@ -59,6 +59,9 @@ link:platform-x11.adoc[X11 Backend Status]
 | Compiler issues found while writing the toolkit, with reproductions,
   patches and workarounds.
 
+| link:arm64-emulation.adoc[Running macOS arm64 Code on Linux]
+| Reproducing Mac-only (arm64 code generation) failures under qemu.
+
 | link:testing-design.adoc[Testing]
 | Unit, conformance, golden-image and headless widget tests, determinism
   requirements, and developer tooling.
