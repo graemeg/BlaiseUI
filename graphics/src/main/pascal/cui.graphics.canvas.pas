@@ -100,6 +100,7 @@ type
       ARule: TFillRule);
     procedure ClipToMask(APath: TPath; ARule: TFillRule);
     function FillRectFast(const R: TRectF; const APaint: TPaint): Boolean;
+    function BlitImage(AImage: TImage; const ADest: TRectF; const AImgToDevice: TMatrix2D): Boolean;
   public
     constructor Create(ATarget: TPixelBuffer; AScale: Float32 = 1);
     { ICanvas }
@@ -756,6 +757,62 @@ begin
   CompositeLayer(T, Layer, 0, 0);
 end;
 
+{ An image drawn at its own pixel size on whole device pixels (video
+  frames, cached thumbnails) is a row copy, or a row blend when it has
+  transparency: every destination pixel centre falls exactly on a source
+  pixel centre, where both samplings return that pixel. }
+function TSoftwareCanvas.BlitImage(AImage: TImage; const ADest: TRectF; const AImgToDevice: TMatrix2D): Boolean;
+var
+  M: TMatrix2D;
+  DR: TRectF;
+  B: TRectI;
+  OX, OY, X, Y: Int32;
+  Src: TPixelBuffer;
+  S, D: ^UInt32;
+  V, Px: UInt32;
+begin
+  Result := False;
+  M := AImgToDevice;
+  if (FState.Mask <> nil) or (M.A <> 1) or (M.D <> 1) or (M.B <> 0) or (M.C <> 0)
+    or (M.E <> Float32(FloorI(M.E))) or (M.F <> Float32(FloorI(M.F))) then
+    Exit;
+  DR := FState.Matrix.TransformRect(ADest);
+  if (DR.Left <> Float32(FloorI(DR.Left))) or (DR.Top <> Float32(FloorI(DR.Top)))
+    or (DR.Right() <> Float32(FloorI(DR.Right()))) or (DR.Bottom() <> Float32(FloorI(DR.Bottom()))) then
+    Exit;
+  OX := FloorI(M.E);
+  OY := FloorI(M.F);
+  Src := AImage.Pixels;
+  B := TRectI.FromEdges(FloorI(DR.Left), FloorI(DR.Top), FloorI(DR.Right()), FloorI(DR.Bottom()))
+    .Intersect(FState.Clip).Intersect(FTarget.Bounds()).Intersect(RectI(OX, OY, Src.Width, Src.Height));
+  Result := True;
+  if AImage.Opaque then
+  begin
+    for Y := B.Top to B.Top + B.Height - 1 do
+      FTarget.CopyRow(Src, B.Left - OX, Y - OY, B.Left, Y, B.Width);
+    Exit;
+  end;
+  for Y := B.Top to B.Top + B.Height - 1 do
+  begin
+    S := Src.RowPtr(Y - OY) + (B.Left - OX) * 4;
+    D := FTarget.RowPtr(Y) + B.Left * 4;
+    for X := 0 to B.Width - 1 do
+    begin
+      V := S^;
+      if (V shr 24) = 255 then
+        D^ := V
+      else if V <> 0 then
+      begin
+        Px := D^;
+        BlendPixel(Px, V, bmSrcOver);
+        D^ := Px;
+      end;
+      S := S + 4;
+      D := D + 4;
+    end;
+  end;
+end;
+
 procedure TSoftwareCanvas.DrawImage(AImage: TImage; const ASrc, ADest: TRectF; ASampling: TSampling);
 var
   ImgToLogical, ImgToDevice, Inv: TMatrix2D;
@@ -769,6 +826,8 @@ begin
     .Multiply(TMatrix2D.Translation(ADest.Left, ADest.Top));
   ImgToDevice := ImgToLogical.Multiply(FState.Matrix);
   if not ImgToDevice.Invert(Inv) then
+    Exit;
+  if BlitImage(AImage, ADest, ImgToDevice) then
     Exit;
   P := TPath.Create();
   P.AddRect(ADest);

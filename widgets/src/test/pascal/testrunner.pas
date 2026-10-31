@@ -19,7 +19,8 @@ uses
   cui.widgets.views.tests,
   cui.widgets.dialogs.tests,
   cui.widgets.codeedit.tests,
-  cui.widgets.atspi.tests;
+  cui.widgets.atspi.tests,
+  cui.widgets.media.tests;
 
 begin
   Halt(RunAll());

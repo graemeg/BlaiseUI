@@ -63,6 +63,9 @@ type
     procedure Compose(const AText: string; ACaret: Int32);
     { What the window last told the platform about text input. }
     function TextInputState(): TTextInputState;
+    { The rectangles presented by the last frame (device pixels). }
+    function LastDamageBounds(): TRectI;
+    function LastDamageArea(): Int64;
     procedure PressKey(AKey: TKeyCode; AModifiers: TModifiers);
     procedure PressChar(const AChar: string; AModifiers: TModifiers);
     procedure Resize(AWidth, AHeight: Float32);
@@ -203,6 +206,31 @@ procedure TTestDriver.Compose(const AText: string; ACaret: Int32);
 begin
   Headless().InjectComposition(AText, ACaret);
   FPlatform.ProcessPending();
+end;
+
+function TTestDriver.LastDamageBounds(): TRectI;
+var
+  I: Int;
+begin
+  Result := RectI(0, 0, 0, 0);
+  for I := 0 to Headless().LastDamageCount() - 1 do
+    if I = 0 then
+      Result := Headless().LastDamage(I)
+    else
+      Result := Result.Union(Headless().LastDamage(I));
+end;
+
+function TTestDriver.LastDamageArea(): Int64;
+var
+  I: Int;
+  R: TRectI;
+begin
+  Result := 0;
+  for I := 0 to Headless().LastDamageCount() - 1 do
+  begin
+    R := Headless().LastDamage(I);
+    Result := Result + Int64(R.Width) * R.Height;
+  end;
 end;
 
 function TTestDriver.TextInputState(): TTextInputState;

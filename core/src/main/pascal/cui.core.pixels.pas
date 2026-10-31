@@ -47,6 +47,9 @@ type
     procedure Blit(ASrc: TPixelBuffer; AX, AY: Int32);
     { Copy the rectangle R of ASrc (same coordinates) into this buffer. }
     procedure CopyRectFrom(ASrc: TPixelBuffer; const R: TRectI);
+    { Copy ACount pixels of row ASrcY of ASrc from ASrcX to (ADstX, ADstY);
+      the caller keeps both ranges inside the buffers. }
+    procedure CopyRow(ASrc: TPixelBuffer; ASrcX, ASrcY, ADstX, ADstY, ACount: Int32);
     property Width: Int32 read FWidth;
     property Height: Int32 read FHeight;
   end;
@@ -191,15 +194,22 @@ begin
       FPixels[Int(Y + AY) * FWidth + X + AX] := ASrc.FPixels[Int(Y) * ASrc.FWidth + X];
 end;
 
+procedure TPixelBuffer.CopyRow(ASrc: TPixelBuffer; ASrcX, ASrcY, ADstX, ADstY, ACount: Int32);
+begin
+  if ACount > 0 then
+    Move(ASrc.FPixels[Int(ASrcY) * ASrc.FWidth + ASrcX], FPixels[Int(ADstY) * FWidth + ADstX], Int(ACount) * 4);
+end;
+
 procedure TPixelBuffer.CopyRectFrom(ASrc: TPixelBuffer; const R: TRectI);
 var
   C: TRectI;
-  X, Y: Int32;
+  Y: Int32;
 begin
   C := R.Intersect(Bounds()).Intersect(ASrc.Bounds());
+  if C.IsEmpty() then
+    Exit;
   for Y := C.Top to C.Top + C.Height - 1 do
-    for X := C.Left to C.Left + C.Width - 1 do
-      FPixels[Int(Y) * FWidth + X] := ASrc.FPixels[Int(Y) * ASrc.FWidth + X];
+    Move(ASrc.FPixels[Int(Y) * ASrc.FWidth + C.Left], FPixels[Int(Y) * FWidth + C.Left], Int(C.Width) * 4);
 end;
 
 end.

@@ -25,6 +25,7 @@ type
   private
     FPixels: TPixelBuffer;
     FScale: Float32;
+    FOpaque: Boolean;
   public
     constructor Create(AWidth, AHeight: Int32; AScale: Float32 = 1);
     constructor CreateFrom(APixels: TPixelBuffer; AScale: Float32 = 1);
@@ -34,6 +35,9 @@ type
     function LogicalSize(): TSizeF;
     property Pixels: TPixelBuffer read FPixels;
     property Scale: Float32 read FScale;
+    { Set by a caller that knows every pixel is opaque (video frames):
+      unscaled draws then copy rows without looking at alpha. }
+    property Opaque: Boolean read FOpaque write FOpaque;
   end;
 
   TAlphaMask = class
