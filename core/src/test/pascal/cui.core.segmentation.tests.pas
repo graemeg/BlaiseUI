@@ -15,7 +15,7 @@ interface
 
 uses
   blaise.testing, SysUtils, cui.core.bytes, cui.core.deflate, cui.core.unicodedata,
-  cui.core.segmentation;
+  cui.core.segmentation, cui.core.bidi;
 
 type
   TLineArray = array of string;
@@ -27,6 +27,8 @@ type
     procedure TestLineBreakConformance;
     procedure TestGraphemeOffsets;
     procedure TestPropertyLookups;
+    procedure TestBidiConformance;
+    procedure TestBidiSimple;
   end;
 
 { The path of a file in the repository's data/unicode directory. }
@@ -258,6 +260,138 @@ begin
   AssertTrue('paren open', BracketOf($28, Pair) = btOpen);
   AssertEquals('paren pair', UInt32($29), Pair);
   AssertEquals('mirror <', UInt32($3E), MirrorOf($3C));
+end;
+
+{ Split S at ASep. }
+function SplitFields(const S: string; ASep: UInt8): TLineArray;
+var
+  I, Start, N: Int;
+begin
+  SetLength(Result, 0);
+  N := 0;
+  Start := 0;
+  for I := 0 to Length(S) do
+    if (I = Length(S)) or (S[I] = ASep) then
+    begin
+      SetLength(Result, N + 1);
+      Result[N] := Copy(S, Start, I - Start);
+      N := N + 1;
+      Start := I + 1;
+    end;
+end;
+
+function Words(const S: string): TLineArray;
+var
+  I, Start, N: Int;
+begin
+  SetLength(Result, 0);
+  N := 0;
+  I := 0;
+  while I < Length(S) do
+  begin
+    while (I < Length(S)) and (S[I] = 32) do
+      I := I + 1;
+    if I >= Length(S) then
+      Break;
+    Start := I;
+    while (I < Length(S)) and (S[I] <> 32) do
+      I := I + 1;
+    SetLength(Result, N + 1);
+    Result[N] := Copy(S, Start, I - Start);
+    N := N + 1;
+  end;
+end;
+
+function DecimalValue(const S: string): Int;
+var
+  I: Int;
+begin
+  Result := 0;
+  for I := 0 to Length(S) - 1 do
+    Result := Result * 10 + (S[I] - Ord('0'));
+end;
+
+procedure TSegmentationTests.TestBidiConformance;
+var
+  Lines, F, W: TLineArray;
+  Cps: TCodepoints;
+  Levels, LL: TBidiLevels;
+  Order: TBidiIndices;
+  Para: UInt8;
+  I, K, Cases, Failed, Dir: Int;
+  Bad: Boolean;
+  FirstBad, Got: string;
+begin
+  Lines := GzipLines(UnicodeDataFile('BidiCharacterTest.txt.gz'));
+  Cases := 0;
+  Failed := 0;
+  FirstBad := '';
+  for I := 0 to Length(Lines) - 1 do
+  begin
+    if (Length(Lines[I]) = 0) or (Lines[I][0] = Ord('#')) then
+      Continue;
+    F := SplitFields(Lines[I], Ord(';'));
+    if Length(F) < 5 then
+      Continue;
+    W := Words(F[0]);
+    SetLength(Cps, Length(W));
+    for K := 0 to Length(W) - 1 do
+      Cps[K] := HexValue(W[K], 0, Length(W[K]));
+    Dir := DecimalValue(F[1]);
+    Cases := Cases + 1;
+    Levels := ResolveBidiLevels(Cps, TBidiDirection(Dir), Para);
+    LL := LineLevels(Cps, Levels, 0, Length(Cps), Para);
+    Bad := Int(Para) <> DecimalValue(F[2]);
+    W := Words(F[3]);
+    for K := 0 to Length(W) - 1 do
+      if W[K] = 'x' then
+      begin
+        if LL[K] <> BidiRemoved then Bad := True;
+      end
+      else if Int(LL[K]) <> DecimalValue(W[K]) then
+        Bad := True;
+    Order := VisualOrder(LL);
+    W := Words(F[4]);
+    if Length(W) <> Length(Order) then
+      Bad := True
+    else
+      for K := 0 to Length(W) - 1 do
+        if Int(Order[K]) <> DecimalValue(W[K]) then
+          Bad := True;
+    if Bad then
+    begin
+      Failed := Failed + 1;
+      if Failed <= 10 then
+      begin
+        Got := '';
+        for K := 0 to Length(LL) - 1 do
+          Got := Got + ' ' + IntToStr(LL[K]);
+        FirstBad := FirstBad + LineEnding + Lines[I] + LineEnding + '  got para '
+          + IntToStr(Para) + ' levels' + Got;
+      end;
+    end;
+  end;
+  AssertTrue('cases', Cases > 90000);
+  AssertEquals('bidi failures of ' + IntToStr(Cases) + FirstBad, 0, Failed);
+end;
+
+procedure TSegmentationTests.TestBidiSimple;
+var
+  Offs: TCodepoints;
+  Cps: TCodepoints;
+  Levels: TBidiLevels;
+  Order: TBidiIndices;
+  Para: UInt8;
+begin
+  { "ab " + alef bet }
+  Cps := DecodeCodepoints('ab אב', Offs);
+  Levels := ResolveBidiLevels(Cps, bdAuto, Para);
+  AssertEquals('para', 0, Int(Para));
+  AssertEquals('alef level', 1, Int(Levels[3]));
+  Order := VisualOrder(LineLevels(Cps, Levels, 0, Length(Cps), Para));
+  AssertEquals('visual 3', 4, Int(Order[3]));
+  AssertEquals('visual 4', 3, Int(Order[4]));
+  AssertTrue('needs bidi', NeedsBidi(Cps));
 end;
 
 initialization
