@@ -81,3 +81,20 @@ begin
     end);
 end;
 ----
+
+== Related tooling: PasBuild unit paths for Blaise modules
+
+*Status:* open (PasBuild); worked around.
+
+For a module dependency PasBuild adds the dependency's `target/units` to
+the unit path.  Blaise compiles every unit from source and leaves nothing
+there, so a dependent module cannot find the dependency's units.  Each
+module's `project.xml` therefore also lists its dependencies' source
+directories under `<unitPaths>`, as Blaise's own stdlib module does.
+
+== Default value of a set parameter
+
+*Status:* language limitation; worked around.
+
+A parameter default must be a literal or named constant, and `[]` is not
+accepted (`AModifiers: TModifiers = []`).  Use an overload instead.
