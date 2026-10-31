@@ -255,8 +255,8 @@ end;
 
 procedure TDBusWriter.Sig(const S: string);
 begin
-  { Only top-level values (outside arrays, structs and variants) add to
-    the body signature; containers add their own signature when opened. }
+  { Values outside arrays and variants add to the body signature; arrays
+    and variants add their own signature when opened. }
   if FSigDepth = 0 then
     FSig := FSig + S;
 end;
@@ -426,26 +426,29 @@ begin
   PutU32At(LenAt, UInt32(FData.Count - Start));
 end;
 
+{ Structs and dict entries record their brackets; their members record
+  themselves.  Inside arrays and variants nothing is recorded, since the
+  container's signature was given when it was opened. }
 procedure TDBusWriter.BeginStruct();
 begin
   Pad(8);
-  FSigDepth := FSigDepth + 1;
+  Sig('(');
 end;
 
 procedure TDBusWriter.EndStruct();
 begin
-  FSigDepth := FSigDepth - 1;
+  Sig(')');
 end;
 
 procedure TDBusWriter.BeginDictEntry();
 begin
   Pad(8);
-  FSigDepth := FSigDepth + 1;
+  Sig('{');
 end;
 
 procedure TDBusWriter.EndDictEntry();
 begin
-  FSigDepth := FSigDepth - 1;
+  Sig('}');
 end;
 
 procedure TDBusWriter.BeginVariant(const AValueSig: string);

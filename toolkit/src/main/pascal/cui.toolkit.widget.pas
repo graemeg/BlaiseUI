@@ -296,6 +296,14 @@ type
     property Platform: IPlatform read FPlatform;
   end;
 
+  TApplicationHook = reference to procedure(AApp: TApplication);
+
+var
+  { Run before an application's event loop starts.  Units such as the
+    accessibility bridges install themselves here, so linking one is
+    enough to enable it. }
+  ApplicationStarting: TApplicationHook;
+
 { The most recently created application. }
 function Application(): TApplication;
 
@@ -1647,6 +1655,8 @@ end;
 
 procedure TApplication.Run();
 begin
+  if Assigned(ApplicationStarting) then
+    ApplicationStarting(Self);
   FPlatform.Run(nil);
 end;
 

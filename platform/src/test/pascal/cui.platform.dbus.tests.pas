@@ -162,6 +162,7 @@ begin
   W.EndArray();
   W.EndStruct();
   W.WriteByte(99);
+  AssertEquals('struct signature', '(sa(ii))y', W.Signature);
   B := W.Bytes();
   R := TDBusReader.Create(B, 0, Length(B));
   R.Skip('(sa(ii))');
