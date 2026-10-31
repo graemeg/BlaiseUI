@@ -61,6 +61,11 @@ when a Mac result disagrees with Linux.
 
 On 2026-10-31, with Blaise `master` at `5fd1b51`, the core (43), graphics
 (22), text (31), toolkit (7) and widgets (88, 5 ignored) suites pass under
-emulation.  The platform suite (D-Bus, Wayland, X11) is not run: it needs
+emulation; with the `8d80636a` bundle, graphics and widgets were rechecked
+and pass.  The emulation did not reproduce the 116-pixel clip difference
+seen on the Mac: that was the arm64 assembler encoding `stp d0, d1` as
+`stp x0, x1`, and the script assembles with GNU as, which encodes the
+instruction correctly.  A bug in Blaise's own assembler is therefore out of
+its reach.  The platform suite (D-Bus, Wayland, X11) is not run: it needs
 the Linux services and would test the Linux backends, not the Mac's.
 Cocoa code cannot run here.
