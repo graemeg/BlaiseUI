@@ -1,0 +1,332 @@
+{
+  Blaise Canvas UI
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+
+{ Tests for tooltips, toolbars, tabs, splitters and the model/views. }
+
+unit cui.widgets.views.tests;
+
+interface
+
+uses
+  blaise.testing, SysUtils,
+  cui.core.geometry, cui.core.colour,
+  cui.graphics.golden,
+  cui.platform, cui.platform.events, cui.platform.headless,
+  cui.toolkit.types, cui.toolkit.command, cui.toolkit.widget, cui.toolkit.layouts,
+  cui.toolkit.testing,
+  cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.views;
+
+type
+  TViewsWindow = class(TWindow)
+  public
+    Tools: TToolBar;
+    SaveButton: TToolButton;
+    Split: TSplitter;
+    Tree: TTreeView;
+    Tabs: TTabControl;
+    List: TListView;
+    ListModel: TStringListModel;
+    Table: TTableView;
+    TableModel: TStringTableModel;
+    SaveCommand: TCommand;
+    Saves: Int;
+    Activations: string;
+    Src, Main, Widgets: TTreeItem;
+    constructor Create(AApp: TApplication);
+  end;
+
+  TViewsTests = class(TTestCase)
+  private
+    FPlatform: THeadlessPlatform;
+    FApp: TApplication;
+    FWin: TViewsWindow;
+    function NewDriver(): TTestDriver;
+  published
+    procedure TestTooltipAppearsAfterDelay;
+    procedure TestTooltipDoesNotEatClicks;
+    procedure TestTabsSwitchPages;
+    procedure TestSplitterDragAndKeys;
+    procedure TestListSelectionAndScrolling;
+    procedure TestListMultiSelection;
+    procedure TestListVirtualSemantics;
+    procedure TestListFollowsModel;
+    procedure TestTreeExpandCollapse;
+    procedure TestTableSortAndResize;
+    procedure TestGoldenViews;
+  end;
+
+implementation
+
+constructor TViewsWindow.Create(AApp: TApplication);
+var
+  Col, Left: TVBox;
+  I: Int;
+begin
+  inherited Create(AApp, 'Views', 560, 380);
+  SaveCommand := TCommand.Create('Save', TShortcut.Char('s'));
+  SaveCommand.Triggered.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then Self.Saves := Self.Saves + 1;
+    end);
+  AddCommand(SaveCommand);
+  Col := TVBox.Create(nil);
+  Tools := TToolBar.Create(Col);
+  SaveButton := Tools.AddCommand(SaveCommand);
+  Tools.AddSeparator();
+  Tools.AddButton('Run');
+  Split := TSplitter.Create(Col);
+  Split.AccessibleName := 'Sidebar';
+  Split.Position := 180;
+  Left := TVBox.Create(Split);
+  Tree := TTreeView.Create(Left);
+  Tree.AccessibleName := 'Files';
+  Src := Tree.AddRoot('src');
+  Main := Src.Add('main.pas');
+  Widgets := Src.Add('widgets');
+  Widgets.Add('button.pas');
+  Widgets.Add('edit.pas');
+  Tree.AddRoot('docs').Add('README.adoc');
+  Tree.AddRoot('project.xml');
+  Tree.ItemsChanged();
+  Tabs := TTabControl.Create(Split);
+  ListModel := TStringListModel.Create();
+  for I := 1 to 100 do
+    ListModel.Add('Item ' + IntToStr(I));
+  List := TListView.Create(nil);
+  List.AccessibleName := 'Items';
+  List.Model := ListModel;
+  List.Activated.Connect(procedure [Weak Self] (ARow: Int)
+    begin
+      if Self <> nil then Self.Activations := Self.Activations + IntToStr(ARow) + ';';
+    end);
+  Tabs.AddTab('List', List);
+  TableModel := TStringTableModel.Create(['Name', 'Size', 'Kind']);
+  TableModel.AddRow(['widget.pas', '42', 'unit']);
+  TableModel.AddRow(['Alpha.pas', '7', 'unit']);
+  TableModel.AddRow(['project.xml', '3', 'build']);
+  TableModel.AddRow(['beta.pas', '19', 'unit']);
+  Table := TTableView.Create(nil);
+  Table.AccessibleName := 'Files table';
+  Table.Model := TableModel;
+  Tabs.AddTab('Table', Table);
+  SetRoot(Col);
+end;
+
+function TViewsTests.NewDriver(): TTestDriver;
+begin
+  FPlatform := THeadlessPlatform.Create(1);
+  FApp := TApplication.Create(FPlatform);
+  FWin := TViewsWindow.Create(FApp);
+  Result := TTestDriver.Create(FWin, FPlatform);
+  Result.Show();
+end;
+
+procedure TViewsTests.TestTooltipAppearsAfterDelay;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  D.MoveTo(FWin.SaveButton.WindowBounds().Center());
+  AssertTrue('not yet', FWin.CurrentTooltip() = nil);
+  D.AdvanceTime(700);
+  AssertTrue('shown', FWin.CurrentTooltip() <> nil);
+  AssertEquals('Save (Ctrl+S)', FWin.CurrentTooltip().Text());
+  AssertTrue('described', D.Exists(srTooltip, 'Save (Ctrl+S)'));
+  D.MoveTo(FWin.Tabs.WindowBounds().Center());
+  AssertTrue('hidden when the pointer moves on', FWin.CurrentTooltip() = nil);
+  AssertEquals(0, FWin.PopupCount());
+end;
+
+procedure TViewsTests.TestTooltipDoesNotEatClicks;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  D.MoveTo(FWin.SaveButton.WindowBounds().Center());
+  D.AdvanceTime(700);
+  AssertTrue(FWin.CurrentTooltip() <> nil);
+  D.ClickAt(FWin.SaveButton.WindowBounds().Center());
+  AssertEquals('the click reached the button', 1, FWin.Saves);
+  AssertTrue('tooltip gone', FWin.CurrentTooltip() = nil);
+end;
+
+procedure TViewsTests.TestTabsSwitchPages;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  AssertTrue('list visible', FWin.List.Visible);
+  AssertTrue('table hidden', not FWin.Table.Visible);
+  D.Perform(srTab, 'Table', saPress);
+  AssertEquals(1, FWin.Tabs.Current);
+  AssertTrue('table visible', FWin.Table.Visible);
+  AssertTrue('list hidden', not FWin.List.Visible);
+  AssertTrue('selected tab', ssSelected in D.Find(srTab, 'Table').States);
+  D.Focus(srTable, 'Files table');
+  D.PressKey(kcTab, [mdControl]);
+  AssertEquals('Ctrl+Tab from inside a page', 0, FWin.Tabs.Current);
+end;
+
+procedure TViewsTests.TestSplitterDragAndKeys;
+var
+  D: TTestDriver;
+  H: TPointF;
+begin
+  D := NewDriver();
+  H := PointF(FWin.Split.WindowBounds().Left + 183, FWin.Split.WindowBounds().Center().Y);
+  D.Drag(H, PointF(H.X + 60, H.Y));
+  AssertEquals('dragged', Float64(240), Float64(FWin.Split.Position), 0);
+  AssertEquals('left pane follows', Float64(240), Float64(FWin.Tree.Parent.Bounds.Width), 0);
+  D.Focus(srSeparator, 'Sidebar');
+  D.PressKey(kcLeft, [mdShift]);
+  AssertEquals(Float64(190), Float64(FWin.Split.Position), 0);
+  D.PressKey(kcHome, []);
+  AssertEquals('minimum pane size', Float64(40), Float64(FWin.Split.Position), 0);
+end;
+
+procedure TViewsTests.TestListSelectionAndScrolling;
+var
+  D: TTestDriver;
+  B: TRectF;
+begin
+  D := NewDriver();
+  B := FWin.List.WindowBounds();
+  D.ClickAt(PointF(B.Left + 40, B.Top + 24 * 3 + 12));
+  AssertEquals('row 3 selected', 3, FWin.List.CurrentRow());
+  D.PressKey(kcDown, []);
+  AssertEquals(4, FWin.List.CurrentRow());
+  D.PressKey(kcEnd, []);
+  AssertEquals(99, FWin.List.CurrentRow());
+  AssertTrue('scrolled to the end', FWin.List.ScrollY > 2000);
+  D.PressKey(kcHome, []);
+  AssertEquals('back to the top', Float64(0), Float64(FWin.List.ScrollY), 0);
+  D.Scroll(B.Center(), 100);
+  AssertEquals('wheel', Float64(100), Float64(FWin.List.ScrollY), 0);
+  D.PressKey(kcEnter, []);
+  D.ClickAt(PointF(B.Left + 40, B.Top + 12), 2);
+  AssertEquals('Enter and double-click activate', '0;4;', FWin.Activations);
+end;
+
+procedure TViewsTests.TestListMultiSelection;
+var
+  D: TTestDriver;
+  B: TRectF;
+begin
+  D := NewDriver();
+  FWin.List.SelectionMode := smMulti;
+  B := FWin.List.WindowBounds();
+  D.ClickAt(PointF(B.Left + 40, B.Top + 24 * 1 + 12));
+  D.PressKey(kcDown, [mdShift]);
+  D.PressKey(kcDown, [mdShift]);
+  AssertEquals('range of three', 3, FWin.List.Selection.SelectedCount());
+  AssertTrue(FWin.List.Selection.IsSelected(3));
+  D.PressKey(kcSpace, []);
+  AssertEquals('space toggles the current row', 2, FWin.List.Selection.SelectedCount());
+end;
+
+procedure TViewsTests.TestListVirtualSemantics;
+var
+  D: TTestDriver;
+  N: TSemanticNode;
+begin
+  D := NewDriver();
+  N := D.Find(srList, 'Items');
+  AssertEquals('100 items', N.Value);
+  AssertTrue('only visible rows are nodes', N.Children.Count < 20);
+  AssertTrue(D.Exists(srListItem, 'Item 1'));
+  AssertTrue('not item 90', not D.Exists(srListItem, 'Item 90'));
+  D.Perform(srListItem, 'Item 3', saPress);
+  AssertEquals('row action selects and activates', 2, FWin.List.CurrentRow());
+  AssertEquals('2;', FWin.Activations);
+end;
+
+procedure TViewsTests.TestListFollowsModel;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FWin.ListModel.Insert(0, 'First');
+  D.RunFrames(1);
+  AssertTrue(D.Exists(srListItem, 'First'));
+  FWin.ListModel.SetText(0, 'Renamed');
+  D.RunFrames(1);
+  AssertTrue(D.Exists(srListItem, 'Renamed'));
+  FWin.ListModel.Clear();
+  D.RunFrames(1);
+  AssertEquals('0 items', D.Find(srList, 'Items').Value);
+end;
+
+procedure TViewsTests.TestTreeExpandCollapse;
+var
+  D: TTestDriver;
+  B: TRectF;
+begin
+  D := NewDriver();
+  AssertTrue('collapsed at first', not D.Exists(srTreeItem, 'main.pas'));
+  B := FWin.Tree.WindowBounds();
+  D.ClickAt(PointF(B.Left + 10, B.Top + 12));
+  AssertTrue('expander opens src', FWin.Src.Expanded);
+  AssertTrue(D.Exists(srTreeItem, 'main.pas'));
+  AssertTrue(ssExpanded in D.Find(srTreeItem, 'src').States);
+  D.Perform(srTreeItem, 'widgets', saFocus);
+  D.Focus(srTree, 'Files');
+  D.PressKey(kcRight, []);
+  AssertTrue('Right expands', FWin.Widgets.Expanded);
+  D.PressKey(kcRight, []);
+  AssertEquals('Right again moves to the first child', 'button.pas', FWin.Tree.SelectedItem().Text);
+  D.PressKey(kcLeft, []);
+  AssertEquals('Left moves to the parent', 'widgets', FWin.Tree.SelectedItem().Text);
+  D.PressKey(kcLeft, []);
+  AssertTrue('Left collapses', not FWin.Widgets.Expanded);
+  D.PressKey(kcLeft, []);
+  D.PressKey(kcLeft, []);
+  AssertTrue('src collapsed', not FWin.Src.Expanded);
+  AssertEquals('selection kept on src', 'src', FWin.Tree.SelectedItem().Text);
+end;
+
+procedure TViewsTests.TestTableSortAndResize;
+var
+  D: TTestDriver;
+  B: TRectF;
+begin
+  D := NewDriver();
+  D.Perform(srTab, 'Table', saPress);
+  B := FWin.Table.WindowBounds();
+  D.ClickAt(PointF(B.Left + 30, B.Top + 12));
+  AssertEquals('sorted by Name', 0, FWin.Table.SortColumn);
+  AssertEquals('case-insensitive order', 'Alpha.pas', FWin.TableModel.Cell(FWin.Table.ModelRow(0), 0));
+  AssertEquals('widget.pas', FWin.TableModel.Cell(FWin.Table.ModelRow(3), 0));
+  D.ClickAt(PointF(B.Left + 30, B.Top + 12));
+  AssertEquals('descending', 'widget.pas', FWin.TableModel.Cell(FWin.Table.ModelRow(0), 0));
+  AssertTrue('rows have cells', D.Find(srRow, 'widget.pas').Children.Count = 3);
+  D.Drag(PointF(B.Left + 120, B.Top + 12), PointF(B.Left + 170, B.Top + 12));
+  AssertEquals('column resized', Float64(170), Float64(FWin.Table.ColumnWidth(0)), 0);
+end;
+
+procedure TViewsTests.TestGoldenViews;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  D.Perform(srTreeItem, 'src', saPress);
+  FWin.Tree.SetExpanded(FWin.Src, True);
+  FWin.Tree.SetExpanded(FWin.Widgets, True);
+  D.Perform(srTab, 'Table', saPress);
+  FWin.Table.SortBy(1, False);
+  D.Focus(srTable, 'Files table');
+  D.PressKey(kcDown, []);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'views', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+initialization
+  RegisterTest(TViewsTests);
+
+end.

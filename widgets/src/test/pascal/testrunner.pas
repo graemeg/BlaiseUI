@@ -15,7 +15,8 @@ uses
   blaise.testing.runner.text,
   cui.widgets.tests,
   cui.widgets.edit.tests,
-  cui.widgets.controls.tests;
+  cui.widgets.controls.tests,
+  cui.widgets.views.tests;
 
 begin
   Halt(RunAll());

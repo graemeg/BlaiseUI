@@ -1,0 +1,1520 @@
+{
+  Blaise Canvas UI
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+
+{ Model/view (docs/widget-model-design.adoc, "Model/view"): models, a
+  shared selection model, and the virtualised TListView, TTreeView and
+  TTableView.
+
+  Views create no widget per item: TRowView lays out fixed-height rows,
+  paints only the visible ones, scrolls (wheel, keyboard, scroll bar
+  drag), selects (click, Shift and Ctrl/Cmd click, keyboard) and reports
+  visible rows as virtual semantic nodes.  Models signal changes with
+  TModelChange; views reset their caches on any change.
+
+  Lists and tables use model interfaces (IListModel, ITableModel); trees
+  use a concrete item tree (TTreeItem), which covers the common cases with
+  less ceremony.  Sorting is a view-side row order (TTableView sorts by a
+  column when its header is clicked); proxy models come later. }
+
+unit cui.widgets.views;
+
+interface
+
+uses
+  SysUtils, Generics.Collections,
+  cui.core.geometry, cui.core.colour, cui.core.signals,
+  cui.graphics.path, cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
+  cui.text.layout,
+  cui.platform, cui.platform.events,
+  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.widget;
+
+type
+  TModelChangeKind = (mcReset, mcInserted, mcRemoved, mcUpdated);
+
+  TModelChange = record
+    Kind: TModelChangeKind;
+    First, Count: Int;
+  end;
+
+  IListModel = interface
+    function RowCount(): Int;
+    function Text(ARow: Int): string;
+    function Changed(): TSignal<TModelChange>;
+  end;
+
+  TStringListModel = class(IListModel)
+  private
+    FItems: TList<string>;
+    FChanged: TSignal<TModelChange>;
+    procedure Notify(AKind: TModelChangeKind; AFirst, ACount: Int);
+  public
+    constructor Create();
+    function RowCount(): Int;
+    function Text(ARow: Int): string;
+    function Changed(): TSignal<TModelChange>;
+    procedure Add(const AText: string);
+    procedure Insert(AIndex: Int; const AText: string);
+    procedure Delete(AIndex: Int);
+    procedure SetText(AIndex: Int; const AText: string);
+    procedure Clear();
+  end;
+
+  ITableModel = interface
+    function RowCount(): Int;
+    function ColumnCount(): Int;
+    function ColumnTitle(AColumn: Int): string;
+    function Cell(ARow, AColumn: Int): string;
+    function Changed(): TSignal<TModelChange>;
+  end;
+
+  TStringTableModel = class(ITableModel)
+  private
+    FTitles: TList<string>;
+    FRows: TList<TList<string>>;
+    FChanged: TSignal<TModelChange>;
+  public
+    constructor Create(const ATitles: array of string);
+    function RowCount(): Int;
+    function ColumnCount(): Int;
+    function ColumnTitle(AColumn: Int): string;
+    function Cell(ARow, AColumn: Int): string;
+    function Changed(): TSignal<TModelChange>;
+    procedure AddRow(const ACells: array of string);
+    procedure SetCell(ARow, AColumn: Int; const AText: string);
+    procedure Clear();
+  end;
+
+  TTreeItem = class
+  private
+    FText: string;
+    FChildren: TList<TTreeItem>;
+    [Weak] FParent: TTreeItem;
+    FExpanded: Boolean;
+    FData: TObject;
+  public
+    constructor Create(const AText: string);
+    function Add(const AText: string): TTreeItem;
+    function ChildCount(): Int;
+    function Child(AIndex: Int): TTreeItem;
+    function Depth(): Int;
+    property Text: string read FText write FText;
+    property Parent: TTreeItem read FParent;
+    property Expanded: Boolean read FExpanded write FExpanded;
+    property Data: TObject read FData write FData;
+  end;
+
+  TSelectionMode = (smSingle, smMulti);
+
+  { Which rows are selected, plus the current (keyboard) row.  Several
+    views may share one. }
+  TSelectionModel = class
+  private
+    FSelected: TList<Int>;   { sorted }
+    FCurrent: Int;
+    FAnchor: Int;
+  public
+    Changed: TNotifySignal;
+    constructor Create();
+    function IsSelected(ARow: Int): Boolean;
+    function SelectedCount(): Int;
+    function Selected(AIndex: Int): Int;
+    procedure Clear();
+    procedure Select(ARow: Int);
+    procedure Toggle(ARow: Int);
+    procedure SelectRange(AFrom, ATo: Int);
+    procedure SetCurrent(ARow: Int);
+    property Current: Int read FCurrent;
+    property Anchor: Int read FAnchor write FAnchor;
+  end;
+
+  { The shared machinery of the views. }
+  TRowView = class(TWidget)
+  private
+    FScrollY: Float32;
+    FSelection: TSelectionModel;
+    FSelectionConn: TConnection;
+    FMode: TSelectionMode;
+    FDraggingBar: Boolean;
+    FBarGrab: Float32;
+    FAccessibleName: string;
+    procedure SelectionChanged();
+    procedure SetSelection(AValue: TSelectionModel);
+    function BarRect(): TRectF;
+    function ThumbRect(): TRectF;
+    function RowNodeAction(ARow: Int): TSemanticActionProc;
+  protected
+    function RowCount(): Int; virtual;
+    function RowText(ARow: Int): string; virtual;
+    function RowHeight(): Float32; virtual;
+    function HeaderHeight(): Float32; virtual;
+    function ContentWidth(): Float32; virtual;
+    procedure PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean); virtual;
+    procedure PaintHeader(ACanvas: ICanvas); virtual;
+    function RowRole(): TSemanticRole; virtual;
+    procedure DescribeRow(ARow: Int; ANode: TSemanticNode); virtual;
+    { Click in a row at local X; True when consumed (an expander). }
+    function RowClicked(ARow: Int; AX: Float32): Boolean; virtual;
+    function RowKey(const E: TKeyEvent): Boolean; virtual;
+    procedure HeaderClicked(AX: Float32); virtual;
+    function RowAt(AY: Float32): Int;
+    function VisibleRows(): Int;
+    procedure ModelChanged(C: TModelChange);
+    procedure ClampScroll();
+    function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
+    procedure ArrangeContent(const ABounds: TRectF); override;
+    procedure Paint(ACanvas: ICanvas); override;
+    function PointerDown(const E: TPointerEvent): Boolean; override;
+    function PointerMove(const E: TPointerEvent): Boolean; override;
+    function PointerUp(const E: TPointerEvent): Boolean; override;
+    function Wheel(const E: TWheelEvent): Boolean; override;
+    function KeyDown(const E: TKeyEvent): Boolean; override;
+    procedure Describe(ANode: TSemanticNode); override;
+  public
+    { Double-click or Enter on a row. }
+    Activated: TSignal<Int>;
+    constructor Create(AParent: TWidget);
+    procedure ScrollToRow(ARow: Int);
+    procedure SelectRow(ARow: Int);
+    function CurrentRow(): Int;
+    property Selection: TSelectionModel read FSelection write SetSelection;
+    property SelectionMode: TSelectionMode read FMode write FMode;
+    property ScrollY: Float32 read FScrollY;
+    property AccessibleName: string read FAccessibleName write FAccessibleName;
+  end;
+
+  TListView = class(TRowView)
+  private
+    FModel: IListModel;
+    FModelConn: TConnection;
+    procedure SetModel(AValue: IListModel);
+  protected
+    function RowCount(): Int; override;
+    function RowText(ARow: Int): string; override;
+  public
+    property Model: IListModel read FModel write SetModel;
+  end;
+
+  TTreeView = class(TRowView)
+  private
+    FRoots: TList<TTreeItem>;
+    FRows: TList<TTreeItem>;   { visible items, flattened }
+    procedure Flatten();
+    procedure AddVisible(AItem: TTreeItem);
+  protected
+    function RowCount(): Int; override;
+    function RowText(ARow: Int): string; override;
+    procedure PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean); override;
+    function RowRole(): TSemanticRole; override;
+    procedure DescribeRow(ARow: Int; ANode: TSemanticNode); override;
+    function RowClicked(ARow: Int; AX: Float32): Boolean; override;
+    function RowKey(const E: TKeyEvent): Boolean; override;
+  public
+    constructor Create(AParent: TWidget);
+    function AddRoot(const AText: string): TTreeItem;
+    procedure SetExpanded(AItem: TTreeItem; AExpanded: Boolean);
+    { Call after changing the item tree directly. }
+    procedure ItemsChanged();
+    function ItemAt(ARow: Int): TTreeItem;
+    function SelectedItem(): TTreeItem;
+    function RowOf(AItem: TTreeItem): Int;
+  end;
+
+  TTableView = class(TRowView)
+  private
+    FModel: ITableModel;
+    FModelConn: TConnection;
+    FWidths: TList<Float32>;
+    FOrder: TList<Int>;        { view row -> model row }
+    FSortColumn: Int;
+    FSortAscending: Boolean;
+    FResizing: Int;
+    FResizeStart, FResizeWidth: Float32;
+    procedure SetModel(AValue: ITableModel);
+    procedure BuildOrder();
+    function ColumnLeft(AColumn: Int): Float32;
+    function DividerAt(AX: Float32): Int;
+    procedure TableChanged(C: TModelChange);
+  protected
+    function RowCount(): Int; override;
+    function RowText(ARow: Int): string; override;
+    function HeaderHeight(): Float32; override;
+    function ContentWidth(): Float32; override;
+    procedure PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean); override;
+    procedure PaintHeader(ACanvas: ICanvas); override;
+    function RowRole(): TSemanticRole; override;
+    procedure DescribeRow(ARow: Int; ANode: TSemanticNode); override;
+    procedure HeaderClicked(AX: Float32); override;
+    function PointerDown(const E: TPointerEvent): Boolean; override;
+    function PointerMove(const E: TPointerEvent): Boolean; override;
+    function PointerUp(const E: TPointerEvent): Boolean; override;
+  public
+    constructor Create(AParent: TWidget);
+    procedure SortBy(AColumn: Int; AAscending: Boolean);
+    function ModelRow(AViewRow: Int): Int;
+    function ColumnWidth(AColumn: Int): Float32;
+    procedure SetColumnWidth(AColumn: Int; AWidth: Float32);
+    property Model: ITableModel read FModel write SetModel;
+    property SortColumn: Int read FSortColumn;
+  end;
+
+implementation
+
+const
+  DefaultRowHeight = 24;
+  BarWidth = 8;
+  Indent = 18;
+
+{ TList has no Insert in the Blaise stdlib. }
+procedure InsertString(L: TList<string>; AIndex: Int; const V: string);
+var
+  I: Int;
+begin
+  L.Add(V);
+  for I := L.Count - 1 downto AIndex + 1 do
+    L[I] := L[I - 1];
+  L[AIndex] := V;
+end;
+
+procedure InsertInt(L: TList<Int>; AIndex: Int; V: Int);
+var
+  I: Int;
+begin
+  L.Add(V);
+  for I := L.Count - 1 downto AIndex + 1 do
+    L[I] := L[I - 1];
+  L[AIndex] := V;
+end;
+
+function Change(AKind: TModelChangeKind; AFirst, ACount: Int): TModelChange;
+begin
+  Result.Kind := AKind;
+  Result.First := AFirst;
+  Result.Count := ACount;
+end;
+
+{ ------------------------------------------------------------------------
+  Models
+  ------------------------------------------------------------------------ }
+
+constructor TStringListModel.Create();
+begin
+  FItems := TList<string>.Create();
+  FChanged := TSignal<TModelChange>.Create();
+end;
+
+procedure TStringListModel.Notify(AKind: TModelChangeKind; AFirst, ACount: Int);
+begin
+  FChanged.Emit(Change(AKind, AFirst, ACount));
+end;
+
+function TStringListModel.RowCount(): Int;
+begin
+  Result := FItems.Count;
+end;
+
+function TStringListModel.Text(ARow: Int): string;
+begin
+  Result := FItems[ARow];
+end;
+
+function TStringListModel.Changed(): TSignal<TModelChange>;
+begin
+  Result := FChanged;
+end;
+
+procedure TStringListModel.Add(const AText: string);
+begin
+  FItems.Add(AText);
+  Notify(mcInserted, FItems.Count - 1, 1);
+end;
+
+procedure TStringListModel.Insert(AIndex: Int; const AText: string);
+begin
+  InsertString(FItems, AIndex, AText);
+  Notify(mcInserted, AIndex, 1);
+end;
+
+procedure TStringListModel.Delete(AIndex: Int);
+begin
+  FItems.Delete(AIndex);
+  Notify(mcRemoved, AIndex, 1);
+end;
+
+procedure TStringListModel.SetText(AIndex: Int; const AText: string);
+begin
+  FItems[AIndex] := AText;
+  Notify(mcUpdated, AIndex, 1);
+end;
+
+procedure TStringListModel.Clear();
+begin
+  FItems.Clear();
+  Notify(mcReset, 0, 0);
+end;
+
+constructor TStringTableModel.Create(const ATitles: array of string);
+var
+  I: Int;
+begin
+  FTitles := TList<string>.Create();
+  for I := 0 to Length(ATitles) - 1 do
+    FTitles.Add(ATitles[I]);
+  FRows := TList<TList<string>>.Create();
+  FChanged := TSignal<TModelChange>.Create();
+end;
+
+function TStringTableModel.RowCount(): Int;
+begin
+  Result := FRows.Count;
+end;
+
+function TStringTableModel.ColumnCount(): Int;
+begin
+  Result := FTitles.Count;
+end;
+
+function TStringTableModel.ColumnTitle(AColumn: Int): string;
+begin
+  Result := FTitles[AColumn];
+end;
+
+function TStringTableModel.Cell(ARow, AColumn: Int): string;
+var
+  R: TList<string>;
+begin
+  R := FRows[ARow];
+  if AColumn < R.Count then
+    Result := R[AColumn]
+  else
+    Result := '';
+end;
+
+function TStringTableModel.Changed(): TSignal<TModelChange>;
+begin
+  Result := FChanged;
+end;
+
+procedure TStringTableModel.AddRow(const ACells: array of string);
+var
+  R: TList<string>;
+  I: Int;
+begin
+  R := TList<string>.Create();
+  for I := 0 to Length(ACells) - 1 do
+    R.Add(ACells[I]);
+  FRows.Add(R);
+  FChanged.Emit(Change(mcInserted, FRows.Count - 1, 1));
+end;
+
+procedure TStringTableModel.SetCell(ARow, AColumn: Int; const AText: string);
+var
+  R: TList<string>;
+begin
+  R := FRows[ARow];
+  while R.Count <= AColumn do
+    R.Add('');
+  R[AColumn] := AText;
+  FChanged.Emit(Change(mcUpdated, ARow, 1));
+end;
+
+procedure TStringTableModel.Clear();
+begin
+  FRows.Clear();
+  FChanged.Emit(Change(mcReset, 0, 0));
+end;
+
+constructor TTreeItem.Create(const AText: string);
+begin
+  FText := AText;
+  FChildren := TList<TTreeItem>.Create();
+end;
+
+function TTreeItem.Add(const AText: string): TTreeItem;
+begin
+  Result := TTreeItem.Create(AText);
+  Result.FParent := Self;
+  FChildren.Add(Result);
+end;
+
+function TTreeItem.ChildCount(): Int;
+begin
+  Result := FChildren.Count;
+end;
+
+function TTreeItem.Child(AIndex: Int): TTreeItem;
+begin
+  Result := FChildren[AIndex];
+end;
+
+function TTreeItem.Depth(): Int;
+var
+  P: TTreeItem;
+begin
+  Result := 0;
+  P := FParent;
+  while P <> nil do
+  begin
+    Result := Result + 1;
+    P := P.FParent;
+  end;
+end;
+
+{ ------------------------------------------------------------------------
+  TSelectionModel
+  ------------------------------------------------------------------------ }
+
+constructor TSelectionModel.Create();
+begin
+  FSelected := TList<Int>.Create();
+  FCurrent := -1;
+  FAnchor := -1;
+  Changed := TNotifySignal.Create();
+end;
+
+function TSelectionModel.IsSelected(ARow: Int): Boolean;
+var
+  Lo, Hi, Mid: Int;
+begin
+  Lo := 0;
+  Hi := FSelected.Count - 1;
+  while Lo <= Hi do
+  begin
+    Mid := (Lo + Hi) div 2;
+    if FSelected[Mid] = ARow then
+      Exit(True)
+    else if FSelected[Mid] < ARow then
+      Lo := Mid + 1
+    else
+      Hi := Mid - 1;
+  end;
+  Result := False;
+end;
+
+function TSelectionModel.SelectedCount(): Int;
+begin
+  Result := FSelected.Count;
+end;
+
+function TSelectionModel.Selected(AIndex: Int): Int;
+begin
+  Result := FSelected[AIndex];
+end;
+
+procedure TSelectionModel.Clear();
+begin
+  FSelected.Clear();
+  Changed.Emit();
+end;
+
+procedure TSelectionModel.Select(ARow: Int);
+begin
+  FSelected.Clear();
+  if ARow >= 0 then
+    FSelected.Add(ARow);
+  FCurrent := ARow;
+  FAnchor := ARow;
+  Changed.Emit();
+end;
+
+procedure TSelectionModel.Toggle(ARow: Int);
+var
+  I: Int;
+begin
+  if IsSelected(ARow) then
+    FSelected.Delete(FSelected.IndexOf(ARow))
+  else
+  begin
+    I := 0;
+    while (I < FSelected.Count) and (FSelected[I] < ARow) do
+      I := I + 1;
+    InsertInt(FSelected, I, ARow);
+  end;
+  FCurrent := ARow;
+  FAnchor := ARow;
+  Changed.Emit();
+end;
+
+procedure TSelectionModel.SelectRange(AFrom, ATo: Int);
+var
+  I, T: Int;
+begin
+  if AFrom > ATo then
+  begin
+    T := AFrom;
+    AFrom := ATo;
+    ATo := T;
+  end;
+  FSelected.Clear();
+  for I := AFrom to ATo do
+    FSelected.Add(I);
+  Changed.Emit();
+end;
+
+procedure TSelectionModel.SetCurrent(ARow: Int);
+begin
+  FCurrent := ARow;
+  Changed.Emit();
+end;
+
+{ ------------------------------------------------------------------------
+  TRowView
+  ------------------------------------------------------------------------ }
+
+constructor TRowView.Create(AParent: TWidget);
+begin
+  inherited Create(AParent);
+  Activated := TSignal<Int>.Create();
+  Focusable := True;
+  SetClipChildren(True);
+  Layout.HAlign := alStretch;
+  Layout.VAlign := alStretch;
+  Layout.Stretch := 1;
+  SetSelection(TSelectionModel.Create());
+end;
+
+procedure TRowView.SetSelection(AValue: TSelectionModel);
+begin
+  if FSelection <> nil then
+    FSelection.Changed.Disconnect(FSelectionConn);
+  FSelection := AValue;
+  FSelectionConn := FSelection.Changed.ConnectMethod(Self, @SelectionChanged);
+  Invalidate();
+end;
+
+procedure TRowView.SelectionChanged();
+begin
+  Invalidate();
+end;
+
+function TRowView.RowCount(): Int;
+begin
+  Result := 0;
+end;
+
+function TRowView.RowText(ARow: Int): string;
+begin
+  Result := '';
+end;
+
+function TRowView.RowHeight(): Float32;
+begin
+  Result := DefaultRowHeight;
+end;
+
+function TRowView.HeaderHeight(): Float32;
+begin
+  Result := 0;
+end;
+
+function TRowView.ContentWidth(): Float32;
+begin
+  Result := Bounds.Width;
+end;
+
+function TRowView.RowRole(): TSemanticRole;
+begin
+  Result := srListItem;
+end;
+
+procedure TRowView.DescribeRow(ARow: Int; ANode: TSemanticNode);
+begin
+end;
+
+function TRowView.RowClicked(ARow: Int; AX: Float32): Boolean;
+begin
+  Result := False;
+end;
+
+function TRowView.RowKey(const E: TKeyEvent): Boolean;
+begin
+  Result := False;
+end;
+
+procedure TRowView.HeaderClicked(AX: Float32);
+begin
+end;
+
+procedure TRowView.PaintHeader(ACanvas: ICanvas);
+begin
+end;
+
+procedure TRowView.PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean);
+var
+  T: TTheme;
+  L: TTextLine;
+  Ink: TColor;
+begin
+  T := Theme();
+  if ASelected and HasFocus() then
+    Ink := T.Color(crOnAccent)
+  else
+    Ink := T.Color(crText);
+  L := TTextLine.Create(T.Font(tsBody), RowText(ARow));
+  L.DrawAt(ACanvas, PointF(R.Left + 8, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
+end;
+
+function TRowView.VisibleRows(): Int;
+begin
+  Result := FloorI((Bounds.Height - HeaderHeight()) / RowHeight());
+  if Result < 1 then
+    Result := 1;
+end;
+
+function TRowView.RowAt(AY: Float32): Int;
+begin
+  if AY < HeaderHeight() then
+    Exit(-1);
+  Result := FloorI((AY - HeaderHeight() + FScrollY) / RowHeight());
+  if (Result < 0) or (Result >= RowCount()) then
+    Result := -1;
+end;
+
+procedure TRowView.ClampScroll();
+var
+  MaxY: Float32;
+begin
+  MaxY := MaxF(0, RowCount() * RowHeight() - (Bounds.Height - HeaderHeight()));
+  FScrollY := ClampF(FScrollY, 0, MaxY);
+end;
+
+procedure TRowView.ScrollToRow(ARow: Int);
+var
+  Top, Avail: Float32;
+begin
+  if ARow < 0 then
+    Exit;
+  Top := ARow * RowHeight();
+  Avail := Bounds.Height - HeaderHeight();
+  if Top < FScrollY then
+    FScrollY := Top
+  else if Top + RowHeight() > FScrollY + Avail then
+    FScrollY := Top + RowHeight() - Avail;
+  ClampScroll();
+  Invalidate();
+end;
+
+procedure TRowView.SelectRow(ARow: Int);
+begin
+  if (ARow < 0) or (ARow >= RowCount()) then
+    Exit;
+  FSelection.Select(ARow);
+  ScrollToRow(ARow);
+end;
+
+function TRowView.CurrentRow(): Int;
+begin
+  Result := FSelection.Current;
+end;
+
+procedure TRowView.ModelChanged(C: TModelChange);
+begin
+  if (C.Kind <> mcUpdated) and (FSelection.SelectedCount() > 0) then
+    FSelection.Clear();
+  ClampScroll();
+  Invalidate();
+end;
+
+function TRowView.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
+begin
+  Result := SizeF(200, HeaderHeight() + 6 * RowHeight());
+end;
+
+procedure TRowView.ArrangeContent(const ABounds: TRectF);
+begin
+  inherited ArrangeContent(ABounds);
+  ClampScroll();
+end;
+
+function TRowView.BarRect(): TRectF;
+begin
+  Result := RectF(Bounds.Width - BarWidth - 1, HeaderHeight() + 1, BarWidth, Bounds.Height - HeaderHeight() - 2);
+end;
+
+function TRowView.ThumbRect(): TRectF;
+var
+  B: TRectF;
+  Total, Avail, H, Y: Float32;
+begin
+  B := BarRect();
+  Total := RowCount() * RowHeight();
+  Avail := Bounds.Height - HeaderHeight();
+  if Total <= Avail then
+    Exit(RectF(0, 0, 0, 0));
+  H := MaxF(20, B.Height * Avail / Total);
+  Y := B.Top + (B.Height - H) * FScrollY / (Total - Avail);
+  Result := RectF(B.Left, Y, B.Width, H);
+end;
+
+procedure TRowView.Paint(ACanvas: ICanvas);
+var
+  T: TTheme;
+  First, Last, I: Int;
+  R, Thumb: TRectF;
+  Sel: Boolean;
+  Body: TRectF;
+begin
+  T := Theme();
+  ACanvas.FillRect(LocalRect(), PaintSolid(T.Color(crSurface)));
+  Body := RectF(0, HeaderHeight(), Bounds.Width, Bounds.Height - HeaderHeight());
+  ACanvas.Save();
+  ACanvas.ClipRect(Body);
+  First := FloorI(FScrollY / RowHeight());
+  Last := MinI(Int32(RowCount() - 1), Int32(First + VisibleRows() + 1));
+  for I := First to Last do
+  begin
+    R := RectF(0, HeaderHeight() + I * RowHeight() - FScrollY, Bounds.Width, RowHeight());
+    Sel := FSelection.IsSelected(I);
+    if Sel then
+    begin
+      if HasFocus() then
+        ACanvas.FillRect(R, PaintSolid(T.Color(crAccent)))
+      else
+        ACanvas.FillRect(R, PaintSolid(T.Color(crSelection)));
+    end;
+    if (I = FSelection.Current) and (wsFocusVisible in States()) then
+      ACanvas.StrokeRect(R.Inflate(-1.5, -1.5), PaintSolid(T.Color(crFocusRing)), StrokeStyle(1));
+    PaintRow(ACanvas, I, R, Sel);
+  end;
+  ACanvas.Restore();
+  PaintHeader(ACanvas);
+  Thumb := ThumbRect();
+  if Thumb.Height > 0 then
+    ACanvas.FillRoundRect(Thumb, TCornerRadii.Uniform(BarWidth / 2), PaintSolid(T.Color(crBorderStrong)));
+  ACanvas.StrokeRect(LocalRect().Inflate(-0.5, -0.5), PaintSolid(T.Color(crBorder)), StrokeStyle(1));
+end;
+
+function TRowView.PointerDown(const E: TPointerEvent): Boolean;
+var
+  Row: Int;
+  Thumb: TRectF;
+  Multi: Boolean;
+begin
+  if E.Button <> mbLeft then
+    Exit(False);
+  Thumb := ThumbRect();
+  if (Thumb.Height > 0) and BarRect().Contains(E.Position) then
+  begin
+    FDraggingBar := True;
+    if Thumb.Contains(E.Position) then
+      FBarGrab := E.Position.Y - Thumb.Top
+    else
+      FBarGrab := Thumb.Height / 2;
+    PointerMove(E);
+    Exit(True);
+  end;
+  if E.Position.Y < HeaderHeight() then
+  begin
+    HeaderClicked(E.Position.X);
+    Exit(True);
+  end;
+  Row := RowAt(E.Position.Y);
+  if Row < 0 then
+    Exit(True);
+  if RowClicked(Row, E.Position.X) then
+    Exit(True);
+  Multi := FMode = smMulti;
+  if Multi and (mdShift in E.Modifiers) and (FSelection.Anchor >= 0) then
+  begin
+    FSelection.SelectRange(FSelection.Anchor, Row);
+    FSelection.SetCurrent(Row);
+  end
+  else if Multi and ((mdControl in E.Modifiers) or (mdSuper in E.Modifiers)) then
+    FSelection.Toggle(Row)
+  else
+    FSelection.Select(Row);
+  if E.ClickCount = 2 then
+    Activated.Emit(Row);
+  Result := True;
+end;
+
+function TRowView.PointerMove(const E: TPointerEvent): Boolean;
+var
+  B, Thumb: TRectF;
+  Total, Avail: Float32;
+begin
+  if not FDraggingBar then
+    Exit(False);
+  B := BarRect();
+  Thumb := ThumbRect();
+  Total := RowCount() * RowHeight();
+  Avail := Bounds.Height - HeaderHeight();
+  if B.Height > Thumb.Height then
+    FScrollY := (E.Position.Y - FBarGrab - B.Top) / (B.Height - Thumb.Height) * (Total - Avail);
+  ClampScroll();
+  Invalidate();
+  Result := True;
+end;
+
+function TRowView.PointerUp(const E: TPointerEvent): Boolean;
+begin
+  if FDraggingBar then
+  begin
+    FDraggingBar := False;
+    Exit(True);
+  end;
+  Result := E.Button = mbLeft;
+end;
+
+function TRowView.Wheel(const E: TWheelEvent): Boolean;
+var
+  Old: Float32;
+begin
+  Old := FScrollY;
+  FScrollY := FScrollY + E.Delta.Y;
+  ClampScroll();
+  Result := Old <> FScrollY;
+  if Result then
+    Invalidate();
+end;
+
+function TRowView.KeyDown(const E: TKeyEvent): Boolean;
+var
+  Cur, Next, N: Int;
+begin
+  if RowKey(E) then
+    Exit(True);
+  N := RowCount();
+  if N = 0 then
+    Exit(False);
+  Cur := FSelection.Current;
+  Result := True;
+  case E.Key of
+    kcDown: Next := Cur + 1;
+    kcUp: Next := Cur - 1;
+    kcHome: Next := 0;
+    kcEnd: Next := N - 1;
+    kcPageDown: Next := Cur + VisibleRows() - 1;
+    kcPageUp: Next := Cur - VisibleRows() + 1;
+    kcEnter:
+      begin
+        if Cur >= 0 then
+          Activated.Emit(Cur);
+        Exit(True);
+      end;
+    kcSpace:
+      begin
+        if (FMode = smMulti) and (Cur >= 0) then
+          FSelection.Toggle(Cur);
+        Exit(True);
+      end;
+  else
+    Exit(False);
+  end;
+  if Cur < 0 then
+    Next := 0;
+  if Next < 0 then Next := 0;
+  if Next >= N then Next := N - 1;
+  if (FMode = smMulti) and (mdShift in E.Modifiers) and (FSelection.Anchor >= 0) then
+  begin
+    FSelection.SelectRange(FSelection.Anchor, Next);
+    FSelection.SetCurrent(Next);
+  end
+  else
+    FSelection.Select(Next);
+  ScrollToRow(Next);
+end;
+
+function TRowView.RowNodeAction(ARow: Int): TSemanticActionProc;
+begin
+  Result := function [Weak Self] (AAction: TSemanticAction): Boolean
+    begin
+      Result := False;
+      if Self = nil then
+        Exit;
+      if AAction = saPress then
+      begin
+        Self.SelectRow(ARow);
+        Self.Activated.Emit(ARow);
+        Result := True;
+      end
+      else if (AAction = saFocus) or (AAction = saScrollIntoView) then
+      begin
+        Self.SelectRow(ARow);
+        Result := True;
+      end;
+    end;
+end;
+
+procedure TRowView.Describe(ANode: TSemanticNode);
+var
+  First, Last, I: Int;
+  N: TSemanticNode;
+  O: TPointF;
+begin
+  if RowRole() = srRow then
+    ANode.Role := srTable
+  else if RowRole() = srTreeItem then
+    ANode.Role := srTree
+  else
+    ANode.Role := srList;
+  ANode.Name := FAccessibleName;
+  ANode.Value := IntToStr(RowCount()) + ' items';
+  O := WindowOrigin();
+  { Only the visible rows are described (virtualised, like the painting). }
+  First := FloorI(FScrollY / RowHeight());
+  Last := MinI(Int32(RowCount() - 1), Int32(First + VisibleRows()));
+  for I := First to Last do
+  begin
+    N := TSemanticNode.Create();
+    N.Role := RowRole();
+    N.Name := RowText(I);
+    N.Actions := [saPress, saFocus, saScrollIntoView];
+    N.OnAction := RowNodeAction(I);
+    if FSelection.IsSelected(I) then
+      N.States := N.States + [ssSelected];
+    N.Bounds := RectF(O.X, O.Y + HeaderHeight() + I * RowHeight() - FScrollY, Bounds.Width, RowHeight());
+    DescribeRow(I, N);
+    ANode.Children.Add(N);
+  end;
+end;
+
+{ ------------------------------------------------------------------------
+  TListView
+  ------------------------------------------------------------------------ }
+
+procedure TListView.SetModel(AValue: IListModel);
+begin
+  if FModel <> nil then
+    FModel.Changed().Disconnect(FModelConn);
+  FModel := AValue;
+  if FModel <> nil then
+    FModelConn := FModel.Changed().ConnectMethod(Self, @ModelChanged);
+  FSelection.Clear();
+  FScrollY := 0;
+  Invalidate();
+end;
+
+function TListView.RowCount(): Int;
+begin
+  if FModel = nil then
+    Exit(0);
+  Result := FModel.RowCount();
+end;
+
+function TListView.RowText(ARow: Int): string;
+begin
+  Result := FModel.Text(ARow);
+end;
+
+{ ------------------------------------------------------------------------
+  TTreeView
+  ------------------------------------------------------------------------ }
+
+constructor TTreeView.Create(AParent: TWidget);
+begin
+  inherited Create(AParent);
+  FRoots := TList<TTreeItem>.Create();
+  FRows := TList<TTreeItem>.Create();
+end;
+
+function TTreeView.AddRoot(const AText: string): TTreeItem;
+begin
+  Result := TTreeItem.Create(AText);
+  FRoots.Add(Result);
+  Flatten();
+end;
+
+procedure TTreeView.AddVisible(AItem: TTreeItem);
+var
+  I: Int;
+begin
+  FRows.Add(AItem);
+  if AItem.FExpanded then
+    for I := 0 to AItem.FChildren.Count - 1 do
+      AddVisible(AItem.FChildren[I]);
+end;
+
+procedure TTreeView.Flatten();
+var
+  I: Int;
+begin
+  FRows.Clear();
+  for I := 0 to FRoots.Count - 1 do
+    AddVisible(FRoots[I]);
+  ClampScroll();
+  Invalidate();
+end;
+
+procedure TTreeView.ItemsChanged();
+begin
+  Flatten();
+end;
+
+function TTreeView.RowOf(AItem: TTreeItem): Int;
+begin
+  Result := FRows.IndexOf(AItem);
+end;
+
+procedure TTreeView.SetExpanded(AItem: TTreeItem; AExpanded: Boolean);
+var
+  Sel: TTreeItem;
+begin
+  if (AItem = nil) or (AItem.FExpanded = AExpanded) or (AItem.FChildren.Count = 0) then
+    Exit;
+  Sel := SelectedItem();
+  AItem.FExpanded := AExpanded;
+  Flatten();
+  { Keep the selected item selected (or select the collapsed parent). }
+  if Sel <> nil then
+  begin
+    if RowOf(Sel) < 0 then
+      Sel := AItem;
+    FSelection.Select(RowOf(Sel));
+  end;
+end;
+
+function TTreeView.ItemAt(ARow: Int): TTreeItem;
+begin
+  if (ARow < 0) or (ARow >= FRows.Count) then
+    Exit(nil);
+  Result := FRows[ARow];
+end;
+
+function TTreeView.SelectedItem(): TTreeItem;
+begin
+  Result := ItemAt(FSelection.Current);
+end;
+
+function TTreeView.RowCount(): Int;
+begin
+  Result := FRows.Count;
+end;
+
+function TTreeView.RowText(ARow: Int): string;
+begin
+  Result := FRows[ARow].FText;
+end;
+
+procedure TTreeView.PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean);
+var
+  T: TTheme;
+  It: TTreeItem;
+  X, CY: Float32;
+  P: TPath;
+  L: TTextLine;
+  Ink: TColor;
+begin
+  T := Theme();
+  It := FRows[ARow];
+  X := R.Left + 4 + It.Depth() * Indent;
+  CY := R.Top + R.Height / 2;
+  if ASelected and HasFocus() then
+    Ink := T.Color(crOnAccent)
+  else
+    Ink := T.Color(crText);
+  if It.FChildren.Count > 0 then
+  begin
+    P := TPath.Create();
+    if It.FExpanded then
+    begin
+      P.MoveTo(X + 3, CY - 2);
+      P.LineTo(X + 11, CY - 2);
+      P.LineTo(X + 7, CY + 3);
+    end
+    else
+    begin
+      P.MoveTo(X + 5, CY - 4);
+      P.LineTo(X + 10, CY);
+      P.LineTo(X + 5, CY + 4);
+    end;
+    P.Close();
+    ACanvas.FillPath(P, PaintSolid(Ink), frNonZero);
+  end;
+  L := TTextLine.Create(T.Font(tsBody), It.FText);
+  L.DrawAt(ACanvas, PointF(X + 16, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
+end;
+
+function TTreeView.RowRole(): TSemanticRole;
+begin
+  Result := srTreeItem;
+end;
+
+procedure TTreeView.DescribeRow(ARow: Int; ANode: TSemanticNode);
+var
+  It: TTreeItem;
+begin
+  It := FRows[ARow];
+  if It.FChildren.Count > 0 then
+  begin
+    if It.FExpanded then
+      ANode.States := ANode.States + [ssExpanded]
+    else
+      ANode.States := ANode.States + [ssCollapsed];
+    ANode.Actions := ANode.Actions + [saExpand, saCollapse];
+  end;
+  ANode.Description := 'level ' + IntToStr(It.Depth() + 1);
+end;
+
+function TTreeView.RowClicked(ARow: Int; AX: Float32): Boolean;
+var
+  It: TTreeItem;
+  X: Float32;
+begin
+  It := FRows[ARow];
+  X := 4 + It.Depth() * Indent;
+  if (It.FChildren.Count > 0) and (AX >= X) and (AX < X + 16) then
+  begin
+    SetExpanded(It, not It.FExpanded);
+    Exit(True);
+  end;
+  Result := False;
+end;
+
+function TTreeView.RowKey(const E: TKeyEvent): Boolean;
+var
+  It: TTreeItem;
+begin
+  It := SelectedItem();
+  if It = nil then
+    Exit(False);
+  Result := True;
+  case E.Key of
+    kcRight:
+      if (It.FChildren.Count > 0) and not It.FExpanded then
+        SetExpanded(It, True)
+      else if (It.FChildren.Count > 0) then
+        SelectRow(RowOf(It.FChildren[0]));
+    kcLeft:
+      if It.FExpanded then
+        SetExpanded(It, False)
+      else if It.FParent <> nil then
+        SelectRow(RowOf(It.FParent));
+  else
+    Result := False;
+  end;
+end;
+
+{ ------------------------------------------------------------------------
+  TTableView
+  ------------------------------------------------------------------------ }
+
+const
+  TableHeaderHeight = 26;
+  DefaultColumnWidth = 120;
+
+constructor TTableView.Create(AParent: TWidget);
+begin
+  inherited Create(AParent);
+  FWidths := TList<Float32>.Create();
+  FOrder := TList<Int>.Create();
+  FSortColumn := -1;
+  FSortAscending := True;
+  FResizing := -1;
+end;
+
+procedure TTableView.SetModel(AValue: ITableModel);
+var
+  I: Int;
+begin
+  if FModel <> nil then
+    FModel.Changed().Disconnect(FModelConn);
+  FModel := AValue;
+  FWidths.Clear();
+  if FModel <> nil then
+  begin
+    FModelConn := FModel.Changed().ConnectMethod(Self, @TableChanged);
+    for I := 0 to FModel.ColumnCount() - 1 do
+      FWidths.Add(DefaultColumnWidth);
+  end;
+  FSortColumn := -1;
+  BuildOrder();
+  FSelection.Clear();
+  FScrollY := 0;
+  Invalidate();
+end;
+
+procedure TTableView.TableChanged(C: TModelChange);
+begin
+  BuildOrder();
+  ModelChanged(C);
+end;
+
+{ Compare cell texts: numerically when both are numbers, otherwise
+  case-insensitively. }
+function CompareCells(const A, B: string): Int;
+var
+  X, Y: Int64;
+  LA, LB: string;
+begin
+  X := StrToInt64Def(A, Low(Int64));
+  Y := StrToInt64Def(B, Low(Int64));
+  if (X <> Low(Int64)) and (Y <> Low(Int64)) then
+  begin
+    if X < Y then Exit(-1);
+    if X > Y then Exit(1);
+    Exit(0);
+  end;
+  LA := LowerCase(A);
+  LB := LowerCase(B);
+  if LA < LB then Exit(-1);
+  if LA > LB then Exit(1);
+  Result := 0;
+end;
+
+procedure TTableView.BuildOrder();
+var
+  I, J, N, T, C: Int;
+  B: string;
+  Swap: Boolean;
+begin
+  FOrder.Clear();
+  if FModel = nil then
+    Exit;
+  N := FModel.RowCount();
+  for I := 0 to N - 1 do
+    FOrder.Add(I);
+  if FSortColumn < 0 then
+    Exit;
+  { Stable insertion sort. }
+  for I := 1 to N - 1 do
+  begin
+    T := FOrder[I];
+    B := FModel.Cell(T, FSortColumn);
+    J := I - 1;
+    while J >= 0 do
+    begin
+      C := CompareCells(FModel.Cell(FOrder[J], FSortColumn), B);
+      if FSortAscending then
+        Swap := C > 0
+      else
+        Swap := C < 0;
+      if not Swap then
+        Break;
+      FOrder[J + 1] := FOrder[J];
+      J := J - 1;
+    end;
+    FOrder[J + 1] := T;
+  end;
+end;
+
+procedure TTableView.SortBy(AColumn: Int; AAscending: Boolean);
+begin
+  FSortColumn := AColumn;
+  FSortAscending := AAscending;
+  BuildOrder();
+  FSelection.Clear();
+  Invalidate();
+end;
+
+function TTableView.ModelRow(AViewRow: Int): Int;
+begin
+  Result := FOrder[AViewRow];
+end;
+
+function TTableView.ColumnWidth(AColumn: Int): Float32;
+begin
+  Result := FWidths[AColumn];
+end;
+
+procedure TTableView.SetColumnWidth(AColumn: Int; AWidth: Float32);
+begin
+  FWidths[AColumn] := MaxF(30, AWidth);
+  Invalidate();
+end;
+
+function TTableView.ColumnLeft(AColumn: Int): Float32;
+var
+  I: Int;
+begin
+  Result := 0;
+  for I := 0 to AColumn - 1 do
+    Result := Result + FWidths[I];
+end;
+
+function TTableView.DividerAt(AX: Float32): Int;
+var
+  I: Int;
+  X: Float32;
+begin
+  for I := 0 to FWidths.Count - 1 do
+  begin
+    X := ColumnLeft(I + 1);
+    if Abs(AX - X) <= 3 then
+      Exit(I);
+  end;
+  Result := -1;
+end;
+
+function TTableView.RowCount(): Int;
+begin
+  Result := FOrder.Count;
+end;
+
+function TTableView.RowText(ARow: Int): string;
+begin
+  if FModel.ColumnCount() = 0 then
+    Exit('');
+  Result := FModel.Cell(FOrder[ARow], 0);
+end;
+
+function TTableView.HeaderHeight(): Float32;
+begin
+  Result := TableHeaderHeight;
+end;
+
+function TTableView.ContentWidth(): Float32;
+begin
+  Result := ColumnLeft(FWidths.Count);
+end;
+
+procedure TTableView.PaintHeader(ACanvas: ICanvas);
+var
+  T: TTheme;
+  I: Int;
+  X, AX, CY: Float32;
+  P: TPath;
+  L: TTextLine;
+  Title: string;
+begin
+  T := Theme();
+  ACanvas.FillRect(RectF(0, 0, Bounds.Width, TableHeaderHeight), PaintSolid(T.Color(crWindow)));
+  ACanvas.FillRect(RectF(0, TableHeaderHeight - 1, Bounds.Width, 1), PaintSolid(T.Color(crBorder)));
+  if FModel = nil then
+    Exit;
+  for I := 0 to FModel.ColumnCount() - 1 do
+  begin
+    X := ColumnLeft(I);
+    Title := FModel.ColumnTitle(I);
+    L := TTextLine.Create(T.Font(tsBodyStrong), Title);
+    ACanvas.Save();
+    ACanvas.ClipRect(RectF(X, 0, FWidths[I] - 1, TableHeaderHeight));
+    L.DrawAt(ACanvas, PointF(X + 8, (TableHeaderHeight - L.Height()) / 2), PaintSolid(T.Color(crText)));
+    if I = FSortColumn then
+    begin
+      { The sort direction as a small triangle after the title. }
+      P := TPath.Create();
+      AX := X + 8 + L.Width() + 8;
+      CY := TableHeaderHeight / 2;
+      if FSortAscending then
+      begin
+        P.MoveTo(AX, CY + 2);
+        P.LineTo(AX + 8, CY + 2);
+        P.LineTo(AX + 4, CY - 3);
+      end
+      else
+      begin
+        P.MoveTo(AX, CY - 2);
+        P.LineTo(AX + 8, CY - 2);
+        P.LineTo(AX + 4, CY + 3);
+      end;
+      P.Close();
+      ACanvas.FillPath(P, PaintSolid(T.Color(crTextSecondary)), frNonZero);
+    end;
+    ACanvas.Restore();
+    ACanvas.FillRect(RectF(X + FWidths[I] - 1, 4, 1, TableHeaderHeight - 8), PaintSolid(T.Color(crBorder)));
+  end;
+end;
+
+procedure TTableView.PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean);
+var
+  T: TTheme;
+  I: Int;
+  X: Float32;
+  L: TTextLine;
+  Ink: TColor;
+begin
+  T := Theme();
+  if ASelected and HasFocus() then
+    Ink := T.Color(crOnAccent)
+  else
+    Ink := T.Color(crText);
+  for I := 0 to FModel.ColumnCount() - 1 do
+  begin
+    X := ColumnLeft(I);
+    L := TTextLine.Create(T.Font(tsBody), FModel.Cell(FOrder[ARow], I));
+    ACanvas.Save();
+    ACanvas.ClipRect(RectF(X, R.Top, FWidths[I] - 4, R.Height));
+    L.DrawAt(ACanvas, PointF(X + 8, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
+    ACanvas.Restore();
+  end;
+end;
+
+function TTableView.RowRole(): TSemanticRole;
+begin
+  Result := srRow;
+end;
+
+procedure TTableView.DescribeRow(ARow: Int; ANode: TSemanticNode);
+var
+  I: Int;
+  C: TSemanticNode;
+begin
+  for I := 0 to FModel.ColumnCount() - 1 do
+  begin
+    C := TSemanticNode.Create();
+    C.Role := srCell;
+    C.Name := FModel.Cell(FOrder[ARow], I);
+    C.Description := FModel.ColumnTitle(I);
+    C.Bounds := RectF(ANode.Bounds.Left + ColumnLeft(I), ANode.Bounds.Top, FWidths[I], ANode.Bounds.Height);
+    ANode.Children.Add(C);
+  end;
+end;
+
+procedure TTableView.HeaderClicked(AX: Float32);
+var
+  I: Int;
+begin
+  if FModel = nil then
+    Exit;
+  for I := 0 to FModel.ColumnCount() - 1 do
+    if (AX >= ColumnLeft(I)) and (AX < ColumnLeft(I) + FWidths[I]) then
+    begin
+      if I = FSortColumn then
+        SortBy(I, not FSortAscending)
+      else
+        SortBy(I, True);
+      Exit;
+    end;
+end;
+
+function TTableView.PointerDown(const E: TPointerEvent): Boolean;
+var
+  D: Int;
+begin
+  if (E.Button = mbLeft) and (E.Position.Y < TableHeaderHeight) then
+  begin
+    D := DividerAt(E.Position.X);
+    if D >= 0 then
+    begin
+      FResizing := D;
+      FResizeStart := E.Position.X;
+      FResizeWidth := FWidths[D];
+      Exit(True);
+    end;
+  end;
+  Result := inherited PointerDown(E);
+end;
+
+function TTableView.PointerMove(const E: TPointerEvent): Boolean;
+begin
+  if FResizing >= 0 then
+  begin
+    SetColumnWidth(FResizing, FResizeWidth + E.Position.X - FResizeStart);
+    Exit(True);
+  end;
+  if (E.Position.Y < TableHeaderHeight) and (Window() <> nil) then
+  begin
+    if DividerAt(E.Position.X) >= 0 then
+      Window().SetCursorShape(csResizeEW)
+    else
+      Window().SetCursorShape(csDefault);
+  end;
+  Result := inherited PointerMove(E);
+end;
+
+function TTableView.PointerUp(const E: TPointerEvent): Boolean;
+begin
+  if FResizing >= 0 then
+  begin
+    FResizing := -1;
+    Exit(True);
+  end;
+  Result := inherited PointerUp(E);
+end;
+
+end.

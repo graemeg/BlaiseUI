@@ -35,6 +35,7 @@ uses
   cui.core.geometry, cui.core.colour, cui.core.pixels, cui.core.signals,
   cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
   cui.platform, cui.platform.events,
+  cui.text.layout,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command;
 
 type
@@ -154,6 +155,7 @@ type
     FModal: Boolean;
     FDismissOnOutsideClick: Boolean;
     FTakesFocus: Boolean;
+    FPassive: Boolean;
     [Weak] FPreviousFocus: TWidget;
   protected
     procedure Paint(ACanvas: ICanvas); override;
@@ -169,6 +171,22 @@ type
     property DismissOnOutsideClick: Boolean read FDismissOnOutsideClick write FDismissOnOutsideClick;
     { Whether showing the popup moves keyboard focus into it. }
     property TakesFocus: Boolean read FTakesFocus write FTakesFocus;
+    { A passive popup (a tooltip) ignores the pointer: it is never hit and
+      any press closes it without being consumed. }
+    property Passive: Boolean read FPassive write FPassive;
+  end;
+
+  TTooltipPopup = class(TPopup)
+  private
+    FLine: TTextLine;
+  protected
+    function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
+    procedure Paint(ACanvas: ICanvas); override;
+    procedure Describe(ANode: TSemanticNode); override;
+  public
+    constructor Create(const AText: string);
+    function HitTest(const APoint: TPointF): Boolean; override;
+    function Text(): string;
   end;
 
   TWindow = class(IPlatformWindowSink)
@@ -188,6 +206,10 @@ type
     FHasDamage: Boolean;
     FCommands: TList<TCommand>;
     FPopups: TList<TPopup>;
+    FTooltip: TTooltipPopup;
+    FTooltipTimer: TTimerId;
+    FTooltipPending: Boolean;
+    FPointerPos: TPointF;
     FClosed: Boolean;
     FTitle: string;
     FLastDownNs: Int64;
@@ -203,6 +225,9 @@ type
     procedure CollectFocusable(W: TWidget; AList: TList<TWidget>);
     procedure MoveFocus(AForward: Boolean);
     procedure PlacePopup(P: TPopup);
+    procedure HideTooltip();
+    procedure ScheduleTooltip();
+    procedure ShowTooltipNow();
     function InsidePopup(W: TWidget): TPopup;
   public
     { Fired after the window closes (the application drops it). }
@@ -224,6 +249,8 @@ type
     function PopupCount(): Int;
     function Popup(AIndex: Int): TPopup;
     function TopPopup(): TPopup;
+    { The tooltip shown for the hovered widget, or nil. }
+    function CurrentTooltip(): TTooltipPopup;
     { Tell the platform whether the focused widget takes text and where its
       caret is; text widgets call this when the caret moves. }
     procedure UpdateTextInputState();
@@ -834,6 +861,49 @@ begin
   Result := Window() <> nil;
 end;
 
+{ TTooltipPopup }
+
+constructor TTooltipPopup.Create(const AText: string);
+begin
+  inherited Create();
+  FLine := TTextLine.Create(CurrentTheme().Font(tsCaption), AText);
+  TakesFocus := False;
+  Passive := True;
+end;
+
+function TTooltipPopup.Text(): string;
+begin
+  Result := FLine.Text;
+end;
+
+function TTooltipPopup.HitTest(const APoint: TPointF): Boolean;
+begin
+  Result := False;
+end;
+
+function TTooltipPopup.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
+begin
+  Result := SizeF(FLine.Width() + 16, FLine.Height() + 8);
+end;
+
+procedure TTooltipPopup.Paint(ACanvas: ICanvas);
+var
+  T: TTheme;
+  R: TRectF;
+begin
+  T := Theme();
+  R := LocalRect();
+  ACanvas.DrawBoxShadow(R, TCornerRadii.Uniform(4), T.Color(crShadow), 6, 0, PointF(0, 2));
+  ACanvas.FillRoundRect(R, TCornerRadii.Uniform(4), PaintSolid(T.Color(crText)));
+  FLine.DrawAt(ACanvas, PointF(8, 4), PaintSolid(T.Color(crWindow)));
+end;
+
+procedure TTooltipPopup.Describe(ANode: TSemanticNode);
+begin
+  ANode.Role := srTooltip;
+  ANode.Name := FLine.Text;
+end;
+
 constructor TWindow.Create(AApp: TApplication; const ATitle: string; AWidth, AHeight: Float32);
 begin
   FApp := AApp;
@@ -1024,6 +1094,8 @@ var
 begin
   for I := FPopups.Count - 1 downto 0 do
   begin
+    if FPopups[I].FPassive then
+      Continue;
     Result := Visit(FPopups[I], APoint);
     if Result <> nil then
       Exit;
@@ -1081,6 +1153,53 @@ begin
     Target.PointerEnter();
     Target.Invalidate();
   end;
+  HideTooltip();
+  ScheduleTooltip();
+end;
+
+const
+  TooltipDelayMs = 600;
+
+procedure TWindow.HideTooltip();
+begin
+  if FTooltipPending then
+  begin
+    FApp.Platform.StopTimer(FTooltipTimer);
+    FTooltipPending := False;
+  end;
+  if FTooltip <> nil then
+  begin
+    ClosePopup(FTooltip);
+    FTooltip := nil;
+  end;
+end;
+
+procedure TWindow.ScheduleTooltip();
+begin
+  if (FHover = nil) or (FHover.Tooltip = '') or (FCapture <> nil) then
+    Exit;
+  FTooltipPending := True;
+  FTooltipTimer := FApp.Platform.StartTimer(TooltipDelayMs, procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+      begin
+        Self.FTooltipPending := False;
+        Self.ShowTooltipNow();
+      end;
+    end, False);
+end;
+
+procedure TWindow.ShowTooltipNow();
+begin
+  if (FHover = nil) or (FHover.Tooltip = '') or FClosed then
+    Exit;
+  FTooltip := TTooltipPopup.Create(FHover.Tooltip);
+  ShowPopup(FTooltip, RectF(FPointerPos.X, FPointerPos.Y + 18, 0, 0), plAt);
+end;
+
+function TWindow.CurrentTooltip(): TTooltipPopup;
+begin
+  Result := FTooltip;
 end;
 
 procedure TWindow.SetCapture(AWidget: TWidget);
@@ -1096,6 +1215,9 @@ var
   Settings: TSystemSettings;
 begin
   Ev := E;
+  FPointerPos := E.Position;
+  if E.Phase = ppLeave then
+    HideTooltip();
   if E.Phase = ppDown then
   begin
     Settings := FApp.Platform.Settings();
@@ -1110,6 +1232,8 @@ begin
       FClickCount := E.ClickCount;
     Ev.ClickCount := FClickCount;
   end;
+  if E.Phase = ppDown then
+    HideTooltip();
   if (E.Phase = ppDown) and (FCapture = nil) and (FPopups.Count > 0) then
   begin
     { A press outside the popups closes the transient ones and is consumed. }
@@ -1255,6 +1379,7 @@ var
 begin
   if E.Phase = kpDown then
   begin
+    HideTooltip();
     if (FFocus = nil) or not FFocus.ClaimsShortcut(E) then
       for I := 0 to FCommands.Count - 1 do
         if FCommands[I].Shortcut.Matches(E, IsMacStyle()) then
