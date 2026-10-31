@@ -1,0 +1,103 @@
+= Developer Scripts
+:toc: left
+
+Helper scripts for working on Blaise Canvas UI.  Normal builds and tests do
+not need any of them: those go through PasBuild (`pasbuild test` from the
+repository root; see `CLAUDE.md`).  Each script's header comment has the
+full details; this page says what each one is for and when to use it.
+
+[cols="1,3"]
+|===
+| Script | Use it to…
+
+| `setup-dev-env.sh`
+| Prepare a Linux x86_64 machine (or a cloud session) to build the toolkit.
+
+| `check-win32.sh`
+| Check that the Win32 backend still compiles, while Blaise has no Windows
+  code generator.
+
+| `arm64-emu.sh`
+| Reproduce a Mac-only (arm64) failure on Linux under qemu.
+|===
+
+== setup-dev-env.sh
+
+Sets up a Debian/Ubuntu Linux x86_64 machine for this repository:
+
+* installs Free Pascal 3.2.2 (needed only to build PasBuild);
+* builds PasBuild from its `master` branch and installs it;
+* installs a Blaise compiler, either by unpacking a self-contained bundle
+  (`BLAISE_TARBALL=<path>`) into `~/blaise-pre`, or, for a bare CI `blaise`
+  binary already placed there, by cloning Blaise `master` to
+  `~/blaise-master` and writing a `blaise.cfg` that points at its RTL and
+  stdlib sources.
+
+It does not download the compiler itself (see "Getting a Blaise compiler"
+in `CLAUDE.md`).  It is idempotent, so it suits a cloud environment's setup
+script.  `PASBUILD_VERSION`, `TOOLS_PREFIX`, `BLAISE_SRC` and `BLAISE_HOME`
+override the defaults.
+
+[source,sh]
+----
+BLAISE_TARBALL=~/Downloads/blaise-v0.16.0-pre-linux-x86_64.tar.gz scripts/setup-dev-env.sh
+----
+
+== check-win32.sh
+
+Type-checks the Win32 backend (`platform-win32`) and the toolkit and
+widgets for `windows-x86_64`.  Blaise lists that target but cannot generate
+code for it yet, so the script compiles a small program with `--dump-ast`,
+which runs semantic analysis over every unit and stops before code
+generation.  Run it after changing the Win32 backend, or a toolkit
+interface it uses, to keep it from rotting until it can be built (M9; see
+`docs/platform-win32.adoc`).
+
+[source,sh]
+----
+scripts/check-win32.sh [path-to-blaise]
+----
+
+The compiler is the argument, else `$PASBUILD_COMPILER`, else `blaise`.
+
+== arm64-emu.sh
+
+Runs the code Blaise generates for `macos-arm64` on Linux x86_64 under
+qemu, so failures seen only on a Mac can be reproduced without one.  The
+machine code under test is what the Mac runs; only the RTL's OS layer and
+the C library differ.  So a failure that reproduces here is a
+code-generation problem, and one that does not points at the Mac's
+environment (stale `target/` objects, a different compiler build).
+
+[source,sh]
+----
+scripts/arm64-emu.sh setup                    # apt: qemu-user, aarch64 gcc and binutils
+scripts/arm64-emu.sh test <module>            # build a module's tests, run them under qemu
+scripts/arm64-emu.sh build <blaise arguments> # compile a program for emulation
+scripts/arm64-emu.sh run <binary> [args]      # run a built binary
+----
+
+The compiler is `$PASBUILD_COMPILER`, else `blaise`; work files go to
+`$CUI_ARM64_EMU_DIR` (default `~/.cache/cui-arm64-emu`).  Cocoa code and
+the Linux-backend tests in the platform module cannot run this way.
+
+The `arm64-emu/` directory holds its helpers, which are not run directly:
+
+[cols="1,3"]
+|===
+| File | Role
+
+| `bin/cc`
+| Stands in for the C compiler Blaise calls with `--assembler external`
+  and `--linker external`: assembles each unit as Linux aarch64 and links a
+  static binary.
+
+| `macho2elf.py`
+| Rewrites Blaise's Mach-O-syntax assembly as GNU ELF assembly.
+
+| `shim.s`, `darwin.c`
+| Linux stand-ins for the Darwin parts of the RTL: thread variables,
+  directory listing, layout constants and `stat`.
+|===
+
+How it works and what it has verified: `docs/arm64-emulation.adoc`.
