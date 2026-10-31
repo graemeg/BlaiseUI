@@ -270,12 +270,19 @@ var
   X, Y: Int32;
   P: UInt32;
   R: TRectI;
+  Row: ^UInt32;
 begin
   P := PremultiplyColor(AColor);
-  R := FState.Clip;
+  R := FState.Clip.Intersect(FTarget.Bounds());
   for Y := R.Top to R.Top + R.Height - 1 do
-    for X := R.Left to R.Left + R.Width - 1 do
-      FTarget.SetPixel(X, Y, P);
+  begin
+    Row := FTarget.RowPtr(Y) + R.Left * 4;
+    for X := 0 to R.Width - 1 do
+    begin
+      Row^ := P;
+      Row := Row + 4;
+    end;
+  end;
 end;
 
 procedure TSoftwareCanvas.FillContours(AContours: TList<TContour>; ARule: TFillRule;
@@ -371,68 +378,32 @@ begin
   StrokePath(P, APaint, AStyle);
 end;
 
-procedure BoxBlurH(AMask: TAlphaMask; ARadius: Int32);
+{ One box-blur pass along rows (AStep = 1, ALineStep = width) or columns
+  (AStep = width, ALineStep = 1) of a mask's data, through a scratch line. }
+procedure BoxBlurPass(var AData: array of UInt8; ALines, ALength, AStep, ALineStep: Int;
+  ARadius: Int32; var ALine: array of UInt32);
 var
-  X, Y, W, H, I: Int32;
-  Row: array of UInt32;
-  Sum, Div_: UInt32;
-  B: TRectI;
+  L, X, Base, I: Int;
+  Sum, Div_, Half: UInt32;
 begin
-  B := AMask.Bounds;
-  W := B.Width;
-  H := B.Height;
-  if (ARadius <= 0) or (W = 0) then
-    Exit;
-  SetLength(Row, W);
   Div_ := UInt32(2 * ARadius + 1);
-  for Y := 0 to H - 1 do
+  Half := Div_ div 2;
+  for L := 0 to ALines - 1 do
   begin
-    for X := 0 to W - 1 do
-      Row[X] := AMask.Get(B.Left + X, B.Top + Y);
+    Base := L * ALineStep;
+    for X := 0 to ALength - 1 do
+      ALine[X] := AData[Base + X * AStep];
     Sum := 0;
-    for I := -ARadius to ARadius do
-      if (I >= 0) and (I < W) then
-        Sum := Sum + Row[I];
-    for X := 0 to W - 1 do
+    for I := 0 to ARadius do
+      if I < ALength then
+        Sum := Sum + ALine[I];
+    for X := 0 to ALength - 1 do
     begin
-      AMask.Put(B.Left + X, B.Top + Y, UInt8((Sum + Div_ div 2) div Div_));
-      if X + ARadius + 1 < W then
-        Sum := Sum + Row[X + ARadius + 1];
+      AData[Base + X * AStep] := UInt8((Sum + Half) div Div_);
+      if X + ARadius + 1 < ALength then
+        Sum := Sum + ALine[X + ARadius + 1];
       if X - ARadius >= 0 then
-        Sum := Sum - Row[X - ARadius];
-    end;
-  end;
-end;
-
-procedure BoxBlurV(AMask: TAlphaMask; ARadius: Int32);
-var
-  X, Y, W, H, I: Int32;
-  Col: array of UInt32;
-  Sum, Div_: UInt32;
-  B: TRectI;
-begin
-  B := AMask.Bounds;
-  W := B.Width;
-  H := B.Height;
-  if (ARadius <= 0) or (H = 0) then
-    Exit;
-  SetLength(Col, H);
-  Div_ := UInt32(2 * ARadius + 1);
-  for X := 0 to W - 1 do
-  begin
-    for Y := 0 to H - 1 do
-      Col[Y] := AMask.Get(B.Left + X, B.Top + Y);
-    Sum := 0;
-    for I := -ARadius to ARadius do
-      if (I >= 0) and (I < H) then
-        Sum := Sum + Col[I];
-    for Y := 0 to H - 1 do
-    begin
-      AMask.Put(B.Left + X, B.Top + Y, UInt8((Sum + Div_ div 2) div Div_));
-      if Y + ARadius + 1 < H then
-        Sum := Sum + Col[Y + ARadius + 1];
-      if Y - ARadius >= 0 then
-        Sum := Sum - Col[Y - ARadius];
+        Sum := Sum - ALine[X - ARadius];
     end;
   end;
 end;
@@ -440,7 +411,8 @@ end;
 procedure BlurMask(AMask: TAlphaMask; ASigma: Float32);
 var
   R: Int32;
-  Pass: Int;
+  Pass, W, H: Int;
+  Line: array of UInt32;
 begin
   if ASigma <= 0 then
     Exit;
@@ -449,10 +421,18 @@ begin
   R := RoundHalfUp(ASigma - 0.5);
   if R < 1 then
     R := 1;
+  W := AMask.Bounds.Width;
+  H := AMask.Bounds.Height;
+  if (W = 0) or (H = 0) then
+    Exit;
+  if W > H then
+    SetLength(Line, W)
+  else
+    SetLength(Line, H);
   for Pass := 1 to 3 do
   begin
-    BoxBlurH(AMask, R);
-    BoxBlurV(AMask, R);
+    BoxBlurPass(AMask.FData, H, W, 1, W, R, Line);
+    BoxBlurPass(AMask.FData, W, H, W, 1, R, Line);
   end;
 end;
 

@@ -16,10 +16,14 @@
   <modules>
     <module>core</module>
     <module>platform</module>
+    <!-- Builds on every host (it binds AppKit at run time); runs only on
+         macOS.  Cross-compile with the Blaise flag target=macos-arm64. -->
+    <module>platform-cocoa</module>
     <module>graphics</module>
     <module>text</module>
     <module activeByDefault="false">toolkit</module>
     <module activeByDefault="false">widgets</module>
+    <module>examples/hello-window</module>
   </modules>
 
   <profiles>

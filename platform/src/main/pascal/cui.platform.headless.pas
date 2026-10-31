@@ -170,8 +170,8 @@ type
     procedure Quit();
     procedure OpenUrl(const AUrl: string);
     { Test driver }
-    { Drain InvokeLater work, due timers and requested frames until nothing
-      changes (bounded, so a self-requeueing animation cannot hang). }
+    { Drain InvokeLater work and due timers, then deliver each requested
+      frame once. }
     procedure ProcessPending();
     { Move the virtual clock forward, firing timers in deadline order at
       their own deadlines, then process pending work. }
@@ -609,17 +609,19 @@ var
   Round, I: Int;
   Busy: Boolean;
 begin
+  { Drain queued work and due timers until quiet (bounded, so work that
+    keeps requeueing itself cannot hang a test), then deliver each requested
+    frame once, as one display refresh would. }
   for Round := 1 to 100 do
   begin
     Busy := FInvoke.Drain() > 0;
     if FTimers.RunDue(FNowNs) > 0 then
       Busy := True;
-    for I := 0 to FWindows.Count - 1 do
-      if FWindows[I].RunFrame() then
-        Busy := True;
     if not Busy then
       Break;
   end;
+  for I := 0 to FWindows.Count - 1 do
+    FWindows[I].RunFrame();
 end;
 
 procedure THeadlessPlatform.AdvanceTime(AMs: Int64);

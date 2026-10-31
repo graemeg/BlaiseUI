@@ -47,6 +47,14 @@ design overview; the questions still open are listed there.
 | link:accessibility-design.adoc[Accessibility]
 | The semantic tree and the platform accessibility bridges.
 
+| link:platform-cocoa.adoc[Cocoa Backend Status]
+| How the Cocoa backend is built, and the checklist for verifying it on a
+  Mac (it was written and cross-compiled on Linux).
+
+| link:blaise-patches/README.adoc[Blaise Patches]
+| Compiler issues found while writing the toolkit, with reproductions,
+  patches and workarounds.
+
 | link:testing-design.adoc[Testing]
 | Unit, conformance, golden-image and headless widget tests, determinism
   requirements, and developer tooling.

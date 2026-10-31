@@ -39,8 +39,10 @@ type
   TAlphaMask = class
   private
     FBounds: TRectI;
-    FData: array of UInt8;
   public
+    { Row-major coverage, Bounds.Width bytes per row; exposed for the
+      renderer's inner loops. }
+    FData: array of UInt8;
     constructor Create(const ABounds: TRectI);
     function Get(AX, AY: Int32): UInt8;
     procedure Put(AX, AY: Int32; AValue: UInt8);

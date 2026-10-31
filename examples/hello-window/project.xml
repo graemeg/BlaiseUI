@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>example-hello-window</name>
+
+  <build>
+    <mainSource>HelloWindow.pas</mainSource>
+    <executableName>hello-window</executableName>
+    <unitPaths>
+      <path>../../core/src/main/pascal</path>
+      <path>../../graphics/src/main/pascal</path>
+      <path>../../text/src/main/pascal</path>
+      <path>../../platform/src/main/pascal</path>
+      <path>../../platform-cocoa/src/main/pascal</path>
+    </unitPaths>
+  </build>
+
+  <moduleDependencies>
+    <module>../../core</module>
+    <module>../../graphics</module>
+    <module>../../text</module>
+    <module>../../platform</module>
+    <module>../../platform-cocoa</module>
+  </moduleDependencies>
+</project>

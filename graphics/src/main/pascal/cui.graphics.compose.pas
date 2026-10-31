@@ -217,10 +217,14 @@ end;
 procedure TPaintSink.CoverageRow(AY, AX0, AX1: Int32; ACovers: ^UInt8);
 var
   X: Int32;
-  Cov, Src: UInt32;
+  Cov, Src, D, SA, Inv: UInt32;
   C: ^UInt8;
-  Row: ^UInt32;
-  Fast: Boolean;
+  P: ^UInt32;
+  Fast, Simple: Boolean;
+  G: TGradient;
+  Base, Dir: TPointF;
+  DX, DY, T, T0, DT, Len2: Float32;
+  N: Int32;
 begin
   if (AY < 0) or (AY >= FT.Target.Height) then
     Exit;
@@ -231,29 +235,86 @@ begin
   end;
   if AX1 > FT.Target.Width then
     AX1 := FT.Target.Width;
-  Fast := (FPaint.Kind = pkSolid) and (FT.Mask = nil) and (FT.Opacity = 255)
-    and (FT.Blend = bmSrcOver) and ((FSolid shr 24) = 255);
-  Row := FT.Target.RowPtr(AY);
+  if AX1 <= AX0 then
+    Exit;
+  Simple := (FT.Mask = nil) and (FT.Opacity = 255) and (FT.Blend = bmSrcOver);
+  Fast := Simple and (FPaint.Kind = pkSolid) and ((FSolid shr 24) = 255);
+  { Gradient parameter at the first pixel centre and its step per pixel:
+    the inverse transform is affine, so both are exact linear functions of
+    x along a row. }
+  G := FPaint.Gradient;
+  T0 := 0;
+  DT := 0;
+  Base := PointF(0, 0);
+  Dir := PointF(0, 0);
+  if FPaint.Kind <> pkSolid then
+  begin
+    Base := FInverse.TransformPoint(PointF(AX0 + 0.5, AY + 0.5));
+    Dir := PointF(FInverse.A, FInverse.B);
+    if FPaint.Kind = pkLinearGradient then
+    begin
+      DX := G.P1.X - G.P0.X;
+      DY := G.P1.Y - G.P0.Y;
+      Len2 := DX * DX + DY * DY;
+      if Len2 > 0 then
+      begin
+        T0 := ((Base.X - G.P0.X) * DX + (Base.Y - G.P0.Y) * DY) / Len2;
+        DT := (Dir.X * DX + Dir.Y * DY) / Len2;
+      end;
+    end;
+  end;
+  P := FT.Target.RowPtr(AY) + AX0 * 4;
   C := ACovers;
+  N := 0;
   for X := AX0 to AX1 - 1 do
   begin
     Cov := C^;
-    C := C + 1;
-    if Cov = 0 then
-      Continue;
-    if Fast and (Cov = 255) then
+    if Cov <> 0 then
     begin
-      (Row + X * 4)^ := FSolid;
-      Continue;
+      if Fast and (Cov = 255) then
+        P^ := FSolid
+      else
+      begin
+        if not Simple then
+          Cov := FinalCoverage(FT, X, AY, Cov);
+        if FPaint.Kind = pkSolid then
+          Src := FSolid
+        else if FPaint.Kind = pkLinearGradient then
+          Src := G.ColorAt(T0 + N * DT)
+        else
+        begin
+          DX := Base.X + N * Dir.X - G.P0.X;
+          DY := Base.Y + N * Dir.Y - G.P0.Y;
+          if G.Radius <= 0 then
+            T := 1
+          else
+            T := Sqrt(DX * DX + DY * DY) / G.Radius;
+          Src := G.ColorAt(T);
+        end;
+        if Simple then
+        begin
+          if Cov < 255 then
+            Src := ScalePixel(Src, Cov);
+          SA := Src shr 24;
+          if SA = 255 then
+            P^ := Src
+          else if Src <> 0 then
+          begin
+            D := P^;
+            Inv := 255 - SA;
+            P^ := ((((Src shr 24) and $FF) + MulDiv255((D shr 24) and $FF, Inv)) shl 24)
+              or ((((Src shr 16) and $FF) + MulDiv255((D shr 16) and $FF, Inv)) shl 16)
+              or ((((Src shr 8) and $FF) + MulDiv255((D shr 8) and $FF, Inv)) shl 8)
+              or ((Src and $FF) + MulDiv255(D and $FF, Inv));
+          end;
+        end
+        else if Cov <> 0 then
+          PutCovered(FT, X, AY, Src, Cov);
+      end;
     end;
-    Cov := FinalCoverage(FT, X, AY, Cov);
-    if Cov = 0 then
-      Continue;
-    if FPaint.Kind = pkSolid then
-      Src := FSolid
-    else
-      Src := PaintAt(X, AY);
-    PutCovered(FT, X, AY, Src, Cov);
+    C := C + 1;
+    P := P + 4;
+    N := N + 1;
   end;
 end;
 
@@ -357,18 +418,28 @@ end;
 
 procedure CompositeMask(const ATarget: TComposeTarget; AMask: TAlphaMask; const AColor: TColor);
 var
-  R: TRectI;
+  R, MB: TRectI;
   X, Y: Int32;
   Src, Cov: UInt32;
+  Idx: Int;
 begin
   Src := PremultiplyColor(AColor);
-  R := AMask.Bounds.Intersect(ATarget.Target.Bounds());
+  MB := AMask.Bounds;
+  R := MB.Intersect(ATarget.Target.Bounds());
   for Y := R.Top to R.Top + R.Height - 1 do
+  begin
+    Idx := Int(Y - MB.Top) * MB.Width + (R.Left - MB.Left);
     for X := R.Left to R.Left + R.Width - 1 do
     begin
-      Cov := FinalCoverage(ATarget, X, Y, AMask.Get(X, Y));
+      Cov := AMask.FData[Idx];
+      Idx := Idx + 1;
+      if Cov = 0 then
+        Continue;
+      if (ATarget.Mask <> nil) or (ATarget.Opacity < 255) then
+        Cov := FinalCoverage(ATarget, X, Y, Cov);
       PutCovered(ATarget, X, Y, Src, Cov);
     end;
+  end;
 end;
 
 procedure CompositeLayer(const ATarget: TComposeTarget; ALayer: TPixelBuffer; AX, AY: Int32);

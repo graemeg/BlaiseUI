@@ -78,6 +78,19 @@ argument expression for a reference to the destination.
 Both patches were checked by building the compiler with itself (stage 2)
 and compiling `hello.pas` with the result.
 
+== Cloning an indirect call expression
+
+*Status:* fixed by `0003-clone-indirect-function-call-expression.patch`
+(all targets); the toolkit is built with a compiler that has it.
+
+`CloneExpr` (uAST.pas) had no case for `TIndirectFuncCallExpr`, so a method
+body containing a call through a function result, such as
+`R := MsgIdId()(nil, Sel('a'), nil)`, failed with
+`CloneExpr: unhandled expression node TIndirectFuncCallExpr` whenever the
+compiler cloned that body.  It reproduced for a method of a class declared
+in a unit, not for a free routine.  The patch clones the callee expression
+and the arguments; `ResolvedProcType` is recomputed by analysis.
+
 == `[Weak]` on a field of a generic class is ignored
 
 *Status:* open; worked around.

@@ -1,0 +1,111 @@
+= Cocoa Backend: Status and Verification
+:toc: left
+:sectnums:
+:icons: font
+:revdate: 2026-10-31
+
+[NOTE]
+====
+*Status: written and cross-compiled, not yet run.*  The Cocoa backend
+(`platform-cocoa/`, milestone M3) was developed in a Linux cloud session.  It
+compiles and links for `macos-arm64` with the Blaise cross-compiler, but it
+has not been run on a Mac.  This document lists how to build it and what to
+check first.  The design is in link:platform-design.adoc[Platform Backends].
+====
+
+== How it is built
+
+The backend binds to Cocoa entirely at run time: `dlopen` loads
+`libobjc.A.dylib`, `AppKit`, `CoreGraphics` and `CoreFoundation`, and
+`dlsym` resolves every function.  The executable therefore links only
+`libSystem`, which Blaise's own Mach-O linker handles without an SDK, and
+the same source builds on Linux (where `CreateCocoaPlatform` raises
+`ECocoaError`).
+
+Decision::
+Resolve the Objective-C runtime and the frameworks with `dlopen`/`dlsym`.
+
+Alternatives rejected::
+* _`external 'objc'` declarations._  Blaise's Mach-O linker looks for
+  `lib<name>.dylib` or `.tbd` files and has no framework search; AppKit is
+  a framework, and cross-compiling from Linux has no SDK to read.
+
+Rationale::
+No build-time SDK dependency, identical builds from macOS and Linux, and
+`dlsym` gives the same function pointers the static linker would.
+
+On a Mac:
+
+[source,shell]
+----
+cd examples/hello-window
+blaise --source src/main/pascal/HelloWindow.pas \
+  --unit-path ../../core/src/main/pascal --unit-path ../../graphics/src/main/pascal \
+  --unit-path ../../text/src/main/pascal --unit-path ../../platform/src/main/pascal \
+  --unit-path ../../platform-cocoa/src/main/pascal --output hello-window
+./hello-window
+----
+
+or `pasbuild compile -m example-hello-window --compiler <blaise>`.  The
+compiler needs the patches in link:blaise-patches/README.adoc[Blaise
+patches]; patch 0003 (cloning indirect calls) affects every target, patches
+0001 and 0002 are x86-64 fixes whose arm64 equivalents have not been
+checked.
+
+From Linux: add `--target macos-arm64` to the command above.
+
+== What the demo should do
+
+A 640×400 window titled "Hello, Blaise Canvas UI" shows a gradient header,
+a rounded square turning once every four seconds with a soft shadow, a
+status line with the window size, scale factor, frame count and click
+count, a line echoing typed text, and a ring following the pointer.
+Resizing re-lays out live; closing the window or pressing Escape quits.
+
+== Verification checklist
+
+Work through these in order; each depends on the ones before it.
+
+. *Start-up.*  `LoadCocoa` finds the four libraries; the window appears and
+  becomes key.  If it does not, check the `dlopen` paths in
+  `cui.platform.cocoa.objc`.
+. *Typed `objc_msgSend` calls.*  The window has the right size (an `NSRect`
+  passed by value through `initWithContentRect:styleMask:backing:defer:`),
+  `bounds` returns it (an `NSRect` result in `d0`–`d3`), and
+  `backingScaleFactor` reports 2 on a Retina display (a `Float64` result).
+  These exercise the design overview's "calling `objc_msgSend` through typed
+  procedural pointers" item.
+. *Runtime-created classes.*  `CUIView` receives `mouseDown:` and
+  `keyDown:`; the delegate receives `windowShouldClose:` and
+  `windowDidResize:`.  This verifies "registering Blaise routines with
+  `class_addMethod`".  If methods are never called, check that
+  `Pointer(@Routine)` yields a callable code address on arm64.
+. *Presentation.*  The frame appears with correct colours (blue header,
+  orange-red square).  Swapped red and blue mean the bitmap info
+  (`kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little`) is wrong.
+  A blurry or half-size image means `contentsScale` is not applied.
+. *Animation.*  The square turns smoothly.  Frames are paced at about 60 per
+  second by the loop (`PumpOnce(0.016)`); a `CVDisplayLink` clock is a later
+  improvement.
+. *Live resize.*  Content follows the window edge during the drag
+  (`windowDidResize:` paints immediately because AppKit runs a nested loop
+  while resizing).
+. *Input.*  The ring follows the pointer; clicks increment the counter;
+  typing (including `é` via Option-e) appears in the text line; Backspace
+  deletes; Escape quits.
+. *Scale change.*  Dragging the window between a Retina and a non-Retina
+  display updates the scale factor in the status line.
+. *Wake channel.*  Not exercised by the demo; `InvokeLater` from a
+  background thread posts an application-defined event (see
+  `TCocoaWake.Wake`).
+
+== Known gaps
+
+* No `NSTextInputClient`: IME composition and dead keys other than those
+  AppKit resolves in `characters` arrive with M6.
+* No application menu (Quit, Hide); the global menu bar is built from the
+  toolkit's menu model in M7.
+* Frames are timer-paced, not display-linked.
+* Presentation copies the whole frame into a new `CGImage` each time;
+  damage regions and `IOSurface` come with the performance work (M10).
+* x86-64 Macs are not supported (the backend assumes arm64 struct passing).
