@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>cui-graphics-metal</name>
+
+  <build>
+    <packaging>library</packaging>
+  </build>
+
+  <!-- Builds on every host (Metal is bound at run time); runs only on
+       macOS.  The tests are ignored when no Metal device exists. -->
+  <moduleDependencies>
+    <module>../core</module>
+    <module>../graphics</module>
+    <module>../graphics-gpu</module>
+    <module>../platform</module>
+    <module>../platform-cocoa</module>
+  </moduleDependencies>
+
+  <test>
+    <framework>blaise</framework>
+    <testSource>testrunner.pas</testSource>
+  </test>
+</project>

@@ -24,6 +24,8 @@
     <module>platform-default</module>
     <module>graphics</module>
     <module>graphics-gpu</module>
+    <!-- Builds on every host (Metal is bound at run time); runs on macOS. -->
+    <module>graphics-metal</module>
     <module>text</module>
     <module>toolkit</module>
     <module>toolkit-cocoa</module>
