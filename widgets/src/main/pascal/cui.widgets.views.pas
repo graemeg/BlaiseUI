@@ -180,6 +180,8 @@ type
     constructor Create(AParent: TWidget);
     procedure ScrollToRow(ARow: Int);
     procedure SelectRow(ARow: Int);
+    { The number of rows (visible tree items for a tree). }
+    function Count(): Int;
     function CurrentRow(): Int;
     property Selection: TSelectionModel read FSelection write SetSelection;
     property SelectionMode: TSelectionMode read FMode write FMode;
@@ -704,6 +706,11 @@ begin
     Exit;
   FSelection.Select(ARow);
   ScrollToRow(ARow);
+end;
+
+function TRowView.Count(): Int;
+begin
+  Result := RowCount();
 end;
 
 function TRowView.CurrentRow(): Int;

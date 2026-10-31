@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>example-ide</name>
+
+  <build>
+    <mainSource>MiniIde.pas</mainSource>
+    <executableName>mini-ide</executableName>
+  </build>
+
+  <moduleDependencies>
+    <module>../../widgets</module>
+    <module>../../platform-default</module>
+  </moduleDependencies>
+</project>

@@ -28,6 +28,7 @@
     <module>widgets</module>
     <module>examples/hello-window</module>
     <module>examples/greeter</module>
+    <module>examples/ide</module>
   </modules>
 
   <profiles>
