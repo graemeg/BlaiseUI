@@ -47,6 +47,10 @@ type
     function Stop(AIndex: Int): TColorStop;
     { Premultiplied colour at parameter AT. }
     function ColorAt(AT: Float32): UInt32;
+    { Entry AIndex (0..255) of the premultiplied lookup table ColorAt reads:
+      ColorAt(T) is LutEntry(RoundHalfUp(T * 255)) after the spread mode.
+      The GPU renderer uploads the table (D32). }
+    function LutEntry(AIndex: Int32): UInt32;
     function IsOpaque(): Boolean;
   end;
 
@@ -165,6 +169,13 @@ begin
   else if Idx > 255 then
     Idx := 255;
   Result := FLut[Idx];
+end;
+
+function TGradient.LutEntry(AIndex: Int32): UInt32;
+begin
+  if not FLutValid then
+    BuildLut();
+  Result := FLut[AIndex and 255];
 end;
 
 function TGradient.IsOpaque(): Boolean;

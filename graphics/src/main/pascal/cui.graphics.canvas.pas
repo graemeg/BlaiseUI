@@ -146,6 +146,37 @@ function GlyphCacheCount(): Int;
 function GlyphCacheMisses(): Int64;
 procedure ClearGlyphCache();
 
+{ Coverage shared by the software canvas and the GPU canvas
+  (docs/rendering-design.adoc, D33), so that both rasterise the same masks. }
+
+const
+  { Flattening tolerance for fills and strokes, in device pixels (D30). }
+  CurveTolerance = 0.025;
+
+{ The larger of a matrix's two axis scales (1 when degenerate). }
+function MatrixScaleOf(const AMatrix: TMatrix2D): Float32;
+
+{ APath's coverage under AMatrix, rasterised as a fill restricted to AClip;
+  the mask covers the path's device bounds inside AClip.  nil when empty. }
+function PathCoverageMask(APath: TPath; const AMatrix: TMatrix2D; ARule: TFillRule;
+  const AClip: TRectI): TAlphaMask;
+
+{ The fill path (logical units) of APath stroked with AStyle, flattened for
+  drawing under AMatrix. }
+function StrokeOutline(APath: TPath; const AStyle: TStrokeStyle; const AMatrix: TMatrix2D): TPath;
+
+{ A box shadow's blurred coverage, restricted to AClip; nil when empty. }
+function BoxShadowMask(const R: TRectF; const ARadii: TCornerRadii; ABlur, ASpread: Float32;
+  const AOffset: TPointF; const AMatrix: TMatrix2D; const AClip: TRectI): TAlphaMask;
+
+{ Where FillGlyph places a cached glyph under AMatrix: its coverage mask and
+  the device position of the mask's top-left pixel.  False when the matrix
+  rules the cache out (rotation, skew, non-uniform or very large scale); the
+  caller then fills the outline.  The paint, mask-clip and layer conditions
+  are the caller's (see TSoftwareCanvas.FillGlyph). }
+function CachedGlyph(AKey: Int64; APath: TPath; AScale: Float32; const AOrigin: TPointF;
+  const AMatrix: TMatrix2D; out AMask: TAlphaMask; out ALeft, ATop: Int32): Boolean;
+
 implementation
 
 constructor TSoftwareCanvas.Create(ATarget: TPixelBuffer; AScale: Float32 = 1);
@@ -158,7 +189,7 @@ begin
   { Chords lie inside a convex curve, so flattening biases curved edges
     thin; at 0.025 device px the bias is below one coverage level and
     curved edges match the GPU renderer's analytic coverage. }
-  FTolerance := 0.025;
+  FTolerance := CurveTolerance;
   FState.Matrix := TMatrix2D.Scaling(AScale, AScale);
   FState.Clip := ATarget.Bounds();
   FState.Mask := nil;
@@ -170,17 +201,20 @@ begin
   Result.Mask := FState.Mask;
 end;
 
-function TSoftwareCanvas.MatrixScale(): Float32;
+function MatrixScaleOf(const AMatrix: TMatrix2D): Float32;
 var
-  M: TMatrix2D;
   SX, SY: Float32;
 begin
-  M := FState.Matrix;
-  SX := Sqrt(M.A * M.A + M.B * M.B);
-  SY := Sqrt(M.C * M.C + M.D * M.D);
+  SX := Sqrt(AMatrix.A * AMatrix.A + AMatrix.B * AMatrix.B);
+  SY := Sqrt(AMatrix.C * AMatrix.C + AMatrix.D * AMatrix.D);
   Result := MaxF(SX, SY);
   if Result <= 0 then
     Result := 1;
+end;
+
+function TSoftwareCanvas.MatrixScale(): Float32;
+begin
+  Result := MatrixScaleOf(FState.Matrix);
 end;
 
 procedure TSoftwareCanvas.Save();
@@ -418,33 +452,21 @@ begin
   end;
 end;
 
-procedure TSoftwareCanvas.FillGlyph(AKey: Int64; APath: TPath; AScale: Float32; const AOrigin: TPointF;
-  const APaint: TPaint);
+function CachedGlyph(AKey: Int64; APath: TPath; AScale: Float32; const AOrigin: TPointF;
+  const AMatrix: TMatrix2D; out AMask: TAlphaMask; out ALeft, ATop: Int32): Boolean;
 var
   M: TMatrix2D;
   P: TPointF;
-  IX, IY, QX, QY, ScaleQ, X, Y, X0, X1: Int32;
+  IX, IY, QX, QY, ScaleQ: Int32;
   Entry: TGlyphEntry;
-  Mask: TAlphaMask;
-  B, C: TRectI;
-  Src, Cov, D: UInt32;
-  Row: ^UInt32;
-  MRow: ^UInt8;
-  Opaque: Boolean;
 begin
-  M := FState.Matrix;
-  { Only solid paint under translation and uniform positive scale, with no
-    mask clip and no layer blending, uses the cache. }
-  if (APaint.Kind <> pkSolid) or (FState.Mask <> nil) or (M.B <> 0) or (M.C <> 0) or (M.A <> M.D)
-    or (M.A <= 0) or (FLayers.Count > 0) or (AScale * M.A > 200) then
-  begin
-    Save();
-    Translate(AOrigin.X, AOrigin.Y);
-    Scale(AScale, AScale);
-    FillPath(APath, APaint, frNonZero);
-    Restore();
-    Exit;
-  end;
+  AMask := nil;
+  ALeft := 0;
+  ATop := 0;
+  M := AMatrix;
+  { Translation and uniform positive scale only. }
+  if (M.B <> 0) or (M.C <> 0) or (M.A <> M.D) or (M.A <= 0) or (AScale * M.A > 200) then
+    Exit(False);
   P := M.TransformPoint(AOrigin);
   IX := FloorI(P.X);
   IY := FloorI(P.Y);
@@ -462,9 +484,36 @@ begin
   end;
   ScaleQ := RoundHalfUp(AScale * M.A * 65536);
   Entry := GlyphMask(AKey, APath, ScaleQ, QX, QY);
-  Mask := Entry.Mask;
-  B := RectI(Entry.OffX, Entry.OffY, Mask.Bounds.Width, Mask.Bounds.Height);
-  C := RectI(B.Left + IX, B.Top + IY, B.Width, B.Height).Intersect(FState.Clip).Intersect(FTarget.Bounds());
+  AMask := Entry.Mask;
+  ALeft := IX + Entry.OffX;
+  ATop := IY + Entry.OffY;
+  Result := True;
+end;
+
+procedure TSoftwareCanvas.FillGlyph(AKey: Int64; APath: TPath; AScale: Float32; const AOrigin: TPointF;
+  const APaint: TPaint);
+var
+  GL, GT, X, Y, X0, X1: Int32;
+  Mask: TAlphaMask;
+  C: TRectI;
+  Src, Cov, D: UInt32;
+  Row: ^UInt32;
+  MRow: ^UInt8;
+  Opaque: Boolean;
+begin
+  { Only solid paint under translation and uniform positive scale, with no
+    mask clip and no layer blending, uses the cache. }
+  if (APaint.Kind <> pkSolid) or (FState.Mask <> nil) or (FLayers.Count > 0)
+    or not CachedGlyph(AKey, APath, AScale, AOrigin, FState.Matrix, Mask, GL, GT) then
+  begin
+    Save();
+    Translate(AOrigin.X, AOrigin.Y);
+    Scale(AScale, AScale);
+    FillPath(APath, APaint, frNonZero);
+    Restore();
+    Exit;
+  end;
+  C := RectI(GL, GT, Mask.Bounds.Width, Mask.Bounds.Height).Intersect(FState.Clip).Intersect(FTarget.Bounds());
   if C.IsEmpty() then
     Exit;
   Src := PremultiplyColor(APaint.Color);
@@ -474,7 +523,7 @@ begin
   for Y := C.Top to C.Top + C.Height - 1 do
   begin
     Row := FTarget.RowPtr(Y) + X0 * 4;
-    MRow := Mask.RowPtr(Y - IY - B.Top) + (X0 - IX - B.Left);
+    MRow := Mask.RowPtr(Y - GT) + (X0 - GL);
     for X := X0 to X1 - 1 do
     begin
       Cov := MRow^;
@@ -583,14 +632,35 @@ begin
   FillDevicePath(APath, FState.Matrix, APaint, ARule);
 end;
 
-procedure TSoftwareCanvas.StrokePath(APath: TPath; const APaint: TPaint; const AStyle: TStrokeStyle);
+function StrokeOutline(APath: TPath; const AStyle: TStrokeStyle; const AMatrix: TMatrix2D): TPath;
 var
   Tol: Float32;
-  Outline: TPath;
 begin
-  Tol := FTolerance / MatrixScale();
-  Outline := StrokeContours(APath.Flatten(TMatrix2D.Identity(), Tol), AStyle, Tol);
-  FillDevicePath(Outline, FState.Matrix, APaint, frNonZero);
+  Tol := CurveTolerance / MatrixScaleOf(AMatrix);
+  Result := StrokeContours(APath.Flatten(TMatrix2D.Identity(), Tol), AStyle, Tol);
+end;
+
+function PathCoverageMask(APath: TPath; const AMatrix: TMatrix2D; ARule: TFillRule;
+  const AClip: TRectI): TAlphaMask;
+var
+  Bounds: TRectI;
+  Raster: TRasterizer;
+begin
+  Bounds := APath.Transformed(AMatrix).Bounds().ToDeviceBounds(1).Intersect(AClip);
+  if Bounds.IsEmpty() then
+    Exit(nil);
+  Result := TAlphaMask.Create(Bounds);
+  { Rasterised over the clip, as TSoftwareCanvas fills, so the coverage is
+    the same; the mask sink keeps only the path's bounds. }
+  Raster := TRasterizer.Create();
+  Raster.Reset(AClip);
+  Raster.AddContours(APath.Flatten(AMatrix, CurveTolerance));
+  Raster.Sweep(ARule, TMaskSink.Create(Result));
+end;
+
+procedure TSoftwareCanvas.StrokePath(APath: TPath; const APaint: TPaint; const AStyle: TStrokeStyle);
+begin
+  FillDevicePath(StrokeOutline(APath, AStyle, FState.Matrix), FState.Matrix, APaint, frNonZero);
 end;
 
 procedure TSoftwareCanvas.StrokeRect(const R: TRectF; const APaint: TPaint; const AStyle: TStrokeStyle);
@@ -693,8 +763,8 @@ begin
       Result.Put(X, Y, AMask.Get(X, Y));
 end;
 
-procedure TSoftwareCanvas.DrawBoxShadow(const R: TRectF; const ARadii: TCornerRadii;
-  const AColor: TColor; ABlur, ASpread: Float32; const AOffset: TPointF);
+function BoxShadowMask(const R: TRectF; const ARadii: TCornerRadii; ABlur, ASpread: Float32;
+  const AOffset: TPointF; const AMatrix: TMatrix2D; const AClip: TRectI): TAlphaMask;
 var
   Shape: TRectF;
   P: TPath;
@@ -702,6 +772,7 @@ var
   Bounds: TRectI;
   M: TAlphaMask;
   Radii: TCornerRadii;
+  Raster: TRasterizer;
 begin
   Shape := R.Offset(AOffset.X, AOffset.Y).Inflate(ASpread, ASpread);
   Radii := TCornerRadii.Create(MaxF(0, ARadii.TopLeft + ASpread), MaxF(0, ARadii.TopRight + ASpread),
@@ -709,22 +780,33 @@ begin
   P := TPath.Create();
   P.AddRoundRect(Shape, Radii);
   { Blur is a CSS blur radius: sigma = blur / 2, in device pixels. }
-  Sigma := ABlur / 2 * MatrixScale();
+  Sigma := ABlur / 2 * MatrixScaleOf(AMatrix);
   Pad := Sigma * 3 + 2;
-  Bounds := FState.Matrix.TransformRect(Shape).ToDeviceBounds(1);
+  Bounds := AMatrix.TransformRect(Shape).ToDeviceBounds(1);
   Bounds := TRectI.FromEdges(Bounds.Left - CeilI(Pad), Bounds.Top - CeilI(Pad),
     Bounds.Right() + CeilI(Pad), Bounds.Bottom() + CeilI(Pad));
-  Bounds := Bounds.Intersect(RectI(FState.Clip.Left - CeilI(Pad), FState.Clip.Top - CeilI(Pad),
-    FState.Clip.Width + 2 * CeilI(Pad), FState.Clip.Height + 2 * CeilI(Pad)));
+  Bounds := Bounds.Intersect(RectI(AClip.Left - CeilI(Pad), AClip.Top - CeilI(Pad),
+    AClip.Width + 2 * CeilI(Pad), AClip.Height + 2 * CeilI(Pad)));
   if Bounds.IsEmpty() then
-    Exit;
+    Exit(nil);
   M := TAlphaMask.Create(Bounds);
-  FRaster.Reset(Bounds);
-  FRaster.AddContours(P.Flatten(FState.Matrix, FTolerance));
-  FRaster.Sweep(frNonZero, TMaskSink.Create(M));
+  Raster := TRasterizer.Create();
+  Raster.Reset(Bounds);
+  Raster.AddContours(P.Flatten(AMatrix, CurveTolerance));
+  Raster.Sweep(frNonZero, TMaskSink.Create(M));
   BlurMask(M, Sigma);
   { Restrict to the current clip. }
-  CompositeMask(Target(), MaskClippedTo(M, FState.Clip), AColor);
+  Result := MaskClippedTo(M, AClip);
+end;
+
+procedure TSoftwareCanvas.DrawBoxShadow(const R: TRectF; const ARadii: TCornerRadii;
+  const AColor: TColor; ABlur, ASpread: Float32; const AOffset: TPointF);
+var
+  M: TAlphaMask;
+begin
+  M := BoxShadowMask(R, ARadii, ABlur, ASpread, AOffset, FState.Matrix, FState.Clip);
+  if M <> nil then
+    CompositeMask(Target(), M, AColor);
 end;
 
 procedure TSoftwareCanvas.PushLayer(AOpacity: Float32);
