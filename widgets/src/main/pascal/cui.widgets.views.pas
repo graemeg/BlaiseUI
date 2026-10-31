@@ -157,6 +157,9 @@ type
     procedure PaintHeader(ACanvas: ICanvas); virtual;
     function RowRole(): TSemanticRole; virtual;
     procedure DescribeRow(ARow: Int; ANode: TSemanticNode); virtual;
+    { Adds nodes for the header, if any, to the view's node; AOrigin is the
+      view's top-left corner in window coordinates. }
+    procedure DescribeHeader(ANode: TSemanticNode; const AOrigin: TPointF); virtual;
     { Click in a row at local X; True when consumed (an expander). }
     function RowClicked(ARow: Int; AX: Float32): Boolean; virtual;
     function RowKey(const E: TKeyEvent): Boolean; virtual;
@@ -241,6 +244,8 @@ type
     function ColumnLeft(AColumn: Int): Float32;
     function DividerAt(AX: Float32): Int;
     procedure TableChanged(C: TModelChange);
+    function HeaderAction(AColumn: Int): TSemanticActionProc;
+    procedure SortByHeader(AColumn: Int);
   protected
     function RowCount(): Int; override;
     function RowText(ARow: Int): string; override;
@@ -250,6 +255,7 @@ type
     procedure PaintHeader(ACanvas: ICanvas); override;
     function RowRole(): TSemanticRole; override;
     procedure DescribeRow(ARow: Int; ANode: TSemanticNode); override;
+    procedure DescribeHeader(ANode: TSemanticNode; const AOrigin: TPointF); override;
     procedure HeaderClicked(AX: Float32); override;
     function PointerDown(const E: TPointerEvent): Boolean; override;
     function PointerMove(const E: TPointerEvent): Boolean; override;
@@ -627,6 +633,10 @@ procedure TRowView.DescribeRow(ARow: Int; ANode: TSemanticNode);
 begin
 end;
 
+procedure TRowView.DescribeHeader(ANode: TSemanticNode; const AOrigin: TPointF);
+begin
+end;
+
 function TRowView.RowClicked(ARow: Int; AX: Float32): Boolean;
 begin
   Result := False;
@@ -962,6 +972,7 @@ begin
   ANode.Name := FAccessibleName;
   ANode.Value := IntToStr(RowCount()) + ' items';
   O := WindowOrigin();
+  DescribeHeader(ANode, O);
   { Only the visible rows are described (virtualised, like the painting). }
   First := FloorI(FScrollY / RowHeight());
   Last := MinI(Int32(RowCount() - 1), Int32(First + VisibleRows()));
@@ -1529,6 +1540,56 @@ begin
   end;
 end;
 
+{ One column header per column: its title, whether the table is sorted by
+  it, and a press action that sorts as a click on the header does. }
+procedure TTableView.DescribeHeader(ANode: TSemanticNode; const AOrigin: TPointF);
+var
+  I: Int;
+  H: TSemanticNode;
+begin
+  if FModel = nil then
+    Exit;
+  for I := 0 to FModel.ColumnCount() - 1 do
+  begin
+    H := TSemanticNode.Create();
+    H.Role := srColumnHeader;
+    H.Name := FModel.ColumnTitle(I);
+    if I = FSortColumn then
+    begin
+      if FSortAscending then
+        H.Value := 'sorted ascending'
+      else
+        H.Value := 'sorted descending';
+    end;
+    H.Actions := [saPress];
+    H.OnAction := HeaderAction(I);
+    H.Bounds := RectF(AOrigin.X + ColumnLeft(I), AOrigin.Y, FWidths[I], TableHeaderHeight);
+    ANode.Children.Add(H);
+  end;
+end;
+
+function TTableView.HeaderAction(AColumn: Int): TSemanticActionProc;
+begin
+  Result := function [Weak Self] (AAction: TSemanticAction): Boolean
+    begin
+      Result := False;
+      if (Self = nil) or (AAction <> saPress) then
+        Exit;
+      Self.SortByHeader(AColumn);
+      Result := True;
+    end;
+end;
+
+{ Sorts by AColumn, or reverses the order when the table is already sorted
+  by it, as clicking a header does. }
+procedure TTableView.SortByHeader(AColumn: Int);
+begin
+  if AColumn = FSortColumn then
+    SortBy(AColumn, not FSortAscending)
+  else
+    SortBy(AColumn, True);
+end;
+
 procedure TTableView.HeaderClicked(AX: Float32);
 var
   I: Int;
@@ -1538,10 +1599,7 @@ begin
   for I := 0 to FModel.ColumnCount() - 1 do
     if (AX >= ColumnLeft(I)) and (AX < ColumnLeft(I) + FWidths[I]) then
     begin
-      if I = FSortColumn then
-        SortBy(I, not FSortAscending)
-      else
-        SortBy(I, True);
+      SortByHeader(I);
       Exit;
     end;
 end;

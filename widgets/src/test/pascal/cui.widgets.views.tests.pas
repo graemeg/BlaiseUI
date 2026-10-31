@@ -58,6 +58,7 @@ type
     procedure TestTreeExpandCollapse;
     procedure TestTableSortAndResize;
     procedure TestTableSortsDecimalsByValue;
+    procedure TestTableHeadersAreAccessible;
     procedure TestGoldenViews;
     procedure TestGoldenViewsBanded;
   end;
@@ -332,6 +333,36 @@ begin
     Order := Order + M.Cell(T.ModelRow(I), 0) + ' ';
   { Numbers by value; text after them (a number compares to text as text). }
   AssertEquals('-0.75 3 3.5 12.50 100.05 n/a ', Order);
+end;
+
+procedure TViewsTests.TestTableHeadersAreAccessible;
+var
+  D: TTestDriver;
+  Table, H: TSemanticNode;
+  I, Headers: Int;
+begin
+  D := NewDriver();
+  D.Perform(srTab, 'Table', saPress);
+  { The headers come first among the table's children, one per column. }
+  Table := D.Find(srTable, 'Files table');
+  Headers := 0;
+  for I := 0 to Table.Children.Count - 1 do
+    if Table.Children[I].Role = srColumnHeader then
+      Headers := Headers + 1;
+  AssertEquals('one header per column', 3, Headers);
+  AssertEquals(Ord(srColumnHeader), Ord(Table.Children[0].Role));
+  AssertEquals('Name', Table.Children[0].Name);
+  AssertEquals('not sorted yet', '', D.Find(srColumnHeader, 'Size').Value);
+  { Pressing a header sorts, as a click does; pressing it again reverses. }
+  D.Click(srColumnHeader, 'Name');
+  AssertEquals('sorted by Name', 0, FWin.Table.SortColumn);
+  AssertEquals('Alpha.pas', FWin.TableModel.Cell(FWin.Table.ModelRow(0), 0));
+  AssertEquals('sorted ascending', D.Find(srColumnHeader, 'Name').Value);
+  AssertTrue('press action', D.Perform(srColumnHeader, 'Name', saPress));
+  AssertEquals('widget.pas', FWin.TableModel.Cell(FWin.Table.ModelRow(0), 0));
+  H := D.Find(srColumnHeader, 'Name');
+  AssertEquals('sorted descending', H.Value);
+  AssertTrue('header bounds', (H.Bounds.Width > 0) and (H.Bounds.Height > 0));
 end;
 
 procedure TViewsTests.TestGoldenViews;

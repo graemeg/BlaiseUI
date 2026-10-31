@@ -14,9 +14,7 @@ uses
   SysUtils,
   cui.graphics.png,
   cui.platform.events, cui.platform.headless,
-  cui.core.geometry,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
-  cui.widgets.views,
   ledger.mainwindow;
 
 procedure AddExpense(D: TTestDriver; const ADescription: string; ADowns: Int; const AAmount: string);
@@ -49,8 +47,6 @@ var
   W: TLedgerWindow;
   D: TTestDriver;
   Step: string;
-  T: TTableView;
-  B: TRectF;
 begin
   Step := ParamStr(1);
   P := THeadlessPlatform.Create(1);
@@ -85,12 +81,7 @@ begin
     D.Click(srMenuItem, 'Dark Theme');
   end;
   if Step = '05' then
-  begin
-    { Column headers are not in the semantic tree yet: click by position. }
-    T := TTableView(D.WidgetOf(srTable, 'Expenses'));
-    B := T.WindowBounds();
-    D.ClickAt(PointF(B.Left + T.ColumnWidth(0) + T.ColumnWidth(1) + 30, B.Top + 12));
-  end;
+    D.Click(srColumnHeader, 'Amount');
   D.RunFrames(2);
   SavePng(D.Screenshot(), ParamStr(2));
   WriteLn('wrote ', ParamStr(2));
