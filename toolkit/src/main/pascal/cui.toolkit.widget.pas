@@ -33,7 +33,7 @@ interface
 uses
   SysUtils, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.pixels, cui.core.signals,
-  cui.graphics.paint, cui.graphics.canvas,
+  cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
   cui.platform, cui.platform.events,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command;
 
@@ -142,6 +142,35 @@ type
     property Flags: TWidgetFlags read FFlags;
   end;
 
+  TPopupPlacement = (plBelow, plAbove, plRight, plCentre, plAt);
+
+  { A widget shown above a window's content: menus, drop-down lists,
+    tooltips and dialogs (D28: popups are drawn inside the window).  A
+    modal popup blocks input to everything below it and dims it. }
+  TPopup = class(TWidget)
+  private
+    FAnchor: TRectF;
+    FPlacement: TPopupPlacement;
+    FModal: Boolean;
+    FDismissOnOutsideClick: Boolean;
+    FTakesFocus: Boolean;
+    [Weak] FPreviousFocus: TWidget;
+  protected
+    procedure Paint(ACanvas: ICanvas); override;
+    function KeyDown(const E: TKeyEvent): Boolean; override;
+  public
+    { Fired after the popup is removed from its window. }
+    Closed: TNotifySignal;
+    constructor Create();
+    function InkBounds(): TRectF; override;
+    procedure Close();
+    function IsOpen(): Boolean;
+    property Modal: Boolean read FModal write FModal;
+    property DismissOnOutsideClick: Boolean read FDismissOnOutsideClick write FDismissOnOutsideClick;
+    { Whether showing the popup moves keyboard focus into it. }
+    property TakesFocus: Boolean read FTakesFocus write FTakesFocus;
+  end;
+
   TWindow = class(IPlatformWindowSink)
   private
     [Weak] FApp: TApplication;
@@ -158,6 +187,7 @@ type
     FDamage: TRectF;
     FHasDamage: Boolean;
     FCommands: TList<TCommand>;
+    FPopups: TList<TPopup>;
     FClosed: Boolean;
     FTitle: string;
     FLastDownNs: Int64;
@@ -172,6 +202,8 @@ type
     procedure UpdateHover(const APoint: TPointF);
     procedure CollectFocusable(W: TWidget; AList: TList<TWidget>);
     procedure MoveFocus(AForward: Boolean);
+    procedure PlacePopup(P: TPopup);
+    function InsidePopup(W: TWidget): TPopup;
   public
     { Fired after the window closes (the application drops it). }
     Closed: TNotifySignal;
@@ -184,6 +216,14 @@ type
     procedure InvalidateAll();
     procedure RequestLayout();
     procedure FocusWidget(AWidget: TWidget; AFromKeyboard: Boolean);
+    { Show a popup next to AAnchor (window coordinates). }
+    procedure ShowPopup(APopup: TPopup; const AAnchor: TRectF; APlacement: TPopupPlacement);
+    procedure ClosePopup(APopup: TPopup);
+    { Close the non-modal popups above the topmost modal one. }
+    procedure CloseTransientPopups();
+    function PopupCount(): Int;
+    function Popup(AIndex: Int): TPopup;
+    function TopPopup(): TPopup;
     { Tell the platform whether the focused widget takes text and where its
       caret is; text widgets call this when the caret moves. }
     procedure UpdateTextInputState();
@@ -729,11 +769,77 @@ end;
   TWindow
   ------------------------------------------------------------------------ }
 
+{ The root of W's tree (a window's root widget or a popup). }
+function InsidePopupRoot(W: TWidget): TWidget;
+begin
+  Result := W;
+  while Result.FParent <> nil do
+    Result := Result.FParent;
+end;
+
+{ TPopup }
+
+constructor TPopup.Create();
+begin
+  inherited Create(nil);
+  Closed := TNotifySignal.Create();
+  FDismissOnOutsideClick := True;
+  FTakesFocus := True;
+  FPlacement := plBelow;
+  SetClipChildren(True);
+end;
+
+function TPopup.InkBounds(): TRectF;
+begin
+  { The drop shadow reaches beyond the bounds. }
+  Result := WindowBounds().Inflate(18, 18);
+end;
+
+procedure TPopup.Paint(ACanvas: ICanvas);
+var
+  T: TTheme;
+  R: TRectF;
+  Radius: Float32;
+begin
+  T := Theme();
+  R := LocalRect();
+  Radius := T.Metric(mtCornerRadius);
+  ACanvas.DrawBoxShadow(R, TCornerRadii.Uniform(Radius), T.Color(crShadow), 12, 0, PointF(0, 4));
+  ACanvas.FillRoundRect(R, TCornerRadii.Uniform(Radius), PaintSolid(T.Color(crSurfaceRaised)));
+  ACanvas.StrokeRoundRect(R.Inflate(-0.5, -0.5), TCornerRadii.Uniform(Radius - 0.5),
+    PaintSolid(T.Color(crBorder)), StrokeStyle(1));
+end;
+
+function TPopup.KeyDown(const E: TKeyEvent): Boolean;
+begin
+  if E.Key = kcEscape then
+  begin
+    Close();
+    Exit(True);
+  end;
+  Result := False;
+end;
+
+procedure TPopup.Close();
+var
+  W: TWindow;
+begin
+  W := Window();
+  if W <> nil then
+    W.ClosePopup(Self);
+end;
+
+function TPopup.IsOpen(): Boolean;
+begin
+  Result := Window() <> nil;
+end;
+
 constructor TWindow.Create(AApp: TApplication; const ATitle: string; AWidth, AHeight: Float32);
 begin
   FApp := AApp;
   FTitle := ATitle;
   FCommands := TList<TCommand>.Create();
+  FPopups := TList<TPopup>.Create();
   Closed := TNotifySignal.Create();
   FBackground := crWindow;
   FPlatformWindow := AApp.Platform.CreateWindow(DefaultWindowOptions(ATitle, AWidth, AHeight));
@@ -824,9 +930,13 @@ begin
 end;
 
 procedure TWindow.DoLayout();
+var
+  I: Int;
 begin
   FRoot.Measure(TSizeConstraints.Tight(FSize));
   FRoot.Arrange(RectF(0, 0, FSize.Width, FSize.Height));
+  for I := 0 to FPopups.Count - 1 do
+    PlacePopup(FPopups[I]);
   FNeedsLayout := False;
   { A layout change can move anything; repaint everything. }
   InvalidateAll();
@@ -854,6 +964,7 @@ end;
 
 procedure TWindow.Frame(ATimestampNs: Int64);
 var
+  I: Int;
   Surface: IPlatformSurface;
   Canvas: TSoftwareCanvas;
   Dev: TRectI;
@@ -875,6 +986,13 @@ begin
   Canvas.SetDeviceClip(Dev);
   Canvas.Clear(CurrentTheme().Color(FBackground));
   PaintWidget(FRoot, Canvas, D);
+  for I := 0 to FPopups.Count - 1 do
+  begin
+    if FPopups[I].FModal then
+      Canvas.FillRect(RectF(0, 0, FSize.Width, FSize.Height),
+        PaintSolid(TColor.Create(0, 0, 0, 64)));
+    PaintWidget(FPopups[I], Canvas, D);
+  end;
   FPlatformWindow.Present(Surface, [Dev]);
   FFrameCount := FFrameCount + 1;
 end;
@@ -901,7 +1019,18 @@ function TWindow.WidgetAt(const APoint: TPointF): TWidget;
     Result := W;
   end;
 
+var
+  I: Int;
 begin
+  for I := FPopups.Count - 1 downto 0 do
+  begin
+    Result := Visit(FPopups[I], APoint);
+    if Result <> nil then
+      Exit;
+    { A modal popup hides everything below it. }
+    if FPopups[I].FModal then
+      Exit(nil);
+  end;
   Result := Visit(FRoot, APoint);
 end;
 
@@ -962,6 +1091,7 @@ end;
 procedure TWindow.Pointer(const E: TPointerEvent);
 var
   Ev: TPointerEvent;
+  N: Int;
   Target, W: TWidget;
   Settings: TSystemSettings;
 begin
@@ -979,6 +1109,21 @@ begin
     if E.ClickCount > FClickCount then
       FClickCount := E.ClickCount;
     Ev.ClickCount := FClickCount;
+  end;
+  if (E.Phase = ppDown) and (FCapture = nil) and (FPopups.Count > 0) then
+  begin
+    { A press outside the popups closes the transient ones and is consumed. }
+    Target := WidgetAt(E.Position);
+    if (Target = nil) or (InsidePopup(Target) = nil) then
+    begin
+      N := FPopups.Count;
+      CloseTransientPopups();
+      if (N <> FPopups.Count) or (Target = nil) then
+      begin
+        UpdateHover(E.Position);
+        Exit;
+      end;
+    end;
   end;
   if FCapture = nil then
     UpdateHover(E.Position);
@@ -1041,7 +1186,13 @@ var
   I: Int;
 begin
   L := TList<TWidget>.Create();
-  CollectFocusable(FRoot, L);
+  { Focus stays inside the topmost popup that holds it, or a modal one. }
+  if (FFocus <> nil) and (InsidePopup(FFocus) <> nil) then
+    CollectFocusable(InsidePopup(FFocus), L)
+  else if (TopPopup() <> nil) and TopPopup().FModal then
+    CollectFocusable(TopPopup(), L)
+  else
+    CollectFocusable(FRoot, L);
   if L.Count = 0 then
     Exit;
   I := -1;
@@ -1178,6 +1329,8 @@ begin
 end;
 
 function TWindow.BuildSemantics(): TSemanticNode;
+var
+  I: Int;
 begin
   if FNeedsLayout then
     DoLayout();
@@ -1186,6 +1339,144 @@ begin
   Result.Name := FTitle;
   Result.Bounds := RectF(0, 0, FSize.Width, FSize.Height);
   Result.Children.Add(FRoot.BuildSemantics());
+  for I := 0 to FPopups.Count - 1 do
+    Result.Children.Add(FPopups[I].BuildSemantics());
+end;
+
+function TWindow.InsidePopup(W: TWidget): TPopup;
+var
+  R: TWidget;
+  I: Int;
+begin
+  Result := nil;
+  if W = nil then
+    Exit;
+  R := W;
+  while R.FParent <> nil do
+    R := R.FParent;
+  for I := 0 to FPopups.Count - 1 do
+    if FPopups[I] = R then
+      Exit(FPopups[I]);
+end;
+
+procedure TWindow.PlacePopup(P: TPopup);
+var
+  S: TSizeF;
+  A: TRectF;
+  X, Y, W, H: Float32;
+begin
+  S := P.Measure(TSizeConstraints.Loose(FSize));
+  W := MinF(S.Width, FSize.Width);
+  H := MinF(S.Height, FSize.Height);
+  A := P.FAnchor;
+  X := A.Left;
+  Y := A.Top;
+  case P.FPlacement of
+    plBelow:
+      begin
+        Y := A.Bottom();
+        if (Y + H > FSize.Height) and (A.Top - H >= 0) then
+          Y := A.Top - H;
+      end;
+    plAbove:
+      begin
+        Y := A.Top - H;
+        if (Y < 0) and (A.Bottom() + H <= FSize.Height) then
+          Y := A.Bottom();
+      end;
+    plRight:
+      begin
+        X := A.Right();
+        if (X + W > FSize.Width) and (A.Left - W >= 0) then
+          X := A.Left - W;
+      end;
+    plCentre:
+      begin
+        X := (FSize.Width - W) / 2;
+        Y := (FSize.Height - H) / 2;
+      end;
+  end;
+  X := ClampF(X, 0, MaxF(0, FSize.Width - W));
+  Y := ClampF(Y, 0, MaxF(0, FSize.Height - H));
+  P.Arrange(RectF(RoundHalfUp(X), RoundHalfUp(Y), W, H));
+end;
+
+procedure TWindow.ShowPopup(APopup: TPopup; const AAnchor: TRectF; APlacement: TPopupPlacement);
+var
+  L: TList<TWidget>;
+begin
+  if FPopups.IndexOf(APopup) >= 0 then
+    Exit;
+  if APopup.FParent <> nil then
+    APopup.FParent.RemoveChild(APopup);
+  APopup.FAnchor := AAnchor;
+  APopup.FPlacement := APlacement;
+  APopup.FHostWindow := Self;
+  APopup.FPreviousFocus := FFocus;
+  FPopups.Add(APopup);
+  PlacePopup(APopup);
+  if APopup.FTakesFocus then
+  begin
+    L := TList<TWidget>.Create();
+    CollectFocusable(APopup, L);
+    if L.Count > 0 then
+      FocusWidget(L[0], FFocusVisible);
+  end;
+  InvalidateRect(APopup.InkBounds());
+  if APopup.FModal then
+    InvalidateAll();
+end;
+
+procedure TWindow.ClosePopup(APopup: TPopup);
+var
+  I: Int;
+  Prev: TWidget;
+begin
+  I := FPopups.IndexOf(APopup);
+  if I < 0 then
+    Exit;
+  InvalidateRect(APopup.InkBounds());
+  if APopup.FModal then
+    InvalidateAll();
+  FPopups.Delete(I);
+  if (FHover <> nil) and (InsidePopupRoot(FHover) = APopup) then
+    FHover := nil;
+  if (FCapture <> nil) and (InsidePopupRoot(FCapture) = APopup) then
+    FCapture := nil;
+  if (FFocus <> nil) and (InsidePopupRoot(FFocus) = APopup) then
+  begin
+    Prev := APopup.FPreviousFocus;
+    if (Prev <> nil) and (Prev.Window() = Self) then
+      FocusWidget(Prev, FFocusVisible)
+    else
+      FocusWidget(nil, False);
+  end;
+  APopup.FHostWindow := nil;
+  APopup.Closed.Emit();
+end;
+
+procedure TWindow.CloseTransientPopups();
+begin
+  while (FPopups.Count > 0) and not FPopups[FPopups.Count - 1].FModal
+    and FPopups[FPopups.Count - 1].FDismissOnOutsideClick do
+    ClosePopup(FPopups[FPopups.Count - 1]);
+end;
+
+function TWindow.PopupCount(): Int;
+begin
+  Result := FPopups.Count;
+end;
+
+function TWindow.Popup(AIndex: Int): TPopup;
+begin
+  Result := FPopups[AIndex];
+end;
+
+function TWindow.TopPopup(): TPopup;
+begin
+  if FPopups.Count = 0 then
+    Exit(nil);
+  Result := FPopups[FPopups.Count - 1];
 end;
 
 { ------------------------------------------------------------------------

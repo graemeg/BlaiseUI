@@ -64,6 +64,8 @@ type
 
   { A node of the semantic (accessibility) tree.  Widgets fill one in
     Describe; the window links them into a tree. }
+  TSemanticActionProc = reference to function(AAction: TSemanticAction): Boolean;
+
   TSemanticNode = class
   public
     Role: TSemanticRole;
@@ -75,6 +77,9 @@ type
     Bounds: TRectF;               { window coordinates }
     Children: TList<TSemanticNode>;
     [Weak] Source: TObject;       { the widget it describes }
+    { For virtual nodes (menu items, list rows) that have no widget: performs
+      an action on the item. }
+    OnAction: TSemanticActionProc;
     constructor Create();
     function Find(ARole: TSemanticRole; const AName: string): TSemanticNode;
     { One line per node, indented; for tests and debugging. }

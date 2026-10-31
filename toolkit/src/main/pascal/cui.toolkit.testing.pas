@@ -177,8 +177,14 @@ begin
 end;
 
 function TTestDriver.Perform(ARole: TSemanticRole; const AName: string; AAction: TSemanticAction): Boolean;
+var
+  N: TSemanticNode;
 begin
-  Result := WidgetOf(ARole, AName).PerformAction(AAction);
+  N := Find(ARole, AName);
+  if Assigned(N.OnAction) then
+    Result := N.OnAction(AAction)
+  else
+    Result := TWidget(N.Source).PerformAction(AAction);
   FPlatform.ProcessPending();
 end;
 
