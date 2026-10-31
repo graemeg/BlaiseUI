@@ -404,15 +404,25 @@ end;
 
 procedure TMaskSink.CoverageRow(AY, AX0, AX1: Int32; ACovers: ^UInt8);
 var
-  X: Int32;
-  C: ^UInt8;
+  X, L, R: Int32;
+  C, D: ^UInt8;
+  B: TRectI;
 begin
-  C := ACovers;
-  for X := AX0 to AX1 - 1 do
+  B := FMask.Bounds;
+  if (AY < B.Top) or (AY >= B.Top + B.Height) then
+    Exit;
+  L := MaxI(AX0, B.Left);
+  R := MinI(AX1, B.Left + B.Width);
+  if L >= R then
+    Exit;
+  C := ACovers + (L - AX0);
+  D := FMask.RowPtr(AY) + (L - B.Left);
+  for X := L to R - 1 do
   begin
     if C^ <> 0 then
-      FMask.Put(X, AY, C^);
+      D^ := C^;
     C := C + 1;
+    D := D + 1;
   end;
 end;
 

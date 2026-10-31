@@ -72,6 +72,12 @@ type
     procedure DrawAt(ACanvas: ICanvas; const ATopLeft: TPointF; const APaint: TPaint);
     { The outline of the line in logical units, baseline at y = 0. }
     function Outline(): TPath;
+    { The outline of the glyphs whose clusters lie in the byte range
+      [AStart, AEnd), positioned as in the whole line. }
+    function RangeOutline(AStart, AEnd: Int): TPath;
+    { Draw the glyphs of a byte range (syntax highlighting) with the
+      baseline at AOrigin.Y. }
+    procedure DrawRange(ACanvas: ICanvas; const AOrigin: TPointF; AStart, AEnd: Int; const APaint: TPaint);
     property Text: string read FText;
     property Font: TFont read FFont;
     property Run: TGlyphRun read FRun;
@@ -193,6 +199,42 @@ begin
     M := TMatrix2D.Scaling(S, S).Multiply(TMatrix2D.Translation((G.X + G.XOffset) * S, -G.YOffset * S));
     FPath.AddPath(GP, M);
   end;
+end;
+
+function TTextLine.RangeOutline(AStart, AEnd: Int): TPath;
+var
+  I: Int;
+  S: Float32;
+  M: TMatrix2D;
+  G: TShapedGlyph;
+  GP: TPath;
+begin
+  Result := TPath.Create();
+  S := FFont.Scale();
+  for I := 0 to FRun.Count - 1 do
+  begin
+    G := FRun.Glyphs[I];
+    if (G.Cluster < AStart) or (G.Cluster >= AEnd) then
+      Continue;
+    GP := FFont.Face.GlyphPath(G.Glyph);
+    if GP.IsEmpty() then
+      Continue;
+    M := TMatrix2D.Scaling(S, S).Multiply(TMatrix2D.Translation((G.X + G.XOffset) * S, -G.YOffset * S));
+    Result.AddPath(GP, M);
+  end;
+end;
+
+procedure TTextLine.DrawRange(ACanvas: ICanvas; const AOrigin: TPointF; AStart, AEnd: Int; const APaint: TPaint);
+var
+  P: TPath;
+begin
+  P := RangeOutline(AStart, AEnd);
+  if P.IsEmpty() then
+    Exit;
+  ACanvas.Save();
+  ACanvas.Translate(AOrigin.X, AOrigin.Y);
+  ACanvas.FillPath(P, APaint, frNonZero);
+  ACanvas.Restore();
 end;
 
 function TTextLine.Outline(): TPath;

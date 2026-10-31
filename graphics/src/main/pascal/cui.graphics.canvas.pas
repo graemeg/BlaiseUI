@@ -36,6 +36,9 @@ type
     procedure Scale(ASX, ASY: Float32);
     procedure Transform(const AMatrix: TMatrix2D);
     function CurrentMatrix(): TMatrix2D;
+    { Under an axis-aligned transform a rectangle clip snaps its edges to
+      device pixels; otherwise (and for round rectangles and paths) the clip
+      is an anti-aliased mask. }
     procedure ClipRect(const R: TRectF);
     procedure ClipRoundRect(const R: TRectF; const ARadii: TCornerRadii);
     procedure ClipPath(APath: TPath; ARule: TFillRule);
@@ -230,16 +233,14 @@ begin
   if FState.Matrix.IsTranslationOnly() or ((FState.Matrix.B = 0) and (FState.Matrix.C = 0)) then
   begin
     DR := FState.Matrix.TransformRect(R);
-    { A pixel-aligned rectangle clip costs nothing; a fractional one needs
-      a mask for its anti-aliased edges. }
-    if (DR.Left = Float32(FloorI(DR.Left))) and (DR.Top = Float32(FloorI(DR.Top)))
-      and (DR.Right() = Float32(FloorI(DR.Right()))) and (DR.Bottom() = Float32(FloorI(DR.Bottom()))) then
-    begin
-      Snapped := TRectI.FromEdges(FloorI(DR.Left), FloorI(DR.Top), FloorI(DR.Right()),
-        FloorI(DR.Bottom()));
-      FState.Clip := FState.Clip.Intersect(Snapped);
-      Exit;
-    end;
+    { Axis-aligned rectangle clips snap their edges to device pixels (round
+      half up), as widget bounds already are: an integer clip costs nothing,
+      while an anti-aliased mask for fractional edges costs a mask per clip
+      and buys nothing visible at clip boundaries. }
+    Snapped := TRectI.FromEdges(RoundHalfUp(DR.Left), RoundHalfUp(DR.Top), RoundHalfUp(DR.Right()),
+      RoundHalfUp(DR.Bottom()));
+    FState.Clip := FState.Clip.Intersect(Snapped);
+    Exit;
   end;
   P := TPath.Create();
   P.AddRect(R);

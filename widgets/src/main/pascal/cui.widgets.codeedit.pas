@@ -420,8 +420,8 @@ end;
 
 function TCodeEditor.GutterWidth(): Float32;
 begin
-  Result := TTextLine.Create(Theme().Font(tsMonospace), IntToStr(MaxI(1000, Int32(FLines.Count)))).Width()
-    + 2 * GutterPadding;
+  Result := CeilI(TTextLine.Create(Theme().Font(tsMonospace), IntToStr(MaxI(1000, Int32(FLines.Count)))).Width()
+    + 2 * GutterPadding);
 end;
 
 function TCodeEditor.TextLeft(): Float32;
@@ -831,7 +831,7 @@ begin
       if I = B.Line then X1 := L.CaretX(B.Col) else X1 := L.Width() + 6;
       ACanvas.FillRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()), PaintSolid(T.Color(crSelection)));
     end;
-    { Text, one clipped pass per highlighted span. }
+    { Text: each highlighted span draws its own glyphs. }
     if FHighlighter = nil then
       L.DrawAt(ACanvas, PointF(TextLeft(), Base), PaintSolid(T.Color(crText)))
     else
@@ -839,14 +839,8 @@ begin
       S := StateAt(I);
       Spans := FHighlighter.Highlight(FLines[I], S, E);
       for K := 0 to Length(Spans) - 1 do
-      begin
-        X0 := L.CaretX(Spans[K].Start);
-        X1 := L.CaretX(Spans[K].Start + Spans[K].Length);
-        ACanvas.Save();
-        ACanvas.ClipRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()));
-        L.DrawAt(ACanvas, PointF(TextLeft(), Base), PaintSolid(TokenColour(Spans[K].Kind, Dark)));
-        ACanvas.Restore();
-      end;
+        L.DrawRange(ACanvas, PointF(TextLeft(), Base + L.Ascent()), Spans[K].Start,
+          Spans[K].Start + Spans[K].Length, PaintSolid(TokenColour(Spans[K].Kind, Dark)));
     end;
     { Caret. }
     if (I = FCaret.Line) and HasFocus() and FCaretOn and not FReadOnly then
