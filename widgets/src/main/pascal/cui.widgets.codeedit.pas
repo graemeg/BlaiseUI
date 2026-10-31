@@ -76,6 +76,11 @@ type
     FBlinkTimer: TTimerId;
     FBlinking: Boolean;
     FDragging: Boolean;
+    FDraggingBar: Boolean;
+    FDragHorizontal: Boolean;      { which bar FDraggingBar drags }
+    FBarGrab: Float32;
+    FWidest: Float32;              { width of the longest line, by code points }
+    FWidestValid: Boolean;
     FReadOnly: Boolean;
     FUndo, FRedo: TList<string>;
     FUndoCarets, FRedoCarets: TList<TCodePos>;
@@ -105,6 +110,14 @@ type
     procedure MoveCaret(const P: TCodePos; AExtend: Boolean; AKeepX: Boolean = False);
     procedure EnsureCaretVisible();
     procedure ClampScroll();
+    function MaxScrollY(): Float32;
+    function MaxScrollX(): Float32;
+    function TextWidth(): Float32;
+    function WidestLine(): Float32;
+    function VBarRect(): TRectF;
+    function VThumbRect(): TRectF;
+    function HBarRect(): TRectF;
+    function HThumbRect(): TRectF;
     procedure RestartBlink();
     procedure StopBlink();
     function PrimaryDown(const E: TKeyEvent): Boolean;
@@ -161,6 +174,7 @@ const
   GutterPadding = 12;
   TextPadding = 6;
   UndoLimit = 200;
+  BarWidth = 8;
 
 function CodePos(ALine, ACol: Int): TCodePos;
 begin
@@ -511,6 +525,7 @@ begin
     FStates.Delete(FStates.Count - 1);
   if AFirst + 1 < FStatesValid then
     FStatesValid := AFirst + 1;
+  FWidestValid := False;
 end;
 
 function TCodeEditor.GetText(): string;
@@ -793,14 +808,116 @@ begin
   CaretMoved.Emit();
 end;
 
-procedure TCodeEditor.ClampScroll();
-var
-  MaxY: Float32;
+function TCodeEditor.MaxScrollY(): Float32;
 begin
-  MaxY := MaxF(0, FLines.Count * LineHeight() - Bounds.Height + LineHeight());
-  FScroll.Y := ClampF(FScroll.Y, 0, MaxY);
-  if FScroll.X < 0 then
-    FScroll.X := 0;
+  { One spare line below the last, so the end of the text is not flush
+    with the bottom edge. }
+  Result := MaxF(0, FLines.Count * LineHeight() - Bounds.Height + LineHeight());
+end;
+
+{ The width the text area shows, as EnsureCaretVisible keeps the caret
+  inside it. }
+function TCodeEditor.TextWidth(): Float32;
+begin
+  Result := Bounds.Width - GutterWidth() - 2 * TextPadding;
+end;
+
+{ The width of the widest line, or of the caret position when that is
+  further right.  Only the line with the most code points is laid out
+  (exact for a monospaced font), and the result is kept until the lines
+  change, so a large file is not laid out in full. }
+function TCodeEditor.WidestLine(): Float32;
+var
+  I, K, N, Best, BestN: Int;
+  S: string;
+begin
+  if not FWidestValid then
+  begin
+    Best := 0;
+    BestN := -1;
+    for I := 0 to FLines.Count - 1 do
+    begin
+      S := FLines[I];
+      if Length(S) <= BestN then
+        Continue;
+      N := 0;
+      for K := 0 to Length(S) - 1 do
+        if (S[K] and $C0) <> $80 then
+          N := N + 1;
+      if N > BestN then
+      begin
+        BestN := N;
+        Best := I;
+      end;
+    end;
+    FWidest := LineLayout(Best).Width();
+    FWidestValid := True;
+  end;
+  Result := MaxF(FWidest, XOf(FCaret));
+end;
+
+function TCodeEditor.MaxScrollX(): Float32;
+begin
+  Result := MaxF(0, WidestLine() - TextWidth());
+end;
+
+procedure TCodeEditor.ClampScroll();
+begin
+  FScroll.Y := ClampF(FScroll.Y, 0, MaxScrollY());
+  FScroll.X := ClampF(FScroll.X, 0, MaxScrollX());
+end;
+
+{ The scroll bars overlay the right and bottom edges, as TRowView's does;
+  the horizontal one spans the text area, and each stops short of the
+  other when both show. }
+function TCodeEditor.VBarRect(): TRectF;
+var
+  H: Float32;
+begin
+  H := Bounds.Height - 2;
+  if MaxScrollX() > 0 then
+    H := H - BarWidth - 1;
+  Result := RectF(Bounds.Width - BarWidth - 1, 1, BarWidth, H);
+end;
+
+function TCodeEditor.HBarRect(): TRectF;
+var
+  W: Float32;
+begin
+  W := Bounds.Width - GutterWidth() - 1;
+  if MaxScrollY() > 0 then
+    W := W - BarWidth - 1;
+  Result := RectF(GutterWidth(), Bounds.Height - BarWidth - 1, W, BarWidth);
+end;
+
+{ The scroll thumbs; empty when the text fits that way. }
+function TCodeEditor.VThumbRect(): TRectF;
+var
+  B: TRectF;
+  MaxY, H, Y: Float32;
+begin
+  MaxY := MaxScrollY();
+  if MaxY <= 0 then
+    Exit(RectF(0, 0, 0, 0));
+  B := VBarRect();
+  H := MaxF(20, B.Height * Bounds.Height / (Bounds.Height + MaxY));
+  Y := B.Top + (B.Height - H) * FScroll.Y / MaxY;
+  Result := RectF(B.Left, Y, B.Width, H);
+end;
+
+function TCodeEditor.HThumbRect(): TRectF;
+var
+  B: TRectF;
+  MaxX, Vis, W, X: Float32;
+begin
+  MaxX := MaxScrollX();
+  if MaxX <= 0 then
+    Exit(RectF(0, 0, 0, 0));
+  B := HBarRect();
+  Vis := TextWidth();
+  W := MaxF(20, B.Width * Vis / (Vis + MaxX));
+  X := B.Left + (B.Width - W) * FScroll.X / MaxX;
+  Result := RectF(X, B.Top, W, B.Height);
 end;
 
 procedure TCodeEditor.EnsureCaretVisible();
@@ -847,7 +964,7 @@ var
   S, E: Int32;
   A, B: TCodePos;
   Dark: Boolean;
-  Body: TRectF;
+  Body, VThumb, HThumb: TRectF;
 begin
   T := Theme();
   Dark := T.Dark;
@@ -906,6 +1023,12 @@ begin
         PaintSolid(T.Color(crAccent)));
     ACanvas.Restore();
   end;
+  VThumb := VThumbRect();
+  if VThumb.Height > 0 then
+    ACanvas.FillRoundRect(VThumb, TCornerRadii.Uniform(BarWidth / 2), PaintSolid(T.Color(crBorderStrong)));
+  HThumb := HThumbRect();
+  if HThumb.Width > 0 then
+    ACanvas.FillRoundRect(HThumb, TCornerRadii.Uniform(BarWidth / 2), PaintSolid(T.Color(crBorderStrong)));
   if wsFocusVisible in States() then
     T.PaintFocusRing(ACanvas, LocalRect(), 2);
 end;
@@ -968,9 +1091,36 @@ end;
 function TCodeEditor.PointerDown(const E: TPointerEvent): Boolean;
 var
   P: TCodePos;
+  Thumb: TRectF;
 begin
   if E.Button <> mbLeft then
     Exit(False);
+  { A thumb drags from where it was grabbed; a press in its track centres
+    the thumb there. }
+  Thumb := VThumbRect();
+  if (Thumb.Height > 0) and VBarRect().Contains(E.Position) then
+  begin
+    FDraggingBar := True;
+    FDragHorizontal := False;
+    if Thumb.Contains(E.Position) then
+      FBarGrab := E.Position.Y - Thumb.Top
+    else
+      FBarGrab := Thumb.Height / 2;
+    PointerMove(E);
+    Exit(True);
+  end;
+  Thumb := HThumbRect();
+  if (Thumb.Width > 0) and HBarRect().Contains(E.Position) then
+  begin
+    FDraggingBar := True;
+    FDragHorizontal := True;
+    if Thumb.Contains(E.Position) then
+      FBarGrab := E.Position.X - Thumb.Left
+    else
+      FBarGrab := Thumb.Width / 2;
+    PointerMove(E);
+    Exit(True);
+  end;
   P := PosAt(E.Position);
   if E.ClickCount >= 3 then
   begin
@@ -989,7 +1139,29 @@ begin
 end;
 
 function TCodeEditor.PointerMove(const E: TPointerEvent): Boolean;
+var
+  B, Thumb: TRectF;
 begin
+  if FDraggingBar then
+  begin
+    if FDragHorizontal then
+    begin
+      B := HBarRect();
+      Thumb := HThumbRect();
+      if B.Width > Thumb.Width then
+        FScroll.X := (E.Position.X - FBarGrab - B.Left) / (B.Width - Thumb.Width) * MaxScrollX();
+    end
+    else
+    begin
+      B := VBarRect();
+      Thumb := VThumbRect();
+      if B.Height > Thumb.Height then
+        FScroll.Y := (E.Position.Y - FBarGrab - B.Top) / (B.Height - Thumb.Height) * MaxScrollY();
+    end;
+    ClampScroll();
+    Invalidate();
+    Exit(True);
+  end;
   if FDragging and (mbLeft in E.Buttons) then
   begin
     MoveCaret(PosAt(E.Position), True);
@@ -1001,6 +1173,7 @@ end;
 function TCodeEditor.PointerUp(const E: TPointerEvent): Boolean;
 begin
   FDragging := False;
+  FDraggingBar := False;
   Result := E.Button = mbLeft;
 end;
 

@@ -35,6 +35,10 @@ type
     procedure TestUndoRedo;
     procedure TestLargeFileScrolls;
     procedure TestGoldenCodeEditor;
+    procedure TestScrollBarDrag;
+    procedure TestScrollBarHiddenWhenTextFits;
+    procedure TestHorizontalScrollBarDrag;
+    procedure TestGoldenCodeEditorScrollBar;
   end;
 
 implementation
@@ -228,6 +232,102 @@ begin
   FEd.SetCaret(4, 10);
   D.PressKey(kcRight, [mdShift, mdControl]);
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+function NumberedLines(ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 1 to ACount do
+    Result := Result + 'line ' + IntToStr(I) + #10;
+end;
+
+procedure TCodeEditTests.TestScrollBarDrag;
+var
+  D: TTestDriver;
+  MaxY: Float32;
+begin
+  D := NewDriver();
+  FEd.Text := NumberedLines(200);
+  FEd.SetCaret(0, 0);
+  D.RunFrames(1);
+  { A press in the bar track below the thumb jumps there; it scrolls and
+    leaves the caret alone. }
+  D.ClickAt(PointF(475, 200));
+  AssertTrue('track click scrolls', FEd.ScrollOffset.Y > 0);
+  AssertEquals('caret line kept', 0, FEd.Caret.Line);
+  AssertEquals('caret column kept', 0, FEd.Caret.Col);
+  { Dragging the thumb to the bottom reaches the end; back to the top
+    returns to the start. }
+  D.Drag(PointF(475, 100), PointF(475, 1000));
+  MaxY := FEd.ScrollOffset.Y;
+  D.Scroll(PointF(200, 100), 1.0e9);
+  AssertEquals('drag reaches the end', Float64(FEd.ScrollOffset.Y), Float64(MaxY), 0.5);
+  D.Drag(PointF(475, 210), PointF(475, -1000));
+  AssertEquals('drag back to the top', Float64(0), Float64(FEd.ScrollOffset.Y), 0);
+  AssertEquals('caret still kept', 0, FEd.Caret.Line);
+end;
+
+procedure TCodeEditTests.TestScrollBarHiddenWhenTextFits;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  FEd.SetCaret(0, 0);
+  D.RunFrames(1);
+  { No bar: a click at the right edge places the caret as usual. }
+  D.ClickAt(PointF(475, 5));
+  AssertEquals(0, FEd.Caret.Line);
+  AssertEquals(Length(FEd.Line(0)), FEd.Caret.Col);
+end;
+
+procedure TCodeEditTests.TestHorizontalScrollBarDrag;
+var
+  D: TTestDriver;
+  Long: string;
+  I: Int;
+  MaxX: Float32;
+begin
+  D := NewDriver();
+  Long := 'begin';
+  for I := 1 to 60 do
+    Long := Long + ' word' + IntToStr(I);
+  FEd.Text := 'short' + #10 + Long + #10 + 'end.';
+  FEd.SetCaret(0, 0);
+  D.RunFrames(1);
+  { A press in the bottom track, right of the thumb, scrolls sideways and
+    leaves the caret alone. }
+  D.ClickAt(PointF(440, 215));
+  AssertTrue('track click scrolls', FEd.ScrollOffset.X > 0);
+  AssertEquals('caret line kept', 0, FEd.Caret.Line);
+  AssertEquals('caret column kept', 0, FEd.Caret.Col);
+  { Dragging far right stops where the end of the longest line shows, the
+    same offset End on that line scrolls to. }
+  D.Drag(PointF(440, 215), PointF(5000, 215));
+  MaxX := FEd.ScrollOffset.X;
+  AssertTrue('drag scrolls right', MaxX > 0);
+  FEd.SetCaret(1, 0);
+  D.PressKey(kcEnd, []);
+  AssertEquals('clamped to the longest line', Float64(MaxX), Float64(FEd.ScrollOffset.X), 0.5);
+  D.Drag(PointF(440, 215), PointF(-5000, 215));
+  AssertEquals('drag back to the left', Float64(0), Float64(FEd.ScrollOffset.X), 0);
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorScrollBar;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := NumberedLines(17) + 'line 18 is long enough to need the horizontal scroll bar as well'
+    + #10 + NumberedLines(42);
+  FEd.SetCaret(0, 0);
+  D.Scroll(PointF(200, 100), 300);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-scrollbar', Msg);
   AssertTrue(Msg, Ok);
 end;
 

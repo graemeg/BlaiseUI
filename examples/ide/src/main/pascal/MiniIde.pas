@@ -186,6 +186,10 @@ begin
   AddCommand(Result);
 end;
 
+const
+  { Deep enough for <module>/src/main/pascal and examples/<name>/src/main/pascal. }
+  MaxTreeDepth = 6;
+
 procedure TIdeWindow.BuildTree(AItem: TTreeItem; const ADir: string; ADepth: Int);
 var
   Listing, Name, Full: string;
@@ -193,7 +197,7 @@ var
   I, Start: Int;
   Child: TTreeItem;
 begin
-  if ADepth > 3 then
+  if ADepth > MaxTreeDepth then
     Exit;
   Names := TList<string>.Create();
   Listing := ListDir(ADir);
@@ -239,6 +243,7 @@ end;
 procedure TIdeWindow.TreeActivated(ARow: Int);
 var
   It: TTreeItem;
+  Path: string;
 begin
   It := FTree.ItemAt(ARow);
   if (It = nil) or (It.ChildCount() > 0) then
@@ -247,7 +252,11 @@ begin
       FTree.SetExpanded(It, not It.Expanded);
     Exit;
   end;
-  OpenFile(ItemPath(It, FRoot));
+  Path := ItemPath(It, FRoot);
+  { An empty directory, or one below MaxTreeDepth, has no children either. }
+  if _PathKind(Path, 1) = 2 then
+    Exit;
+  OpenFile(Path);
 end;
 
 function TIdeWindow.Current(): TCodeEditor;
