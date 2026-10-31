@@ -106,10 +106,7 @@ var
   CGDataProviderCreateWithCFData: TCGDataProviderCreateWithCFData;
   CGImageCreate: TCGImageCreate;
   CFRelease: TCFRelease;
-  { Typed views of objc_msgSend, set by LoadCocoa.  They are variables
-    rather than functions returning the pointer because calling a function
-    result, F()(args), inside a method crashes Blaise v0.16.0-pre without
-    patch 0003 (docs/blaise-patches/README.adoc). }
+  { Typed views of objc_msgSend, set by LoadCocoa. }
   MsgId: TMsgId;
   MsgIdId: TMsgIdId;
   MsgIdIdId: TMsgIdIdId;

@@ -1011,11 +1011,10 @@ begin
   R := AWindowRect.Intersect(RectF(0, 0, FSize.Width, FSize.Height));
   if R.IsEmpty() then
     Exit;
-  { Through a local: 'FDamage := FDamage.Union(R)' loses FDamage on Blaise
-    v0.16.0-pre (docs/blaise-patches/README.adoc). }
   if FHasDamage then
-    R := R.Union(FDamage);
-  FDamage := R;
+    FDamage := FDamage.Union(R)
+  else
+    FDamage := R;
   FHasDamage := True;
   FPlatformWindow.RequestFrame();
 end;

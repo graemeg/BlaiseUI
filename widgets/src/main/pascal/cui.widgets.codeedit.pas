@@ -715,17 +715,14 @@ end;
 
 procedure TCodeEditor.InsertText(const AText: string);
 var
-  At, After: TCodePos;
+  At: TCodePos;
 begin
   if FReadOnly then
     Exit;
   At := SelStart();
   if HasSelection() then
     DeleteRange(At, SelEnd());
-  { Through locals: assigning a record result straight to FCaret while the
-    arguments read FCaret hits a Blaise bug (docs/blaise-patches). }
-  After := InsertAt(At, AText);
-  FCaret := After;
+  FCaret := InsertAt(At, AText);
   FAnchor := FCaret;
   FPreferredX := -1;
   RestartBlink();

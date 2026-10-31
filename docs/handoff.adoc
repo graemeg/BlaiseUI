@@ -205,10 +205,10 @@ Working on `master` without interruption, as asked:
   See "Performance plan" and "GPU renderer" in `rendering-design.adoc`.
 |===
 
-Several Blaise compiler issues were found; three are patched in
-`docs/blaise-patches/` and the others are worked around (see its README).
-The cloud session builds with a patched compiler; the toolkit also builds
-with an unpatched v0.16.0-pre on macOS.
+Several Blaise compiler issues were found while writing the toolkit
+(`docs/blaise-patches/README.adoc`).  All were fixed upstream in Blaise
+`master` `8d80636a` (2026-10-31), and the toolkit's workarounds were
+removed; that commit is the minimum compiler.
 
 == Design documents
 
@@ -264,8 +264,7 @@ Every roadmap milestone has been worked through; what remains needs the
 owner's machines or an upstream Blaise release:
 
 . On a Mac: run `examples/greeter` and `examples/ide` through the
-  checklists in `platform-cocoa.adoc` (input methods, VoiceOver), and the
-  arm64 Float32 golden difference noted in `blaise-patches/README.adoc`.
+  checklists in `platform-cocoa.adoc` (input methods, VoiceOver).
 . On a Linux desktop: Orca with the AT-SPI bridge
   (`CUI_ATSPI=1` if accessibility is not already on), Wayland
   text-input-v3 with IBus or Fcitx.
@@ -273,7 +272,6 @@ owner's machines or an upstream Blaise release:
   checklist in `platform-win32.adoc`, then UI Automation.
 . The GPU renderer (Metal first), X11 input methods, the macOS global menu
   bar, client-side decorations (`TWindowFrame`), `TImageView`.
-. Report the Blaise issues collected in `docs/blaise-patches/README.adoc`.
 
 == Earlier next steps (2026-10-30)
 

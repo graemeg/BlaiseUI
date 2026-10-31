@@ -7,9 +7,18 @@ Issues in Blaise v0.16.0-pre (master `4dff597`) found while writing the
 toolkit.  Each entry has a minimal reproduction, its status and the
 toolkit's workaround, if any.
 
+All of them are fixed upstream as of Blaise `master` `8d80636a`
+(2026-10-31), which is the minimum compiler for the toolkit; the
+workarounds have been removed from the toolkit.  The entries are kept as a
+record, and the `.patch` files are historical: do not apply them to a
+current checkout.  The upstream entries are in `BUGS.md` in the Blaise
+repository.
+
 == Float32 arithmetic precision differs between x86-64 and arm64
 
-*Status:* open (Blaise); *breaks cross-platform identical rendering (G2)*.
+*Status:* fixed in Blaise `8d80636a` (arm64 now rounds each `Float32` operation, and the result
+of a `Float32` math builtin such as `Sqrt`, to single precision, as x86-64
+does).
 
 The x86-64 backend evaluates `Float32` arithmetic in single precision
 (`mulss`, `addss`); the arm64 backend widens each operand to double
@@ -26,10 +35,10 @@ begin
 end;
 ----
 
-This is the likely cause of `TestGoldenClipAndLayer` differing in 116
-pixels on macOS arm64 (reported by the owner): the rasteriser's input
-coordinates, the image sampling weights and the gradient parameter are
-all `Float32` expressions.
+This was first suspected as the cause of `TestGoldenClipAndLayer`
+differing in 116 pixels on macOS arm64.  It was not: that failure was the
+arm64 assembler issue below (floating-point register pairs).  The
+precision difference was real all the same and is fixed.
 
 Suggested fix: on arm64, keep `Float32` operands in `s` registers and use
 the single-precision instructions (`fmul s0, s0, s1`), as x86-64 and C do.
@@ -39,8 +48,8 @@ operation is rounded to single precision; no contraction into FMA).
 
 == x86-64: float arguments to a method that returns a small record
 
-*Status:* fixed by `0001-x86_64-float-args-register-return-method.patch`
-(apply to `graemeg/blaise`); the toolkit is built with a compiler that has it.
+*Status:* fixed in Blaise `8d80636a` (first by
+`0001-x86_64-float-args-register-return-method.patch`).
 
 A method (record or class) whose result is a record small enough to be
 returned in registers (`ClassifyRecordReturn <> rcSret`, for example
@@ -77,8 +86,8 @@ reproduction should be run there.
 
 == x86-64: a record-returning call that reads its destination in an argument expression
 
-*Status:* fixed by `0002-x86_64-sret-destination-read-by-argument-expression.patch`;
-the toolkit is built with a compiler that has it.
+*Status:* fixed in Blaise `8d80636a` (first by
+`0002-x86_64-sret-destination-read-by-argument-expression.patch`).
 
 For `X := F(...)` where `F` returns a record through a hidden result pointer,
 the destination `X` is zeroed before the arguments are evaluated.
@@ -110,8 +119,8 @@ and compiling `hello.pas` with the result.
 
 == Cloning an indirect call expression
 
-*Status:* fixed by `0003-clone-indirect-function-call-expression.patch`
-(all targets); the toolkit is built with a compiler that has it.
+*Status:* fixed in Blaise `8d80636a` (first by
+`0003-clone-indirect-function-call-expression.patch`; all targets).
 
 `CloneExpr` (uAST.pas) had no case for `TIndirectFuncCallExpr`, so a method
 body containing a call through a function result, such as
@@ -123,7 +132,7 @@ and the arguments; `ResolvedProcType` is recomputed by analysis.
 
 == x86-64: `F := F.Method(...)` with `F` a field of `Self`
 
-*Status:* open (not covered by patch 0002); worked around.
+*Status:* fixed in Blaise `8d80636a`; workaround removed.
 
 When the destination of a record-returning method call is a field of
 `Self` named bare, and the same field is the receiver, the field is zeroed
@@ -141,11 +150,11 @@ end;
 ----
 
 It made the toolkit's damage region keep only the last invalidated
-rectangle.  Workaround: compute into a local first.
+rectangle.  The workaround was to compute into a local first.
 
 == x86-64: a function returning an interface with a `var`/`out` parameter
 
-*Status:* open; worked around.
+*Status:* fixed in Blaise `8d80636a`; workaround removed.
 
 [source,pascal]
 ----
@@ -159,13 +168,13 @@ P := G(Q);
 WriteLn('ok ', P.Name());   { prints nothing, or crashes }
 ----
 
-The same function with a `const` parameter works.  The toolkit avoids the
-combination (`TryCreateNativePlatform` reports its reason through
-`NativePlatformError` instead of an `out` parameter).
+The same function with a `const` parameter works.  The toolkit avoided the
+combination (`TryCreateNativePlatform` reported its reason through a
+separate `NativePlatformError` function); it now has its `out` parameter.
 
 == Comparing a closure with `nil`
 
-*Status:* open; worked around with `Assigned`.
+*Status:* fixed in Blaise `8d80636a`.
 
 For a `reference to` procedural value, `= nil` and `<> nil` give the wrong
 answer, and calling through the value after the faulty test crashes:
@@ -185,11 +194,12 @@ begin
 end.
 ----
 
-The toolkit uses `Assigned()` for closures.
+The toolkit uses `Assigned()` for closures; both forms are now correct.
 
 == A `var` open-array parameter fed from a dynamic array (suspected)
 
-*Status:* unconfirmed; worked around.
+*Status:* confirmed and fixed in Blaise `8d80636a` (x86-64: reading a float element of a
+`var` open array crashed); workaround removed.
 
 The grid layout crashed (segmentation fault) while it passed dynamic
 arrays to `var ASizes: array of Float32`.  Declaring a named dynamic-array
@@ -198,7 +208,7 @@ minimal reproduction has not been made yet.
 
 == `[Weak]` on a field of a generic class is ignored
 
-*Status:* open; worked around.
+*Status:* fixed in Blaise `8d80636a`; workaround removed.
 
 [source,pascal]
 ----
@@ -212,13 +222,13 @@ type
   until G is.  The same field in a non-generic class behaves correctly. }
 ----
 
-Workaround: `cui.core.signals` keeps weak references in a non-generic
-`TWeakRef` holder.
+`cui.core.signals` kept weak references in a non-generic `TWeakRef`
+holder; the slot now has a `[Weak]` field.
 
 == A closure cannot capture a local of the routine enclosing its enclosing closure
 
-*Status:* language limitation (reported as `Undeclared variable`); worked
-around in tests by using fields.
+*Status:* fixed in Blaise `8d80636a` (a nested anonymous method shares its enclosing one's
+environment).
 
 [source,pascal]
 ----
@@ -243,7 +253,7 @@ workaround entries were removed from the module `project.xml` files.
 
 == Default value of a set parameter
 
-*Status:* language limitation; worked around.
+*Status:* fixed in Blaise `8d80636a`.
 
 A parameter default must be a literal or named constant, and `[]` is not
 accepted (`AModifiers: TModifiers = []`).  Use an overload instead.
@@ -266,7 +276,7 @@ lines when no diagnostic matched.
 
 == `--no-incremental`: duplicate label for a generic method
 
-*Status:* open (Blaise); incremental builds are not affected.
+*Status:* fixed in Blaise `8d80636a`; `--no-incremental` builds work.
 
 A whole-program build without the unit cache fails in the assembler:
 
@@ -282,7 +292,7 @@ the instance.
 
 == A generic type alias cannot be imported from another unit
 
-*Status:* open; worked around.
+*Status:* fixed in Blaise `8d80636a`.
 
 `TContours = TList<TContour>;` in a unit's interface fails in a dependent
 unit with `EImportError: Type alias TContours = TList<TContour>: base not
@@ -292,7 +302,8 @@ uses `TList<TContour>` directly.
 
 == Incremental builds keep stale objects of dependent units
 
-*Status:* open (Blaise unit cache); worked around by deleting `target/`.
+*Status:* fixed in Blaise `8d80636a` (the unit cache format changed to v33, so existing
+caches rebuild once).
 
 After a change to a unit's interface, units that depend on it are not
 always recompiled:
@@ -308,12 +319,11 @@ always recompiled:
 The compiler notices some cases (`note: cui.core.bidi.o iface stale vs
 source on path; recompiling from source`) but not a changed record layout
 seen through another unit.  Deleting every module's `target/` directory
-and building again fixes both.  When a test crashes for no clear reason
-after an interface change, clean first.
+and building again was the workaround.
 
 == A closure does not capture the receiver of a record-returning method call
 
-*Status:* open; worked around.
+*Status:* fixed in Blaise `8d80636a`; workaround removed.
 
 Inside an anonymous method, a captured local that is only used as the
 receiver of a method returning a record is not captured: the compiler
@@ -342,7 +352,8 @@ workaround is a helper function: `AOnDone(True, ColourOf(D))`.  Found in
 
 == A record-valued call argument next to a closure argument (suspected)
 
-*Status:* open; worked around; not reduced to a small reproduction.
+*Status:* very likely the closure-receiver issue above; it does not
+reproduce with Blaise `8d80636a`, and the workaround is removed.
 
 In `TDialogTests.TestColourDialog`, a method whose locals are captured by
 an anonymous method, the call
@@ -358,7 +369,7 @@ trigger is not yet isolated.
 
 == x86-64: a record result assigned to a field its arguments read
 
-*Status:* open (a field variant of patch 0002); worked around.
+*Status:* fixed in Blaise `8d80636a`; workaround removed.
 
 `FCaret := InsertAt(SelStart(), AText)`, where `FCaret` is a record field
 of `Self` and `SelStart()` reads `FCaret`, inserts at (0, 0): the field is
@@ -367,3 +378,24 @@ evaluated.  Patch 0002 makes the alias check conservative for locals; a
 field of `Self` used as the destination is not covered.  Evaluating into a
 local first (`After := InsertAt(At, AText); FCaret := After;`) works.
 Found in `cui.widgets.codeedit`.
+
+== arm64: `stp`/`ldp` of floating-point registers assembled as integer pairs
+
+*Status:* fixed in Blaise `8d80636a`.
+
+The integrated arm64 assembler encoded `stp d0, d1, [sp, #-16]!` as
+`stp x0, x1, [sp, #-16]!` (the SIMD&FP bit was never set), so the code
+generator's saves of `d0`..`d3` around a call kept the integer registers
+instead.  A method returning a record of `Float32` fields (returned in
+`s0`..`s3`), called on a temporary object whose release runs a destructor,
+lost the first field:
+
+[source,pascal]
+----
+R := APath.Transformed(M).Bounds();   { R.Left is 0 }
+----
+
+This was the cause of `TestGoldenClipAndLayer` differing in 116 pixels on
+macOS arm64: the round-rect clip's device bounds lost their left edge, so
+the clip was cut off five pixels short on the right.
+

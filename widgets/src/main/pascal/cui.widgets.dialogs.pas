@@ -864,14 +864,6 @@ begin
     Result := FPicker.Colour();
 end;
 
-{ A captured variable used as the receiver of a record-returning method
-  call inside a closure is not captured by Blaise v0.16.0-pre
-  (docs/blaise-patches/README.adoc); passing it as an argument works. }
-function DialogColour(D: TColourDialog): TColor;
-begin
-  Result := D.Colour();
-end;
-
 function ShowColourDialog(AWindow: TWindow; const AInitial: TColor; AOnDone: TColourDoneProc): TColourDialog;
 var
   D: TColourDialog;
@@ -880,7 +872,7 @@ begin
   D.OnResult := procedure (AResult: TDialogResult)
     begin
       if Assigned(AOnDone) then
-        AOnDone(AResult = drOK, DialogColour(D));
+        AOnDone(AResult = drOK, D.Colour());
     end;
   D.ShowIn(AWindow);
   Result := D;

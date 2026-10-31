@@ -25,9 +25,7 @@ with `dbus-daemon --session --fork --print-address`)
 To reproduce a Mac-only (arm64) failure on Linux, use
 `scripts/arm64-emu.sh` (`docs/arm64-emulation.adoc`).
 Before trusting a surprising result, check `docs/blaise-patches/README.adoc`
-for known compiler issues; after changing a unit's interface (a record's
-fields, a class's fields), delete every module's `target/` before testing,
-because the incremental build can keep stale objects of dependent units.
+for known compiler issues (all fixed as of Blaise `8d80636a`).
 
 ## Related repositories
 
@@ -77,15 +75,11 @@ builds and installs PasBuild, and either unpacks a Blaise bundle into
 `~/blaise-pre/blaise.cfg` for a bare binary. It is idempotent and suits a cloud
 environment setup script.
 
-*Compiler patch required.* Blaise v0.16.0-pre has an x86-64 code-generation
-bug (float arguments to methods returning small records) that breaks the
-toolkit. Until it is fixed upstream, build a patched compiler: apply
-`docs/blaise-patches/0001-*.patch` to a Blaise checkout at the bundle's commit
-and run `blaise --source compiler/src/main/pascal/Blaise.pas --unit-path
-compiler/src/main/pascal --unit-path stdlib/src/main/pascal --output blaise`,
-then use that binary in place of the bundle's (keep `blaise.cfg`, `rtl-src/`,
-`stdlib-src/` beside it and delete the bundle's `rtl/` cache). See
-`docs/blaise-patches/README.adoc` for all issues found.
+*Minimum compiler.* Use Blaise `master` at `8d80636a` or later (or a
+bundle built from it). Earlier builds miscompile the toolkit: every issue in
+`docs/blaise-patches/README.adoc` is fixed upstream from that commit, and the
+toolkit no longer carries workarounds for them. The `.patch` files there are
+historical; do not apply them to a current checkout.
 
 Compiling a program:
 
@@ -100,9 +94,7 @@ pipeline. Builds and tests are driven by PasBuild (`project.xml`), e.g.
 `PASBUILD_COMPILER`; without either, PasBuild uses `fpc`, which cannot build
 this project). Use PasBuild from its master branch (1.10.0-SNAPSHOT or
 later): it puts dependency modules' sources on the Blaise unit path and
-reports compiler crashes; `scripts/setup-dev-env.sh` builds it. Do not use
-`--no-incremental` until the Blaise duplicate-label issue in
-`docs/blaise-patches/README.adoc` is fixed.
+reports compiler crashes; `scripts/setup-dev-env.sh` builds it.
 
 ## Blaise language rules that matter here
 

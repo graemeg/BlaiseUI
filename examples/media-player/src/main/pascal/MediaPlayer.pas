@@ -346,8 +346,7 @@ var
   Native: IPlatform;
   Reason: string;
 begin
-  Native := TryCreateNativePlatform();
-  Reason := NativePlatformError();
+  Native := TryCreateNativePlatform(Reason);
   if (Native = nil) or (Native.Name() = 'headless') then
   begin
     if Reason <> '' then

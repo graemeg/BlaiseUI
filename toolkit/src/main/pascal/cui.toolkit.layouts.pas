@@ -67,7 +67,7 @@ type
     FColumnSpacing, FRowSpacing: Float32;
     FPadding: TInsets;
     procedure ComputeTracks(ATracks: TList<TTrack>; AVertical: Boolean; AAvailable: Float32;
-      var ASizes: TTrackSizes);
+      var ASizes: array of Float32);
   protected
     function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
     procedure ArrangeContent(const ABounds: TRectF); override;
@@ -298,7 +298,7 @@ end;
   single-span child; Fixed take their value; Star tracks share what is left
   of AAvailable (or size like Auto when AAvailable is unbounded). }
 procedure TGrid.ComputeTracks(ATracks: TList<TTrack>; AVertical: Boolean; AAvailable: Float32;
-  var ASizes: TTrackSizes);
+  var ASizes: array of Float32);
 var
   I, K, Idx, Span: Int;
   C: TWidget;

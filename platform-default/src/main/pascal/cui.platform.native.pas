@@ -38,29 +38,18 @@ type
 { The native platform, or raise ENoDisplayError when no display is
   reachable. }
 function CreateNativePlatform(): IPlatform;
-{ The native platform, or nil (instead of raising); NativePlatformError
-  then says why.  (No 'out' parameter: a function returning an interface
-  with a var/out parameter is miscompiled by Blaise v0.16.0-pre on x86-64,
-  docs/blaise-patches/README.adoc.) }
-function TryCreateNativePlatform(): IPlatform;
-function NativePlatformError(): string;
+{ The native platform, or nil (instead of raising) with AReason saying
+  why. }
+function TryCreateNativePlatform(out AReason: string): IPlatform;
 
 implementation
 
-var
-  GReason: string;
-
-function NativePlatformError(): string;
-begin
-  Result := GReason;
-end;
-
-function TryCreateNativePlatform(): IPlatform;
+function TryCreateNativePlatform(out AReason: string): IPlatform;
 var
   Backend: string;
 begin
   Result := nil;
-  GReason := '';
+  AReason := '';
   try
     {$IFDEF DARWIN}
     Result := CreateCocoaPlatform();
@@ -79,23 +68,25 @@ begin
     else if (Backend = 'x11') or (GetEnvironmentVariable('DISPLAY') <> '') then
       Result := CreateX11Platform()
     else
-      GReason := 'no display: set WAYLAND_DISPLAY or DISPLAY';
+      AReason := 'no display: set WAYLAND_DISPLAY or DISPLAY';
     {$ENDIF}
     {$ENDIF}
   except
     on E: Exception do
     begin
-      GReason := E.Message;
+      AReason := E.Message;
       Result := nil;
     end;
   end;
 end;
 
 function CreateNativePlatform(): IPlatform;
+var
+  Reason: string;
 begin
-  Result := TryCreateNativePlatform();
+  Result := TryCreateNativePlatform(Reason);
   if Result = nil then
-    raise ENoDisplayError.Create(GReason);
+    raise ENoDisplayError.Create(Reason);
 end;
 
 end.

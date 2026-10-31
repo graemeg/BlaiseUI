@@ -187,12 +187,10 @@ var
   Ok: Boolean;
   Got: TColor;
   Dlg: TColourDialog;
-  Initial: TColor;
 begin
   D := NewDriver();
   Ok := False;
-  Initial := TColor.Create(0, 128, 0, 255);
-  Dlg := ShowColourDialog(FWin, Initial, procedure (AOk: Boolean; const AColour: TColor)
+  Dlg := ShowColourDialog(FWin, TColor.Create(0, 128, 0, 255), procedure (AOk: Boolean; const AColour: TColor)
     begin
       Ok := AOk;
       Got := AColour;

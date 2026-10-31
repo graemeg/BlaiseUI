@@ -184,8 +184,6 @@ end;
 
 procedure TCommand.RunUpdate();
 begin
-  { Assigned, not '<> nil': comparing a closure with nil is wrong in Blaise
-    v0.16.0-pre (docs/blaise-patches/README.adoc). }
   if Assigned(OnUpdate) then
     OnUpdate(Self);
 end;

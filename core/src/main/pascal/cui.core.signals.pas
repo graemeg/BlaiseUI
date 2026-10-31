@@ -37,22 +37,13 @@ type
   TNotifyMethod = procedure() of object;
   TNotifyProc = reference to procedure();
 
-  { A weak reference to an object.  Kept as its own non-generic class
-    because Blaise v0.16.0-pre ignores [Weak] on fields of generic classes
-    (docs/blaise-patches/README.adoc). }
-  TWeakRef = class
-  public
-    [Weak] Target: TObject;
-    constructor Create(ATarget: TObject);
-  end;
-
   TSignalSlot<T> = class
   public
     Id: TConnection;
     Action: TAction<T>;
     Method: TSignalMethod<T>;
     IsMethod: Boolean;
-    Receiver: TWeakRef;
+    [Weak] Receiver: TObject;
     Active: Boolean;
   end;
 
@@ -92,13 +83,6 @@ type
 
 implementation
 
-{ TWeakRef }
-
-constructor TWeakRef.Create(ATarget: TObject);
-begin
-  Target := ATarget;
-end;
-
 { TSignal<T> }
 
 constructor TSignal<T>.Create();
@@ -133,7 +117,7 @@ begin
   Slot := NewSlot();
   Slot.Method := AHandler;
   Slot.IsMethod := True;
-  Slot.Receiver := TWeakRef.Create(AReceiver);
+  Slot.Receiver := AReceiver;
   Result := Slot.Id;
 end;
 
@@ -200,7 +184,7 @@ begin
         Continue;
       if Slot.IsMethod then
       begin
-        if Slot.Receiver.Target = nil then
+        if Slot.Receiver = nil then
           Slot.Active := False
         else
           Slot.Method(AValue);
@@ -221,7 +205,7 @@ var
 begin
   Result := 0;
   for I := 0 to FSlots.Count - 1 do
-    if FSlots[I].Active and (not FSlots[I].IsMethod or (FSlots[I].Receiver.Target <> nil)) then
+    if FSlots[I].Active and (not FSlots[I].IsMethod or (FSlots[I].Receiver <> nil)) then
       Result := Result + 1;
 end;
 
