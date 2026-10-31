@@ -175,6 +175,10 @@ Working on `master` without interruption, as asked:
   tokens with light and dark variants, box/grid/stack layouts with pixel
   snapping, semantic tree, headless test driver; Label, Button, CheckBox,
   Edit, ScrollArea; `examples/greeter`.
+| M5 | Done for the core path: Wayland (tested against headless weston,
+  input unverified) and X11 (tested against Xvfb with XTEST input and
+  pixel read-back); `cui.platform.native` picks the backend.  Gaps are
+  listed in `platform-wayland.adoc` and `platform-x11.adoc`.
 |===
 
 Five Blaise compiler issues were found; three are patched in

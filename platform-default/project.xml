@@ -10,5 +10,6 @@
     <module>../platform</module>
     <module>../platform-cocoa</module>
     <module>../platform-wayland</module>
+    <module>../platform-x11</module>
   </moduleDependencies>
 </project>

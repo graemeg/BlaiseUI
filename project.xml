@@ -20,6 +20,7 @@
          macOS.  Cross-compile with the Blaise flag target=macos-arm64. -->
     <module>platform-cocoa</module>
     <module>platform-wayland</module>
+    <module>platform-x11</module>
     <module>platform-default</module>
     <module>graphics</module>
     <module>text</module>

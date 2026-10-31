@@ -45,6 +45,8 @@ type
     function Clone(): TPixelBuffer;
     { Copy ASrc's pixels into this buffer at (AX, AY), clipped. }
     procedure Blit(ASrc: TPixelBuffer; AX, AY: Int32);
+    { Copy the rectangle R of ASrc (same coordinates) into this buffer. }
+    procedure CopyRectFrom(ASrc: TPixelBuffer; const R: TRectI);
     property Width: Int32 read FWidth;
     property Height: Int32 read FHeight;
   end;
@@ -186,6 +188,17 @@ begin
   for Y := SY0 to SY1 - 1 do
     for X := SX0 to SX1 - 1 do
       FPixels[Int(Y + AY) * FWidth + X + AX] := ASrc.FPixels[Int(Y) * ASrc.FWidth + X];
+end;
+
+procedure TPixelBuffer.CopyRectFrom(ASrc: TPixelBuffer; const R: TRectI);
+var
+  C: TRectI;
+  X, Y: Int32;
+begin
+  C := R.Intersect(Bounds()).Intersect(ASrc.Bounds());
+  for Y := C.Top to C.Top + C.Height - 1 do
+    for X := C.Left to C.Left + C.Width - 1 do
+      FPixels[Int(Y) * FWidth + X] := ASrc.FPixels[Int(Y) * ASrc.FWidth + X];
 end;
 
 end.

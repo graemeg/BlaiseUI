@@ -23,7 +23,7 @@ uses
   {$IFDEF DARWIN}
   , cui.platform.cocoa
   {$ELSE}
-  , cui.platform.wayland
+  , cui.platform.wayland, cui.platform.x11
   {$ENDIF}
   ;
 
@@ -67,7 +67,7 @@ begin
     else if (Backend = 'wayland') or ((Backend = '') and (GetEnvironmentVariable('WAYLAND_DISPLAY') <> '')) then
       Result := CreateWaylandPlatform()
     else if (Backend = 'x11') or (GetEnvironmentVariable('DISPLAY') <> '') then
-      GReason := 'the X11 backend is not available yet'
+      Result := CreateX11Platform()
     else
       GReason := 'no display: set WAYLAND_DISPLAY or DISPLAY';
     {$ENDIF}

@@ -1,0 +1,53 @@
+= X11 Backend: Status
+:toc: left
+:sectnums:
+:icons: font
+:revdate: 2026-10-31
+
+[NOTE]
+====
+*Status: working, tested against Xvfb with real input.*  Milestone M5,
+second part (D19: X11 is first-class for Linux and FreeBSD).
+====
+
+== What exists
+
+* `cui.platform.x11.wire`: the X11 protocol over the server's Unix socket,
+  without Xlib or XCB: connection setup with `MIT-MAGIC-COOKIE-1` from
+  `$XAUTHORITY`, request building, replies matched by sequence number,
+  events and errors queued in order.
+* `cui.platform.x11`: windows on the root visual with `WM_NAME`,
+  `_NET_WM_NAME`, `WM_CLASS` and `WM_DELETE_WINDOW`; presentation with
+  `PutImage` of the damaged rectangles in strips below the maximum request
+  size, and Expose answered from a copy of the last frame; pointer, wheel
+  (buttons 4–7), enter/leave, focus and keyboard input through the core
+  keyboard mapping (Shift and Caps Lock levels); scale from `Xft.dpi`;
+  a `poll` loop with an eventfd wake channel and frames paced to 60 per
+  second.
+* `cui.platform.native` selects X11 when `$DISPLAY` is set and Wayland is
+  not (or `CUI_BACKEND=x11`).
+
+== Tests
+
+`platform-x11` tests run when `$DISPLAY` is set.  They inject input with
+XTEST and read pixels back with `GetImage`: setup parsing, mapping and
+on-screen pixels (two frames), pointer motion, click and wheel,
+keyboard text with Shift and Enter, and resizing.  In the cloud session:
+
+[source,shell]
+----
+Xvfb :99 -screen 0 1024x768x24 &
+DISPLAY=:99 pasbuild test -m cui-platform-x11
+----
+
+`examples/greeter` runs on it (`CUI_BACKEND=x11`).
+
+== Gaps
+
+* MIT-SHM (`ShmPutImage`) for faster presentation.
+* The `CLIPBOARD` and `PRIMARY` selections (an in-process clipboard stands
+  in), XDND.
+* Cursors, `WM_NORMAL_HINTS` (minimum and maximum size), `_NET_WM_STATE`.
+* XInput 2 (precise scrolling, touch), RandR (per-monitor scale), XKB
+  group switching, input methods (IBus over D-Bus, XIM).
+* TCP displays (only local Unix sockets).
