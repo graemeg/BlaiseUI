@@ -8,6 +8,14 @@ runtime dependencies, and renders identically on every supported platform.
 Status: *Reviewed* (2026-10-30).  The owner's decisions are D17–D24 in the
 design overview; the questions still open are listed there.
 
+== Guides
+
+* link:guide/getting-started.adoc[Getting Started]: setting up, running the
+  examples, and the toolkit's core concepts.
+* link:guide/tutorial.adoc[Tutorial: Pocket Ledger]: an expense tracker
+  built in nine steps, from a first window to tests with golden images.
+  Each step is a project under `examples/tutorial`.
+
 == Reading order
 
 [cols="1,3", options="header"]

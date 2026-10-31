@@ -1,0 +1,1012 @@
+= Tutorial: Pocket Ledger
+:toc: left
+:toclevels: 2
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+
+In this tutorial you build *Pocket Ledger*, a small personal expense
+tracker, one step at a time.  Each step adds a feature and introduces the
+toolkit ideas it needs.  By the end you will have a complete application
+with an entry form, a sortable table, menus and a toolbar, dialogs, files,
+a custom-drawn chart, a dark theme and automated tests.
+
+image::images/step09.png[The finished Pocket Ledger, in the dark theme]
+
+Read link:getting-started.adoc[Getting Started] first: it covers setting up
+the compiler and PasBuild, and the concepts this tutorial puts to work.
+
+== How the tutorial is organised
+
+Every step is a complete, buildable project under `examples/tutorial`:
+`step01` is the first step, `step09` the finished application.  The steps
+are part of the repository's build, so they always compile against the
+current toolkit.
+
+You can type the code yourself as you go, or read along and run each
+step's project.  To build and run a step:
+
+[source,sh]
+----
+pasbuild compile -m tutorial-step01
+examples/tutorial/step01/target/pocket-ledger
+----
+
+The listings below show the code that matters for each step, with `...`
+where unchanged code is left out.  The step's directory always has the
+whole program.
+
+Pocket Ledger is split into a few units, a pattern that suits most
+applications:
+
+[cols="1,3"]
+|===
+| Unit | Role
+
+| `PocketLedger.pas`
+| The program: creates the application and the window.
+
+| `ledger.mainwindow`
+| The main window: widgets, layout, commands.
+
+| `ledger.data`
+| The data: expenses and the ledger, with no user interface (from step 4).
+
+| `ledger.tablemodel`
+| Connects the data to a table view (from step 5).
+
+| `ledger.chart`
+| A custom widget that draws a chart (from step 8).
+|===
+
+== Step 1: a window
+
+Every toolkit application starts the same way: connect to the platform,
+create an application, open a window, and run the event loop.  This is the
+whole program, and it stays almost the same to the end:
+
+[source,pascal]
+----
+program PocketLedger;
+
+uses
+  cui.platform,
+  cui.platform.native,
+  cui.toolkit.widget,
+  ledger.mainwindow;
+
+var
+  Platform: IPlatform;
+  Reason: string;
+  App: TApplication;
+  Window: TLedgerWindow;
+begin
+  Platform := TryCreateNativePlatform(Reason);
+  if Platform = nil then
+  begin
+    WriteLn('Pocket Ledger needs a display: ', Reason);
+    Halt(1);
+  end;
+  App := TApplication.Create(Platform);
+  Window := TLedgerWindow.Create(App);
+  Window.Show();
+  App.Run();
+end.
+----
+
+`TryCreateNativePlatform` picks Cocoa on macOS, and Wayland or X11 on
+Linux.  It returns `nil`, with a reason, when there is no display.
+
+The window is a class of its own, in the unit `ledger.mainwindow`.  It
+builds its contents in its constructor:
+
+[source,pascal]
+----
+type
+  TLedgerWindow = class(TWindow)
+  public
+    constructor Create(AApp: TApplication);
+  end;
+
+implementation
+
+constructor TLedgerWindow.Create(AApp: TApplication);
+var
+  Root: TVBox;
+  Heading, Hint: TLabel;
+begin
+  inherited Create(AApp, 'Pocket Ledger', 820, 560);
+
+  { A vertical box stacks its children top to bottom.  Each widget is
+    created with its parent, which then owns it. }
+  Root := TVBox.Create(nil);
+  Root.Padding := TInsets.Uniform(16);
+  Root.Spacing := 8;
+
+  Heading := TLabel.Create(Root, 'Pocket Ledger');
+  Heading.TextStyle := tsHeading1;
+  Heading.Layout.HAlign := alStart;
+
+  Hint := TLabel.Create(Root, 'Where did the money go?  Let''s find out.');
+  Hint.ColorRole := crTextSecondary;
+  Hint.Layout.HAlign := alStart;
+
+  SetRoot(Root);
+end;
+----
+
+Some things to notice:
+
+* *The size is in logical units.*  820 × 560 is the same physical size on
+  a normal screen and a high-resolution one; the toolkit scales.
+* *Widgets are created with their parent.*  `TLabel.Create(Root, ...)` adds
+  the label to the box, and the box owns it.  The root box has no parent
+  (`nil`) until `SetRoot` gives it to the window.  You never free widgets:
+  Blaise's reference counting does it when the window closes.
+* *Text styles and colour roles come from the theme.*  `tsHeading1` and
+  `crTextSecondary` name a purpose, not a font size or a colour, so the
+  window will follow the theme when we add dark mode in step 9.
+* *Alignment.*  A box stretches its children across its width unless told
+  otherwise; `alStart` keeps each label at its natural width, on the left.
+
+image::images/step01.png[Step 1: a window with a heading]
+
+== Step 2: the entry form
+
+An expense has a description, a category and an amount.  Let's lay out a
+form for them, with a grid: captions in the first row, fields in the
+second.
+
+[source,pascal]
+----
+  { Two rows (captions, then fields) and four columns: the description
+    column takes the spare width (a star track), the others size to their
+    content (auto tracks) or have a fixed width. }
+  Form := TGrid.Create(AParent);
+  Form.ColumnSpacing := 8;
+  Form.RowSpacing := 4;
+  Form.AddColumn(tkStar, 1);
+  Form.AddColumn(tkAuto);
+  Form.AddColumn(tkFixed, 110);
+  Form.AddColumn(tkAuto);
+  Form.AddRow(tkAuto);
+  Form.AddRow(tkAuto);
+
+  Form.Place(TLabel.Create(Form, 'Description'), 0, 0);
+  Form.Place(TLabel.Create(Form, 'Category'), 0, 1);
+  Form.Place(TLabel.Create(Form, 'Amount'), 0, 2);
+
+  FDescription := TEdit.Create(Form);
+  FDescription.Placeholder := 'What did you spend on?';
+  FDescription.AccessibleName := 'Description';
+  Form.Place(FDescription, 1, 0);
+
+  FCategory := TComboBox.Create(Form);
+  for I := 0 to CategoryCount - 1 do
+    FCategory.AddItem(Categories[I]);
+  FCategory.ItemIndex := 0;
+  FCategory.AccessibleName := 'Category';
+  Form.Place(FCategory, 1, 1);
+----
+
+The grid's columns show the three kinds of track.  *Star* tracks share the
+space left over (with one star column, it takes it all), *auto* tracks fit
+their content, and *fixed* tracks have a set size.  `Place(Widget, Row,
+Column)` puts each widget in its cell.  Resize the window and only the
+description field grows.
+
+The categories are a constant array for now:
+
+[source,pascal]
+----
+const
+  CategoryCount = 5;
+  Categories: array[0..CategoryCount - 1] of string =
+    ('Food', 'Transport', 'Home', 'Fun', 'Other');
+----
+
+Each field gets an `AccessibleName`.  A field's caption is a separate
+label, so without a name a screen reader would announce just "text field";
+with one it says "Description, text field".  The tests in step 9 will find
+the fields by these names too.
+
+The button is drawn in the accent colour because of its style class:
+
+[source,pascal]
+----
+  AddButton := TButton.Create(Form, 'Add Expense');
+  AddButton.StyleClass := 'primary';
+  Form.Place(AddButton, 1, 3);
+----
+
+Finally the constructor calls `FDescription.SetFocus()`, so the user can
+start typing straight away.  Tab moves between the fields.
+
+image::images/step02.png[Step 2: the entry form]
+
+== Step 3: making it work
+
+The form looks right but does nothing.  In this step the button adds an
+expense, a keyboard shortcut does the same, and bad input is caught.
+
+=== Commands
+
+We could connect a procedure to the button's `Clicked` signal.  But adding
+an expense should also work from the keyboard, and later from a menu.  A
+*command* is one action shared by all of them:
+
+[source,pascal]
+----
+  { A command is an action the user can trigger from a button, a menu or
+    a shortcut.  AddCommand makes its shortcut work anywhere in the
+    window: Ctrl+Enter, or Cmd+Enter on macOS. }
+  FAddCommand := TCommand.Create('&Add Expense', TShortcut.Create(kcEnter, True));
+  FAddCommand.Triggered.ConnectMethod(Self, @AddExpense);
+  AddCommand(FAddCommand);
+----
+
+The `True` in `TShortcut.Create` means "with the primary modifier": Cmd on
+macOS, Ctrl elsewhere.  You write the shortcut once and it follows each
+platform's convention.  The `&` marks the command's mnemonic letter, a
+desktop-menu convention; the toolkit leaves it out when it shows the text.
+
+`Triggered` is a *signal*.  `ConnectMethod` makes it call `AddExpense` on
+this window whenever the command runs.  The button now gets its text, its
+enabled state and its action from the command:
+
+[source,pascal]
+----
+  { The button takes its text, enabled state and action from the command. }
+  AddButton := TButton.Create(Form, '');
+  AddButton.Command := FAddCommand;
+  AddButton.StyleClass := 'primary';
+  AddButton.Tooltip := 'Add the expense (Ctrl+Enter, or Cmd+Enter on macOS)';
+  Form.Place(AddButton, 1, 3);
+----
+
+Hover over the button for a moment to see its tooltip.
+
+=== Validating input
+
+`AddExpense` checks the input before it accepts it:
+
+[source,pascal]
+----
+procedure TLedgerWindow.AddExpense();
+var
+  Cents: Int64;
+begin
+  if Trim(FDescription.Text) = '' then
+  begin
+    ShowError('Please describe the expense.', FDescription);
+    Exit;
+  end;
+  if not ParseAmount(FAmount.Text, Cents) then
+  begin
+    ShowError('The amount must be a number greater than zero, such as 12.50.', FAmount);
+    Exit;
+  end;
+...
+  ShowError('', nil);
+  FDescription.Text := '';
+  FAmount.Text := '';
+  FDescription.SetFocus();
+end;
+----
+
+`ShowError` puts the message in a label under the form and moves the focus
+to the field that needs fixing.  The label uses the theme's error colour:
+
+[source,pascal]
+----
+  FError := TLabel.Create(AParent, '');
+  FError.ColorRole := crError;
+  FError.Layout.HAlign := alStart;
+----
+
+TIP: *Money is stored as whole cents*, in an `Int64`.  Binary floating
+point cannot represent 0.10 exactly, so a total of floating-point amounts
+slowly drifts away from the right answer.  `ParseAmount` turns "12.50"
+into 1250, and `FormatAmount` turns it back.  Both are in the step's
+source; they move to a unit of their own in step 4.
+
+=== Showing what was added
+
+For now each expense is added as a line of text to a list view.  Views
+show data from a *model*; `TStringListModel` is a ready-made model holding
+a list of strings:
+
+[source,pascal]
+----
+  { For now, list each expense as a line of text. }
+  FEntries := TStringListModel.Create();
+  List := TListView.Create(Root);
+  List.Model := FEntries;
+  List.AccessibleName := 'Expenses';
+  List.Layout.Stretch := 1;
+----
+
+`Layout.Stretch := 1` makes the list take the height the form and labels
+don't need.  Adding a line to the model is all it takes for the view to
+show it.
+
+Try it: type a description and an amount and press Ctrl+Enter (Cmd+Enter
+on a Mac), then try an amount like "thirty".
+
+image::images/step03.png[Step 3: expenses added, and an invalid amount caught]
+
+== Step 4: separating the data
+
+The expenses only exist as text in a list.  To total them, chart them or
+save them, we need the data itself, kept apart from the user interface.
+
+=== The data unit
+
+The new unit `ledger.data` knows nothing about widgets.  An expense is a
+record, and the ledger is a class that holds them:
+
+[source,pascal]
+----
+type
+  { One expense.  Money is held as a whole number of cents: binary
+    floating point cannot represent 0.10 exactly, and sums would drift. }
+  TExpense = record
+    Description: string;
+    Category: string;
+    Cents: Int64;
+  end;
+
+  TLedger = class
+  private
+    FItems: TList<TExpense>;
+  public
+    { Fired after any change: an expense added or removed. }
+    Changed: TNotifySignal;
+    constructor Create();
+    function Count(): Int;
+    function Item(AIndex: Int): TExpense;
+    procedure Add(const AExpense: TExpense);
+    procedure Delete(AIndex: Int);
+    procedure Clear();
+    function Total(): Int64;
+    function TotalFor(const ACategory: string): Int64;
+  end;
+----
+
+The ledger has a signal of its own, `Changed`.  Every method that changes
+the ledger ends by firing it:
+
+[source,pascal]
+----
+procedure TLedger.Add(const AExpense: TExpense);
+begin
+  FItems.Add(AExpense);
+  Changed.Emit();
+end;
+----
+
+The categories, `ParseAmount` and `FormatAmount` move here too.
+
+=== Listening for changes
+
+The window creates the ledger and listens to it:
+
+[source,pascal]
+----
+  { The window listens to the ledger: whatever changes it, the window
+    hears about it through the Changed signal and updates itself. }
+  FLedger := TLedger.Create();
+  FLedger.Changed.ConnectMethod(Self, @LedgerChanged);
+----
+
+Now `AddExpense` changes only the data:
+
+[source,pascal]
+----
+  { Only change the data; LedgerChanged updates the screen. }
+  FLedger.Add(Expense(Trim(FDescription.Text), FCategory.SelectedText(), Cents));
+----
+
+and `LedgerChanged` brings the screen up to date: the list, and a new
+status bar showing the count and the total:
+
+[source,pascal]
+----
+procedure TLedgerWindow.LedgerChanged();
+var
+  I: Int;
+  E: TExpense;
+begin
+  FEntries.Clear();
+  for I := 0 to FLedger.Count() - 1 do
+  begin
+    E := FLedger.Item(I);
+    FEntries.Add(E.Description + '  ·  ' + E.Category + '  ·  ' + FormatAmount(E.Cents));
+  end;
+  FStatus.SetField(0, IntToStr(FLedger.Count()) + ' expenses');
+  FStatus.SetField(1, 'Total ' + FormatAmount(FLedger.Total()));
+end;
+----
+
+This one-way flow (the user acts, the data changes, the data announces
+the change, the screen follows) keeps the screen correct however the data
+changes: from the form now, and later from deleting, opening a file or
+starting a new ledger.  Each of those only has to change the data.
+
+image::images/step04.png[Step 4: the ledger, with a status bar]
+
+== Step 5: a table
+
+A line of text per expense is hard to read and can't be sorted.  A table
+view shows the description, category and amount in columns, and sorts by
+any column when you click its header.
+
+A table view, like the list, gets its data from a model.  Instead of
+copying the ledger into a ready-made model, we write a small model that
+reads the ledger directly.  It implements `ITableModel`:
+
+[source,pascal]
+----
+type
+  TLedgerTableModel = class(ITableModel)
+  private
+    FLedger: TLedger;
+    FChanged: TSignal<TModelChange>;
+    procedure LedgerChanged();
+  public
+    constructor Create(ALedger: TLedger);
+    function RowCount(): Int;
+    function ColumnCount(): Int;
+    function ColumnTitle(AColumn: Int): string;
+    function Cell(ARow, AColumn: Int): string;
+    function Changed(): TSignal<TModelChange>;
+  end;
+----
+
+In Blaise a class implements an interface by naming it as its ancestor;
+there are no GUIDs.  The methods answer the view's questions straight from
+the ledger:
+
+[source,pascal]
+----
+function TLedgerTableModel.Cell(ARow, AColumn: Int): string;
+var
+  E: TExpense;
+begin
+  E := FLedger.Item(ARow);
+  case AColumn of
+    0: Result := E.Description;
+    1: Result := E.Category;
+  else
+    Result := FormatAmount(E.Cents);
+  end;
+end;
+----
+
+The view only asks for the rows it shows, so the model stays fast however
+long the ledger gets.  When the ledger changes, the model tells the view:
+
+[source,pascal]
+----
+procedure TLedgerTableModel.LedgerChanged();
+var
+  C: TModelChange;
+begin
+  { Simplest correct answer: everything may have changed. }
+  C.Kind := mcReset;
+  C.First := 0;
+  C.Count := FLedger.Count();
+  FChanged.Emit(C);
+end;
+----
+
+The window replaces the list with the table:
+
+[source,pascal]
+----
+  { The view asks the model for rows and cells; the model reads them
+    from the ledger.  Clicking a column header sorts by that column. }
+  FModel := TLedgerTableModel.Create(FLedger);
+  FTable := TTableView.Create(Root);
+  FTable.AccessibleName := 'Expenses';
+  FTable.Model := FModel;
+  FTable.SetColumnWidth(0, 220);
+  FTable.Layout.Stretch := 1;
+----
+
+and `LedgerChanged` no longer needs to touch it.
+
+Click the *Amount* header: the table sorts by value (7.80 before 23.40),
+because cells that hold numbers compare as numbers.  Sorting happens in
+the view; the ledger's own order doesn't change.  You can also drag the
+lines between headers to resize columns.
+
+image::images/step05.png[Step 5: the table, sorted by amount]
+
+== Step 6: menus and a toolbar
+
+A desktop application needs a menu bar, and a toolbar for the commands
+used most.  Both are built from commands, so this step is mostly about
+creating more of them.
+
+=== The window's new shape
+
+The heading goes; the window's title says what it is.  The root box now
+holds the menu bar, the toolbar, the padded content and the status bar:
+
+[source,pascal]
+----
+  Root := TVBox.Create(nil);
+  BuildMenus(Root);
+
+  Content := TVBox.Create(Root);
+  Content.Padding := TInsets.Uniform(16);
+  Content.Spacing := 12;
+  Content.Layout.Stretch := 1;
+  BuildForm(Content);
+----
+
+=== Commands, menus and the toolbar
+
+A small helper creates a command, connects it and registers its shortcut:
+
+[source,pascal]
+----
+function TLedgerWindow.NewCommand(const AText: string; const AShortcut: TShortcut;
+  AHandler: TNotifyMethod): TCommand;
+begin
+  Result := TCommand.Create(AText, AShortcut);
+  Result.Triggered.ConnectMethod(Self, AHandler);
+  AddCommand(Result);
+end;
+----
+
+and `BuildMenus` creates the commands, then the menus and the toolbar
+from them:
+
+[source,pascal]
+----
+  NewCmd := NewCommand('&New', TShortcut.Char('n'), @NewLedger);
+  QuitCmd := NewCommand('&Quit', TShortcut.Char('q'), @Close);
+  FAddCommand := NewCommand('&Add Expense', TShortcut.Create(kcEnter, True), @AddExpense);
+  FDeleteCommand := NewCommand('&Delete Expense', TShortcut.Create(kcBackspace, True), @DeleteExpense);
+
+  Result := TMenuBar.Create(AParent);
+  M := Result.AddMenu('&File');
+  M.AddCommand(NewCmd);
+  M.AddSeparator();
+  M.AddCommand(QuitCmd);
+  M := Result.AddMenu('&Edit');
+  M.AddCommand(FAddCommand);
+  M.AddCommand(FDeleteCommand);
+
+  { The toolbar shares the menu's commands, so both stay in step: when
+    Delete is disabled, the menu item and the button both are. }
+  Tools := TToolBar.Create(AParent);
+  Tools.AddCommand(NewCmd);
+  Tools.AddSeparator();
+  Tools.AddCommand(FDeleteCommand);
+----
+
+`TShortcut.Char('n')` is Cmd+N on macOS and Ctrl+N elsewhere, and the menu
+shows each shortcut in the platform's style.  *Quit* runs the window's own
+`Close` method.
+
+Delete is Ctrl+Backspace (Cmd+Backspace on a Mac, as in the Finder) rather
+than plain Delete: a plain Delete shortcut would fire while you edit a
+text field, and delete an expense instead of a character.
+
+=== Enabling commands
+
+*Delete Expense* only makes sense when an expense is selected.  The window
+listens to the table's selection and enables the command to match:
+
+[source,pascal]
+----
+procedure TLedgerWindow.SelectionChanged();
+begin
+  FDeleteCommand.Enabled := (FTable.CurrentRow() >= 0) and (FTable.CurrentRow() < FLedger.Count());
+end;
+----
+
+The menu item and the toolbar button follow the command, so neither needs
+updating separately.
+
+Deleting has one subtlety: the table may be sorted, so the row the user
+sees isn't necessarily the ledger's row.  `ModelRow` translates:
+
+[source,pascal]
+----
+  { The view may be sorted: map its row back to the ledger's order. }
+  FLedger.Delete(FTable.ModelRow(FTable.CurrentRow()));
+----
+
+image::images/step06.png[Step 6: the Edit menu, with its shortcuts]
+
+== Step 7: dialogs and files
+
+Deleting by accident is too easy, and the expenses vanish when the window
+closes.  This step asks before deleting, and saves and opens ledger files.
+
+=== Asking first
+
+`ShowMessage` shows a dialog inside the window.  It doesn't wait for the
+answer: you give it a procedure, and the dialog calls it when the user
+answers.
+
+[source,pascal]
+----
+  { The dialog does not block: the procedure runs when it is answered. }
+  ShowMessage(Self, 'Delete expense', 'Delete "' + E.Description + '" ('
+    + FormatAmount(E.Cents) + ')?', [dbYes, dbNo],
+    procedure [Weak Self] (AResult: TDialogResult)
+    begin
+      if (Self <> nil) and (AResult = drYes) and (Row < Self.FLedger.Count()) then
+        Self.FLedger.Delete(Row);
+    end);
+----
+
+The procedure is a *closure*: it can use `Row`, a local variable of
+`DeleteExpense`, long after `DeleteExpense` has returned.
+
+Closures keep what they capture alive, so a closure that captures the
+window would keep the window alive.  `[Weak Self]` captures it weakly
+instead: if the window is closed before the user answers, `Self` is `nil`
+and the procedure does nothing.  Use `[Weak Self]` whenever a closure
+outlives the call that created it.
+
+Because dialogs never start a second event loop, the rest of the window
+keeps painting and responding to resizing while one is open, and code
+after `ShowMessage` runs straight away.
+
+=== Saving and opening
+
+The ledger learns to save itself, one expense per line with tab-separated
+fields, using the standard library's `TStringList`:
+
+[source,pascal]
+----
+procedure TLedger.SaveToFile(const APath: string);
+var
+  Lines: TStringList;
+  I: Int;
+  E: TExpense;
+begin
+  Lines := TStringList.Create();
+  for I := 0 to FItems.Count - 1 do
+  begin
+    E := FItems[I];
+    Lines.Add(E.Description + #9 + E.Category + #9 + FormatAmount(E.Cents));
+  end;
+  Lines.SaveToFile(APath);
+  FModified := False;
+  Changed.Emit();
+end;
+----
+
+`LoadFromFile` reads it back, and a new `Modified` property says whether
+there are unsaved changes.
+
+The File menu gains *Open*, *Save* and *Save As*.  The file dialog works
+like the message dialog, calling a procedure with the chosen path:
+
+[source,pascal]
+----
+procedure TLedgerWindow.SaveLedgerAs();
+begin
+  ShowFileDialog(Self, fdSave, 'Save ledger', GetCurrentDir(), '*.ledger',
+    procedure [Weak Self] (AOk: Boolean; const APath: string)
+    begin
+      if (Self <> nil) and AOk then
+        Self.SaveTo(APath);
+    end);
+end;
+----
+
+*New* now asks before discarding unsaved changes, the same way *Delete*
+does.
+
+=== The title bar
+
+The window's title shows the file's name, with an asterisk while there are
+unsaved changes, as most editors do.  `LedgerChanged` sets it, since every
+change to the ledger (including saving) passes through there:
+
+[source,pascal]
+----
+  Name := 'Untitled';
+  if FFileName <> '' then
+    Name := ExtractFileName(FFileName);
+  if FLedger.Modified then
+    Name := Name + ' *';
+  Title := Name + ' — Pocket Ledger';
+----
+
+image::images/step07.png[Step 7: confirming a delete]
+
+== Step 8: a custom widget
+
+The table shows each expense; a chart would show where the money goes.
+No standard widget draws a bar chart, so we write one.  Most custom
+widgets need three methods:
+
+* `MeasureContent`: how big it would like to be;
+* `Paint`: drawing;
+* `Describe`: what it shows, for screen readers and tests.
+
+=== The class
+
+[source,pascal]
+----
+type
+  TCategoryChart = class(TWidget)
+  private
+    FLedger: TLedger;
+  protected
+    function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
+    procedure Paint(ACanvas: ICanvas); override;
+    procedure Describe(ANode: TSemanticNode); override;
+  public
+    constructor Create(AParent: TWidget; ALedger: TLedger);
+  end;
+----
+
+The chart repaints when the ledger changes.  This time we connect a
+closure rather than a method, with `[Weak Self]` so the connection doesn't
+keep the chart alive:
+
+[source,pascal]
+----
+  FLedger.Changed.Connect(procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.Invalidate();
+    end);
+----
+
+`Invalidate` doesn't paint straight away: it marks the widget for
+repainting on the next frame, so several changes in a row cost one paint.
+
+=== Size
+
+[source,pascal]
+----
+function TCategoryChart.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
+begin
+  { The width we would like; the layout may give us more or less. }
+  Result := SizeF(280, TitleHeight + CategoryCount * RowHeight);
+end;
+----
+
+=== Drawing
+
+`Paint` draws in the widget's own coordinates, with `(0, 0)` at its
+top-left corner.  Colours come from the theme by role, except the bars,
+which have a colour per category:
+
+[source,pascal]
+----
+  BarLeft := 12 + LabelWidth;
+  BarSpace := Bounds.Width - BarLeft - 12;
+  for I := 0 to CategoryCount - 1 do
+  begin
+    Y := TitleHeight + I * RowHeight;
+    Amount := Amounts[I];
+    Text := TTextLine.Create(T.Font(tsBody), Categories[I]);
+    Text.DrawAt(ACanvas, PointF(12, Y + 6), PaintSolid(T.Color(crTextSecondary)));
+    { The bar's length is its share of the largest category. }
+    W := Float32(BarSpace * Amount / Largest);
+    ACanvas.FillRoundRect(RectF(BarLeft, Y + 4, BarSpace, 24), TCornerRadii.Uniform(4),
+      PaintSolid(T.Color(crWindow)));
+    if Amount > 0 then
+      ACanvas.FillRoundRect(RectF(BarLeft, Y + 4, MaxF(W, 8), 24), TCornerRadii.Uniform(4),
+        PaintSolid(TColor.FromHex(BarColours[I])));
+    Text := TTextLine.Create(T.Font(tsCaption), FormatAmount(Amount));
+    Text.DrawAt(ACanvas, PointF(BarLeft + 8, Y + 8), PaintSolid(T.Color(crText)));
+  end;
+----
+
+`TTextLine` lays out a line of text in a font, and draws it.  Every
+coordinate is a logical `Float32` unit, so the chart is sharp at any
+scale, and the renderer anti-aliases the rounded corners.
+
+=== Describing it
+
+A screen reader can't see bars, so the chart says what they show:
+
+[source,pascal]
+----
+procedure TCategoryChart.Describe(ANode: TSemanticNode);
+var
+  I: Int;
+  S: string;
+begin
+  { A screen reader cannot see bars, so say what they show. }
+  ANode.Role := srImage;
+  ANode.Name := 'Spending by category';
+  S := '';
+  for I := 0 to CategoryCount - 1 do
+  begin
+    if I > 0 then
+      S := S + ', ';
+    S := S + Categories[I] + ' ' + FormatAmount(FLedger.TotalFor(Categories[I]));
+  end;
+  ANode.Description := S;
+end;
+----
+
+A screen reader announces "Spending by category, image: Food 72.00,
+Transport 23.40..." and a test can check the same text.
+
+=== Placing it
+
+The table and the chart share a horizontal box.  The table stretches; the
+chart keeps the width it asked for:
+
+[source,pascal]
+----
+  { The table takes the spare width; the chart keeps the width it asks for. }
+  Panes := THBox.Create(Content);
+  Panes.Spacing := 12;
+  Panes.Layout.Stretch := 1;
+----
+
+image::images/step08.png[Step 8: the spending chart beside the table]
+
+== Step 9: dark mode and tests
+
+The last step adds a dark theme, and tests that check the application
+works and keeps working.
+
+=== A dark theme
+
+Because every widget, including our chart, takes its colours from the
+theme by role, switching the theme is all it takes:
+
+[source,pascal]
+----
+procedure TLedgerWindow.ToggleDark();
+begin
+  CurrentTheme().Dark := not CurrentTheme().Dark;
+  FDarkCommand.Checked := CurrentTheme().Dark;
+  InvalidateAll();
+end;
+----
+
+`FDarkCommand` lives in a new *View* menu.  Setting its `Checked` property
+shows a tick beside the menu item.
+
+=== Tests
+
+The project gains a test section in `project.xml`:
+
+[source,xml]
+----
+<test>
+  <framework>blaise</framework>
+  <testSource>testrunner.pas</testSource>
+</test>
+----
+
+and `src/test/pascal` holds the tests.  There are two kinds.
+
+*Unit tests* check the data on its own, with no window at all:
+
+[source,pascal]
+----
+procedure TLedgerDataTests.TestParseAmount;
+var
+  C: Int64;
+begin
+  AssertTrue(ParseAmount('12', C));
+  AssertEquals(Int64(1200), C);
+  AssertTrue(ParseAmount(' 12.5 ', C));
+  AssertEquals(Int64(1250), C);
+  AssertTrue(ParseAmount('0.07', C));
+  AssertEquals(Int64(7), C);
+  AssertFalse('three decimals', ParseAmount('1.005', C));
+  AssertFalse('zero', ParseAmount('0', C));
+  AssertFalse('text', ParseAmount('ten', C));
+  AssertFalse('empty', ParseAmount('', C));
+  AssertFalse('negative', ParseAmount('-3', C));
+end;
+----
+
+*Window tests* run the real window on the headless backend, and drive it
+with a `TTestDriver` the way a user would: by focusing fields, typing and
+pressing keys.  A helper adds an expense through the form:
+
+[source,pascal]
+----
+procedure TLedgerWindowTests.AddExpense(D: TTestDriver; const ADescription: string;
+  ACategoryDowns: Int; const AAmount: string);
+var
+  I: Int;
+begin
+  D.Focus(srTextField, 'Description');
+  D.TypeText(ADescription);
+  D.Focus(srComboBox, 'Category');
+  D.PressKey(kcHome, []);
+  for I := 1 to ACategoryDowns do
+    D.PressKey(kcDown, []);
+  D.Focus(srTextField, 'Amount');
+  D.TypeText(AAmount);
+  D.PressKey(kcEnter, [mdControl]);
+end;
+----
+
+The driver finds controls by role and accessible name, the names we gave
+the fields in step 2.  A test then checks the result, partly through the
+same semantic tree a screen reader would use:
+
+[source,pascal]
+----
+procedure TLedgerWindowTests.TestDeleteAsksFirst;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  AddExpense(D, 'Lunch', 0, '12.50');
+  AddExpense(D, 'Cinema', 3, '9');
+  D.Click(srRow, 'Lunch');
+  D.PressKey(kcBackspace, [mdControl]);
+  AssertTrue('asks first', D.Exists(srDialog, 'Delete expense'));
+  AssertEquals('not yet deleted', 2, FWindow.Ledger.Count());
+  D.Click(srButton, 'Yes');
+  AssertEquals(1, FWindow.Ledger.Count());
+  AssertEquals('Cinema', FWindow.Ledger.Item(0).Description);
+end;
+----
+
+=== A golden image
+
+The last test fills the ledger and compares a screenshot of the window
+with a *golden image* stored with the tests:
+
+[source,pascal]
+----
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'pocket-ledger', Msg);
+  AssertTrue(Msg, Ok);
+----
+
+The renderer produces the same pixels on every platform, so the
+comparison is exact, and any unintended change to how the window looks
+(a moved field, a changed colour) fails the test.  To create or update
+the golden image after an intended change, run the tests with
+`CUI_UPDATE_GOLDEN=1`, then look at the new image before committing it.
+
+Run the tests:
+
+[source,sh]
+----
+pasbuild test -m tutorial-step09
+----
+
+== What you built
+
+Pocket Ledger is about 800 lines across five units, comments included, and it uses most of
+the toolkit's main ideas:
+
+* an application, a window and the widget tree (step 1);
+* layouts: boxes and grids, stretch and alignment (steps 1 and 2);
+* signals and commands with platform-aware shortcuts (step 3);
+* a data model that announces changes, kept apart from the interface
+  (step 4);
+* a model-driven, sortable table view (step 5);
+* menus, a toolbar and commands that enable and disable themselves
+  (step 6);
+* non-blocking dialogs, closures with `[Weak Self]`, and files (step 7);
+* a custom widget that measures, paints and describes itself (step 8);
+* the theme, accessibility and headless tests with golden images (step 9).
+
+== Ideas for going further
+
+Each of these is a good exercise, and uses only what this tutorial covered:
+
+* *Ask before quitting* when there are unsaved changes, as *New* does.
+* *Edit an expense*: activating a row (double-click or Enter, the table's
+  `Activated` signal) fills the form, and the button saves the changes.
+* *Dates*: add a date to each expense, and a column for it.
+* *A month filter*: a combo box above the table that shows one month at a
+  time.  The table model is the place to filter.
+* *Show the category totals as percentages* in the chart.

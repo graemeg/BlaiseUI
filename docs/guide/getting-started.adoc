@@ -1,0 +1,362 @@
+= Getting Started with Blaise Canvas UI
+:toc: left
+:toclevels: 2
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+
+This guide gets you from a fresh checkout to a running application, and
+explains the ideas you need to write your own.  When you have read it,
+work through the link:tutorial.adoc[Pocket Ledger tutorial], which builds
+a complete application one step at a time.
+
+== What Blaise Canvas UI is
+
+Blaise Canvas UI is a cross-platform GUI toolkit written in
+https://github.com/graemeg/blaise[Blaise], an Object Pascal compiler.
+
+* *Custom-drawn.*  Every widget draws itself with the toolkit's own
+  renderer.  There is no GTK, Qt or native widget set underneath, so an
+  application looks the same on every platform.
+* *No third-party dependencies.*  The toolkit talks only to the operating
+  system: Cocoa on macOS, the Wayland and X11 protocols on Linux.  Fonts,
+  text layout, images and Unicode support are all part of the toolkit.
+* *Identical pixels.*  The software renderer is deterministic, so a
+  screenshot taken in a test is byte-for-byte the same on macOS and Linux.
+* *Accessible and testable.*  Every widget describes itself in a semantic
+  tree.  Screen readers use that tree, and so do your tests.
+
+== Setting up
+
+You need three things:
+
+. *The Blaise compiler*, from `master` at commit `8d80636a` or later (or a
+  pre-release bundle built from it).  Older compilers miscompile the
+  toolkit.  `CLAUDE.md` in the repository root explains where to get one.
+. *PasBuild*, from its `master` branch, which builds Blaise projects made
+  of several modules.
+. *This repository.*
+
+On a Debian or Ubuntu machine, `scripts/setup-dev-env.sh` installs PasBuild
+and a Blaise bundle for you:
+
+[source,sh]
+----
+BLAISE_TARBALL=~/Downloads/blaise-v0.16.0-pre-linux-x86_64.tar.gz scripts/setup-dev-env.sh
+----
+
+Tell PasBuild which compiler to use, then build and test everything from
+the repository root:
+
+[source,sh]
+----
+export PASBUILD_COMPILER=~/blaise-pre/blaise
+pasbuild test
+----
+
+The first build takes a few minutes; later builds only recompile what
+changed.
+
+TIP: The D-Bus and accessibility tests need a session bus.  If they fail
+with "cannot connect", start a private one with
+`dbus-daemon --session --fork --print-address` and set
+`DBUS_SESSION_BUS_ADDRESS` to the address it prints.
+
+=== Running the examples
+
+Each example is a module of its own, built into its `target/` directory:
+
+[source,sh]
+----
+pasbuild compile -m example-greeter
+examples/greeter/target/greeter
+----
+
+[cols="1,3"]
+|===
+| Example | What it shows
+
+| `examples/hello-window`
+| The smallest program: a window that draws an animation.
+
+| `examples/greeter`
+| A form: edits, a check box, buttons, a command with a shortcut, dark mode.
+
+| `examples/ide`
+| The Mini IDE: menus, toolbar, tree view, tabs, splitters, the code editor
+  and dialogs (the executable is `mini-ide`).
+
+| `examples/media-player`
+| A video view and a timeline, playing a clip the program draws itself.
+
+| `examples/tutorial/step01` to `step09`
+| Pocket Ledger, the application built in the link:tutorial.adoc[tutorial].
+|===
+
+On Linux the toolkit uses Wayland when `WAYLAND_DISPLAY` is set and X11
+when `DISPLAY` is set.  Set `CUI_BACKEND` to `wayland`, `x11` or `headless`
+to choose.  The examples run headless (without a display) when there is
+none, and write a screenshot instead.
+
+== How the toolkit is organised
+
+The toolkit is a set of modules, each a PasBuild project with its own
+tests.  Lower layers never depend on higher ones.
+
+[cols="1,3"]
+|===
+| Module | Contents
+
+| `core` (`cui.core.*`)
+| Geometry, colours, pixel buffers, signals, Unicode tables, compression.
+
+| `graphics` (`cui.graphics.*`)
+| The renderer: paths, the rasteriser, paints, images, PNG, display lists.
+
+| `text` (`cui.text.*`)
+| Fonts (TrueType and CFF), shaping, paragraph layout, the embedded Noto
+  fonts.
+
+| `platform` (`cui.platform.*`)
+| The contract every backend implements, the event loop, timers, and the
+  headless backend.
+
+| `platform-cocoa`, `platform-wayland`, `platform-x11`
+| The macOS and Linux backends.
+
+| `platform-default` (`cui.platform.native`)
+| Picks the right backend for the running desktop.
+
+| `toolkit` (`cui.toolkit.*`)
+| Widgets, windows, layouts, commands, the theme, the semantic tree, the
+  test driver, and the Linux accessibility bridge.
+
+| `widgets` (`cui.widgets.*`)
+| The widget set: labels, buttons, edits, menus, views, dialogs and more.
+|===
+
+An application depends on `widgets` and `platform-default` (and on
+`toolkit-cocoa`, for the macOS accessibility bridge).  Its `project.xml`
+lists them:
+
+[source,xml]
+----
+<moduleDependencies>
+  <module>../../widgets</module>
+  <module>../../platform-default</module>
+  <module>../../toolkit-cocoa</module>
+</moduleDependencies>
+----
+
+== Core concepts
+
+This section is a map: each idea in a few paragraphs.  The tutorial shows
+each one at work, and the design documents in `docs/` give the full
+reasoning.
+
+=== Applications, platforms and windows
+
+A *platform* is the connection to the operating system: it opens windows,
+delivers input and runs timers.  `TryCreateNativePlatform` returns the
+right one for the desktop you are on, or `nil` with a reason when there is
+no display.
+
+A `TApplication` owns the event loop, and a `TWindow` is one top-level
+window.  The usual pattern is to subclass `TWindow`, build the window's
+contents in its constructor, then show it and run:
+
+[source,pascal]
+----
+App := TApplication.Create(Platform);
+Window := TLedgerWindow.Create(App);
+Window.Show();
+App.Run();
+----
+
+`Run` returns when the last window closes.
+
+=== Widgets and ownership
+
+Everything inside a window is a *widget*, and widgets form a tree.  You
+pass the parent when you create a widget, and the parent owns it from
+then on:
+
+[source,pascal]
+----
+Root := TVBox.Create(nil);
+Heading := TLabel.Create(Root, 'Pocket Ledger');
+SetRoot(Root);
+----
+
+Blaise uses automatic reference counting (ARC) for objects, so you never
+free widgets yourself.  When a window closes, its tree goes with it.  The
+one rule to remember is *don't make cycles*: a child's reference back to
+its parent, or a closure that captures its owner, must be weak (`[Weak]`
+on a field, `[Weak Self]` on a closure), or the objects keep each other
+alive.
+
+=== Coordinates and scaling
+
+All toolkit geometry is in *logical units* of type `Float32`, not device
+pixels.  A window has a scale factor (1, 1.25, 1.5, 2...) that maps
+logical units to pixels, and it can change while the window is open, for
+example when it moves to another monitor.  Layout snaps widget edges to
+whole device pixels, so lines stay sharp at every scale.
+
+You rarely think about pixels at all: a button 32 units high looks right
+on every screen.
+
+=== Layout
+
+Layout runs in two passes.  First each widget *measures* how big it would
+like to be; then its parent *arranges* it, giving it its final bounds.
+Containers decide how:
+
+* `TVBox` and `THBox` stack their children vertically or horizontally,
+  with `Padding` around and `Spacing` between them.
+* `TGrid` places children in rows and columns.  A track (row or column)
+  is `tkAuto` (sized to its content), `tkFixed` (a set size) or `tkStar`
+  (a share of the space left over).
+* `TStack` layers its children on top of each other.
+
+Each widget's `Layout` record tells its parent how to treat it:
+
+[source,pascal]
+----
+FTable.Layout.Stretch := 1;          { take a share of the spare space }
+Heading.Layout.HAlign := alStart;    { left-align instead of stretching }
+----
+
+`Layout` also has `Margin`, `MinSize` and `MaxSize`.
+
+=== Signals and commands
+
+Widgets report what happens through *signals*: `TButton.Clicked`,
+`TEdit.TextChanged`, `TComboBox.SelectionChanged` and so on.  You connect
+a method or a closure:
+
+[source,pascal]
+----
+Button.Clicked.ConnectMethod(Self, @SaveLedger);
+Edit.TextChanged.Connect(procedure [Weak Self] (AText: string)
+  begin
+    if Self <> nil then
+      Self.UpdatePreview(AText);
+  end);
+----
+
+A signal can have any number of listeners, and your own classes can have
+signals too (`TNotifySignal` for "something changed", `TSignal<T>` to pass
+a value).
+
+A *command* (`TCommand`) is an action the user can trigger in several
+ways: a menu item, a toolbar button, a button and a keyboard shortcut can
+all share one.  The command holds the text, the shortcut and the enabled
+state, so disabling it disables every control that uses it.  Shortcuts
+are written once: `TShortcut.Char('s')` is Cmd+S on macOS and Ctrl+S
+elsewhere.
+
+=== Models and views
+
+List, tree and table views do not hold data.  They ask a *model* for it:
+how many rows, and what is in each cell.  `TStringListModel` and
+`TStringTableModel` are ready-made models for simple cases; for your own
+data you implement `IListModel` or `ITableModel`, a handful of methods.  A
+model has a `Changed` signal, and the view repaints when it fires.
+
+Because the view asks only for the rows it shows, a table of a million
+rows is as fast as one of ten.
+
+=== Painting
+
+A widget draws itself in `Paint`, with an `ICanvas`: rectangles, rounded
+rectangles, ellipses, paths, lines, images and text.  Coordinates are the
+widget's own, with `(0, 0)` at its top-left corner.
+
+The canvas does not draw straight to the screen.  It records a *display
+list*, which a renderer then executes.  Today that is the software
+renderer, on several threads; a GPU renderer can execute the same list
+later without any widget changing.
+
+When your widget's appearance changes, call `Invalidate()`; the window
+repaints just that area on the next frame.
+
+=== The theme
+
+Widgets take their colours, sizes and fonts from the current theme
+(`CurrentTheme()`), by role rather than by value: `crText`,
+`crTextSecondary`, `crAccent`, `crError`, `crSurface` and so on.  The theme
+has light and dark variants, so code that uses roles works in both:
+
+[source,pascal]
+----
+CurrentTheme().Dark := True;
+Window.InvalidateAll();
+----
+
+Widgets also have a `StyleClass`; a button with the class `primary` is
+drawn in the accent colour.
+
+=== Popups and dialogs
+
+Menus, combo-box lists, tooltips and dialogs are drawn inside the window
+that owns them, as a layer over its contents.  They behave the same on
+every platform, and they never start a second event loop.
+
+So a dialog doesn't "return" a result.  You pass a procedure, and the
+dialog calls it when the user answers:
+
+[source,pascal]
+----
+ShowMessage(Self, 'Delete expense', 'Delete this expense?', [dbYes, dbNo],
+  procedure [Weak Self] (AResult: TDialogResult)
+  begin
+    if (Self <> nil) and (AResult = drYes) then
+      Self.DeleteSelected();
+  end);
+----
+
+=== Accessibility
+
+Every widget describes itself as a node in a *semantic tree*: its role
+(button, text field, table...), its name, its value and its state.  The
+platform bridges translate that tree for screen readers: AT-SPI2 on Linux
+and NSAccessibility on macOS.
+
+Standard widgets describe themselves.  You add two things:
+
+* *Names* for controls that have no visible text of their own, through
+  `AccessibleName` (a text field's caption is a separate label, so the
+  field needs to be told its name).
+* A `Describe` override for custom widgets, saying what they show.
+
+=== Testing
+
+The `headless` backend runs windows without a display, and `TTestDriver`
+drives them the way a user would: it finds controls in the semantic tree
+by role and name, clicks, types and presses keys.  It can also compare a
+screenshot with a golden image:
+
+[source,pascal]
+----
+D.Focus(srTextField, 'Amount');
+D.TypeText('12.50');
+D.PressKey(kcEnter, [mdControl]);
+AssertTrue(D.Exists(srRow, 'Lunch'));
+AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'ledger', Msg));
+----
+
+Because rendering is deterministic, golden images are exact, and the same
+tests pass on every platform.  Run tests with `CUI_UPDATE_GOLDEN=1` to
+write new golden images, and look at them before you commit them.
+
+Finding controls by their accessible names has a useful side effect: if a
+test cannot find a control, neither can a screen reader.
+
+== Where to go next
+
+* The link:tutorial.adoc[Pocket Ledger tutorial] builds a complete
+  application, introducing these ideas one at a time.
+* link:../design-overview.adoc[Design Overview] and the documents it links
+  explain the design decisions in depth.
+* The widget tests in `widgets/src/test/pascal` show every widget in use.

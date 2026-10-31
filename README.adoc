@@ -6,7 +6,14 @@ https://github.com/graemeg/blaise[Blaise] Object Pascal.  It is custom-drawn,
 has no third-party runtime dependencies, and renders identical pixels on
 every platform.  Units use the `cui` prefix; the display name is provisional.
 
-*Status:* design reviewed; milestone M0 (foundations) is next.  Start with
+*Status:* milestones M0 to M8 and M10 are implemented: the Cocoa, Wayland
+and X11 backends, the widget set, accessibility bridges and a fast software
+renderer.  Windows waits on Blaise's Windows code generator, and the GPU
+renderer is not started.
+
+*New here?*  Read link:docs/guide/getting-started.adoc[Getting Started],
+then build an application step by step in the
+link:docs/guide/tutorial.adoc[Pocket Ledger tutorial].  The design is in
 link:docs/README.adoc[the design documents].
 
 == Building

@@ -32,6 +32,15 @@
     <module>examples/ide</module>
     <module>examples/bench</module>
     <module>examples/media-player</module>
+    <module>examples/tutorial/step01</module>
+    <module>examples/tutorial/step02</module>
+    <module>examples/tutorial/step03</module>
+    <module>examples/tutorial/step04</module>
+    <module>examples/tutorial/step05</module>
+    <module>examples/tutorial/step06</module>
+    <module>examples/tutorial/step07</module>
+    <module>examples/tutorial/step08</module>
+    <module>examples/tutorial/step09</module>
   </modules>
 
   <profiles>

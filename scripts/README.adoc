@@ -19,6 +19,12 @@ full details; this page says what each one is for and when to use it.
 
 | `arm64-emu.sh`
 | Reproduce a Mac-only (arm64) failure on Linux under qemu.
+
+| `check-tutorial.py`
+| Check that the tutorial's code listings match the step projects.
+
+| `tutorial-screenshots.sh`
+| Regenerate the tutorial's screenshots.
 |===
 
 == setup-dev-env.sh
@@ -101,3 +107,30 @@ The `arm64-emu/` directory holds its helpers, which are not run directly:
 |===
 
 How it works and what it has verified: `docs/arm64-emulation.adoc`.
+
+== check-tutorial.py
+
+Checks that every Pascal listing in `docs/guide/tutorial.adoc` is real
+code: a listing under "Step N" must appear, line for line, in one of the
+source files of `examples/tutorial/stepNN`.  A line holding just `...`
+marks left-out code.  Run it after changing a step's code or the tutorial,
+so the two never drift apart.
+
+[source,sh]
+----
+scripts/check-tutorial.py
+----
+
+== tutorial-screenshots.sh
+
+Regenerates `docs/guide/images/stepNN.png`.  For each step it compiles
+`tutorial-screenshots/Shot.pas` against that step's units, opens the
+step's window on the headless backend, fills it in through the test
+driver, and saves a PNG.  Run it when a toolkit change alters how the
+steps look, and review the images before committing them.
+
+[source,sh]
+----
+scripts/tutorial-screenshots.sh          # all nine steps
+scripts/tutorial-screenshots.sh 05 08    # just these
+----

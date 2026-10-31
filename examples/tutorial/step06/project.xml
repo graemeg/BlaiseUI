@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>tutorial-step06</name>
+
+  <build>
+    <mainSource>PocketLedger.pas</mainSource>
+    <executableName>pocket-ledger</executableName>
+  </build>
+
+  <moduleDependencies>
+    <module>../../../widgets</module>
+    <module>../../../platform-default</module>
+    <module>../../../toolkit-cocoa</module>
+  </moduleDependencies>
+</project>
