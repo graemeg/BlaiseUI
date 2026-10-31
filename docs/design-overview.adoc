@@ -8,15 +8,15 @@
 
 [NOTE]
 ====
-*Status: under review* (licence and project layout decided on 2026-10-30).  This is the top-level design of a new,
+*Status: reviewed* (owner decisions D17–D24 recorded on 2026-10-30; a few questions remain open).  This is the top-level design of a new,
 from-scratch GUI toolkit written in Blaise.  It records goals, the decisions
 taken, the alternatives rejected and the reasons for each.  The detailed
 designs for each subsystem are in the companion documents listed in
 <<document-map>>.
 
-The toolkit has no final name yet.  This document calls it *the toolkit*, and
-uses `cui` (for "canvas UI", after the repository name) as the placeholder
-unit prefix.  See <<open-questions>>.
+The toolkit has no final name yet; this document calls it *the toolkit*.
+The unit prefix is `cui` (for "canvas UI", after the repository name), as
+decided by the owner on 2026-10-30 (D22).
 ====
 
 == Purpose
@@ -334,6 +334,12 @@ Each decision is detailed in the subsystem document named.
 | D16 | Nothing depends on RTTI; declarative UI descriptions are data plus generated code. | link:widget-model-design.adoc[Widget Model]
 | D17 | Licence: Apache-2.0 with the Runtime Library Exception, as Blaise. | <<licence>>
 | D18 | The repository uses the PasBuild multi-module layout, one library module per layer. | this document
+| D19 | Backend order: headless, Cocoa, Wayland, X11, Win32.  X11 is a first-class target, not left to XWayland. | link:platform-design.adoc[Platform Backends]
+| D20 | An optional HarfBuzz shaper plug-in is acceptable for complex scripts. | link:text-design.adoc[Text]
+| D21 | The embedded default family is Noto Sans, with Noto Sans Mono as the monospace family. | link:text-design.adoc[Text]
+| D22 | The unit prefix is `cui`. | this document
+| D23 | Unicode data, inflate, D-Bus and PNG live in this repository first, written so they can move to the Blaise stdlib later. | <<stdlib-candidates>>
+| D24 | Supported OS versions are the current major release and the one before it; Win32 starts once a Blaise release targets Windows. | <<supported-platforms>>
 |===
 
 [[blaise-requirements]]
@@ -424,13 +430,50 @@ Each decision is detailed in the subsystem document named.
 | Not needed (D16).
 |===
 
+[[stdlib-candidates]]
 === Candidates for the Blaise stdlib
 
 Several components are general-purpose and could live in the Blaise stdlib
 rather than in the toolkit: Unicode character data and segmentation (UAX #29,
 #14, #9), DEFLATE inflate and deflate, a D-Bus client, and the PNG codec.
-They are designed here as toolkit units with no toolkit dependencies, so that
-moving them later is a rename.
+
+*Decision (owner, 2026-10-30, D23):* they live in this repository for now
+and move to the Blaise stdlib later.  Each is written as a self-contained
+unit (or small group of units) with no dependency on any other `cui` unit
+and only on the RTL and stdlib, so the move is a rename plus a deprecation
+alias.  Unicode data and inflate live in `cui.core`; D-Bus in `cui.core`;
+PNG in `cui.graphics`.
+
+Alternatives rejected::
+* _The stdlib from the start._  Every API change would need a Blaise commit,
+  and the stdlib would carry interfaces before the toolkit has proven them.
+
+Rationale::
+The toolkit is the first real user of these components; their APIs settle
+faster where they are used.
+
+[[supported-platforms]]
+== Supported platforms
+
+*Decision (owner, 2026-10-30, D24):* each operating system is supported in
+its current major release and the release before it.  The concrete versions
+are written down when each backend's CI is set up, and move forward as new
+releases appear.
+
+[cols="1,3", options="header"]
+|===
+| Platform | Rule
+
+| macOS | The current and previous major macOS release, on arm64 (and x86-64 while Blaise targets it).
+| Linux | The current and previous release of the reference distributions chosen for CI.  Wayland compositors must offer `xdg-shell` stable; `fractional-scale-v1` is used when present.  X11 servers through X.Org and XWayland.
+| FreeBSD | The current and previous major release (X11 and, where available, Wayland).
+| Windows | Current and previous Windows release, once a Blaise release targets Windows (expected with Blaise v0.16.0); the Win32 backend follows then (M9).
+|===
+
+Rationale::
+A two-release window keeps the platform code free of compatibility paths
+for APIs that have been superseded, while still covering users who upgrade
+a year late.
 
 [[licence]]
 == Licence
@@ -547,27 +590,24 @@ is tested through them.
 [[open-questions]]
 == Open questions
 
-. *Name and unit prefix.*  `cui` is a placeholder.  The prefix should be short,
-  unlikely to clash with future stdlib units, and decided before M0 because it
-  appears in every unit name.
-. [line-through]#*Licence.*# _Decided:_ Apache-2.0 with the Runtime Library
-  Exception, as Blaise (see <<licence>>).
+Decided on 2026-10-30, and kept here with a reference to the decision:
+
+* Name and unit prefix: `cui` (D22); the toolkit's display name is still open.
+* Licence: Apache-2.0 with the Runtime Library Exception (D17, <<licence>>).
+* Complex-script shaping: an optional HarfBuzz plug-in is acceptable (D20).
+* Default font: Noto Sans (D21).
+* Backend order: headless, Cocoa, Wayland, X11, Win32; X11 is first-class (D19).
+* Stdlib placement: in this repository first, moved later (D23).
+* Minimum OS versions: current and previous release (D24).
+
+Still open:
+
 . *`libxkbcommon` on Wayland.*  Allow it as a platform library, or require a
-  Blaise XKB keymap parser before Wayland ships?
-. *Complex-script shaping.*  Is an optional HarfBuzz plug-in acceptable on
-  Linux, alongside CoreText and DirectWrite shapers on macOS and Windows?
-. *Default font.*  Which OFL-licensed family is embedded?  Inter and Noto Sans
-  are the main candidates; the choice affects the overall look more than any
-  other single decision.
-. *Backend order.*  This document proposes Cocoa first, because macOS arm64 is
-  the main Blaise development host, then Wayland, then X11.  Is X11 still
-  required, or is XWayland coverage enough?
+  Blaise XKB keymap parser before Wayland ships?  Needed by M5.
 . *Fibre-based modal dialogs.*  Adopt the fibre form as a supported API, or
-  keep it experimental?
-. *Stdlib placement.*  Should Unicode data, inflate, D-Bus and PNG go into the
-  Blaise stdlib from the start?
-. *Minimum OS versions.*  For example macOS 12 or later, and Wayland
-  compositors supporting `xdg-shell` stable and `fractional-scale-v1`.
+  keep it experimental?  Needed by M4 (dialogs arrive in M7).
+. *Static or variable Noto Sans.*  See link:text-design.adoc[Text].  Needed
+  by M2.
 
 [[document-map]]
 == Document map

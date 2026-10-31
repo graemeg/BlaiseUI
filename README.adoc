@@ -4,9 +4,9 @@
 A cross-platform GUI toolkit written in
 https://github.com/graemeg/blaise[Blaise] Object Pascal.  It is custom-drawn,
 has no third-party runtime dependencies, and renders identical pixels on
-every platform.  The name and the `cui` unit prefix are provisional.
+every platform.  Units use the `cui` prefix; the display name is provisional.
 
-*Status:* design under review; no code yet.  Start with
+*Status:* design reviewed; milestone M0 (foundations) is next.  Start with
 link:docs/README.adoc[the design documents].
 
 == Building

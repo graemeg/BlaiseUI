@@ -366,9 +366,13 @@ Options:
   machinery), plus a compose-table reader.
 
 Recommendation: option 1 to unblock M5, with option 2 as a tracked task that
-removes the dependency.  This is an open question for review.
+removes the dependency.  This is still an open question for review.
 
 === X11 (M5)
+
+*Decision (owner, 2026-10-30, D19):* X11 is a first-class target, not left
+to XWayland.  It remains in wide use on Linux, and is the main display
+server on FreeBSD.  It follows the Wayland backend in M5.
 
 * *Connection:* a Unix socket (or TCP) to `$DISPLAY`, authenticated with
   `MIT-MAGIC-COOKIE-1` from `$XAUTHORITY`.
@@ -447,6 +451,5 @@ is best-effort, because Wayland does not allow it; dialogs instead use
 
 . `libxkbcommon` as a platform library on Wayland, or a Blaise keymap parser
   first?
-. Is X11 still a first-class target, or is XWayland coverage enough?
 . Should the fibre-based `ExecModal` become the recommended form once
   verified?

@@ -15,12 +15,10 @@ ideas.
 decided, what is pending), then `docs/README.adoc` and
 `docs/design-overview.adoc`.
 
-Status (2026-10-30): design under review. Decided: licence (Apache-2.0 with
-the Runtime Library Exception, as Blaise) and the PasBuild multi-module
-layout; the module skeleton exists but there is no code yet. Next work is
-milestone M0 (see the roadmap in `docs/design-overview.adoc`), but only after
-the remaining open questions in `docs/handoff.adoc` are answered or
-explicitly deferred by the owner.
+Status (2026-10-30): design reviewed; decisions D17–D24 are in
+`docs/design-overview.adoc`. The module skeleton exists; next work is
+milestone M0 (roadmap in `docs/design-overview.adoc`). The questions still
+open in `docs/handoff.adoc` do not block M0.
 
 ## Related repositories
 
@@ -119,7 +117,8 @@ not assume FPC behaviour.
   Blaise repository: `:toc: left`, `:sectnums:`, and decisions recorded as
   *Decision / Alternatives rejected / Rationale*. British spelling.
 - Module layout and unit prefix are defined in `docs/design-overview.adoc`.
-  The unit prefix `cui` is a **placeholder** until the owner decides.
+  The unit prefix is `cui` (decided); unit names are lower-case dotted, e.g.
+  `cui.core.geometry`.
 - Dependency policy (strict): OS interfaces only; third-party libraries may
   appear only as optional plug-ins. See `docs/design-overview.adoc`.
 - Rendering must stay deterministic across platforms (see

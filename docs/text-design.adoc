@@ -86,7 +86,8 @@ The interface keeps the door open:
   positioning.
 * Platform shapers as plug-ins: CoreText on macOS and DirectWrite on Windows
   are system interfaces and therefore allowed.
-* A HarfBuzz plug-in for Linux, optional and never default (see the open
+* A HarfBuzz plug-in for Linux, optional and never default (accepted by the
+  owner, D20; see the open
   question in the overview).
 * The basic shaper can grow over time.  Arabic joining is tractable and is
   the most likely next step; the Universal Shaping Engine is not planned.
@@ -95,8 +96,11 @@ The interface keeps the door open:
 
 There is no fontconfig.  Discovery is done by `TFontCatalog`:
 
-. *Embedded fonts.*  The default family (regular, italic, bold, bold italic,
-  or one variable font) and a monospace family, embedded with `{$EMBED}`.
+. *Embedded fonts.*  The default family, *Noto Sans* (D21), and the monospace
+  family, *Noto Sans Mono*, embedded with `{$EMBED}`: regular, italic, bold
+  and bold italic, or one variable font per family (still open, see below).
+  Both are under the SIL Open Font Licence, and the rest of the Noto
+  collection gives fallback coverage with matching design.
 . *Application fonts.*  A `fonts/` folder next to the executable (or inside
   the macOS bundle's `Resources`), as fpGUI now supports.
 . *System fonts.*  Known directories are scanned:
@@ -325,7 +329,6 @@ special case.
 
 == Open questions
 
-. Which default family?  The choice sets the look of every application.
 . Should the embedded default be a variable font (one file, every weight)
   even though variable-font support arrives later than M2?  The answer
   decides whether M2 needs `gvar` or whether static instances are embedded.
