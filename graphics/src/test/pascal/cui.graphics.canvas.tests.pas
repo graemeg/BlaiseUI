@@ -36,6 +36,7 @@ type
     procedure TestGoldenStrokes;
     procedure TestGoldenGradientsAndShadow;
     procedure TestGoldenClipAndLayer;
+    procedure TestCurvedEdgeCoverageIsUnbiased;
   end;
 
 implementation
@@ -295,6 +296,56 @@ begin
   C.DrawImage(Img, RectF(0, 0, 4, 4), RectF(100, 5, 16, 16), smNearest);
   C.DrawImage(Img, RectF(0, 0, 4, 4), RectF(100, 30, 16, 16), smBilinear);
   CheckGolden(B, 'clip-layer-image');
+end;
+
+procedure TCanvasTests.TestCurvedEdgeCoverageIsUnbiased;
+const
+  CX = 32.3;
+  CY = 31.7;
+  Radius = 27.5;
+var
+  B: TPixelBuffer;
+  C: TSoftwareCanvas;
+  X, Y, SX, SY, Inside, Exact, D, MaxD, Bias, N: Int32;
+  DX, DY: Float64;
+begin
+  { Curves are flattened into chords that lie inside the curve, so a loose
+    tolerance makes every curved edge too thin.  The GPU renderer computes
+    curved coverage analytically and is compared with the software renderer
+    (docs/rendering-design.adoc, "GPU renderer"), so the software edge must
+    be close to the exact area coverage and carry no systematic bias. }
+  B := TPixelBuffer.Create(64, 64);
+  C := TSoftwareCanvas.Create(B);
+  C.FillEllipse(RectF(CX - Radius, CY - Radius, 2 * Radius, 2 * Radius),
+    PaintSolid(TColor.Black()));
+  MaxD := 0;
+  Bias := 0;
+  N := 0;
+  for Y := 0 to 63 do
+    for X := 0 to 63 do
+    begin
+      Inside := 0;
+      for SY := 0 to 63 do
+        for SX := 0 to 63 do
+        begin
+          DX := X + (SX + 0.5) / 64 - CX;
+          DY := Y + (SY + 0.5) / 64 - CY;
+          if DX * DX + DY * DY <= Radius * Radius then
+            Inc(Inside);
+        end;
+      Exact := Round(Inside * 255 / 4096);
+      if (Exact = 0) or (Exact = 255) then
+        Continue;
+      D := Int32(B.GetPixel(X, Y) shr 24) - Exact;
+      if Abs(D) > MaxD then
+        MaxD := Abs(D);
+      Bias := Bias + D;
+      Inc(N);
+    end;
+  AssertTrue('edge pixels found', N > 100);
+  AssertTrue('max coverage error ' + IntToStr(MaxD) + ' exceeds 6', MaxD <= 6);
+  AssertTrue('mean coverage bias ' + IntToStr(Bias div N) + ' is not within 1',
+    Abs(Bias div N) <= 1);
 end;
 
 initialization

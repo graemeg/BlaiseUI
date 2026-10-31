@@ -155,7 +155,10 @@ begin
   FStack := TList<TCanvasState>.Create();
   FLayers := TList<TLayerEntry>.Create();
   FRaster := TRasterizer.Create();
-  FTolerance := 0.1;
+  { Chords lie inside a convex curve, so flattening biases curved edges
+    thin; at 0.025 device px the bias is below one coverage level and
+    curved edges match the GPU renderer's analytic coverage. }
+  FTolerance := 0.025;
   FState.Matrix := TMatrix2D.Scaling(AScale, AScale);
   FState.Clip := ATarget.Bounds();
   FState.Mask := nil;

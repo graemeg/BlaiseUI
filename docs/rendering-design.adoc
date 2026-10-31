@@ -303,7 +303,7 @@ must match it visually, and golden tests are generated from it.
 ----
  path (logical units)
    -> transform to device space
-   -> flatten curves to line segments (adaptive, tolerance 0.25 device px)
+   -> flatten curves to line segments (adaptive, tolerance 0.025 device px; D30)
    -> clip edges to the current clip bounds
    -> accumulate signed area and cover per cell  (sparse coverage rasteriser)
    -> per scanline: integrate to 8-bit coverage, apply fill rule
@@ -318,13 +318,53 @@ coverage.  It is simple, has no special cases for edge directions, and is
 fast for the small shapes that dominate UIs.  For large paths the
 accumulation buffer is processed in strips to bound memory.
 
+=== D30: flattening tolerance of 0.025 device pixels
+
+==== Decision
+
+The software canvas flattens curves for fills and strokes with a
+tolerance of 0.025 device pixels (it was 0.1; the design previously
+stated 0.25).  A test (`TestCurvedEdgeCoverageIsUnbiased`) compares a
+filled circle's edge coverage with a 64×64 supersampled exact
+reference and requires a maximum error of 6/255 and a mean bias within
+1/255.  Glyph outlines keep 0.1: their masks are cached (D29), the GPU
+renderer uploads the same masks, and tightening them would change every
+text golden for no gain in renderer equivalence.
+
+==== Alternatives rejected
+
+* *Keeping 0.1 and widening the GPU comparison tolerance on curves:* the
+  error is a bias, not noise.  Chords lie inside a convex curve, so every
+  curved edge was too thin: against the exact circle the software
+  renderer was off by up to 23/255 with a mean of −9/255, while a Metal
+  probe computing coverage analytically in the shader was unbiased (mean
+  0, maximum 11/255).  A looser tolerance would hide real GPU errors on
+  the same edges.
+* *Making the GPU shaders imitate flattening:* it would copy a defect into
+  every backend.
+* *Area-preserving flattening* (moving the chord vertices outwards so the
+  chords straddle the curve): unbiased at the old segment count, but more
+  complex and not needed, since the tighter tolerance costs nothing
+  measurable.
+
+==== Rationale
+
+At 0.025 the error against the exact circle falls to a maximum of 5/255
+with a mean of −1/255.  The segment count grows with the inverse square
+root of the tolerance, so curves get twice as many segments; the 4K
+benchmark (`examples/bench`) was unchanged at about 22 ms for a full frame
+and 11.4 ms for the timeline scene.  Goldens changed only on curved edges
+(rounded corners, circles, round caps and joins, curved paths), by at most
+19/255.
+
 === Fast paths
 
 Most UI drawing never reaches the general rasteriser:
 
 * Axis-aligned rectangles, after snapping, fill whole pixels with partial
   coverage only on fractional edges.
-* Rounded rectangles compute corner coverage analytically.
+* Rounded rectangles are filled as paths today; computing corner coverage
+  analytically is a possible later fast path.
 * Solid fills over opaque destinations with full coverage become span
   copies.
 * Glyphs are blitted from cached 8-bit coverage masks (D29 below).
