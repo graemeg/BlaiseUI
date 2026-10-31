@@ -482,7 +482,7 @@ begin
   EnsureCaretVisible();
 end;
 
-function CodepointAt(const S: string; AOffset: Int): UInt32;
+function CodepointAtOffset(const S: string; AOffset: Int): UInt32;
 var
   L: Int;
 begin
@@ -495,9 +495,9 @@ var
 begin
   P := Layout();
   Result := APos;
-  while (Result > 0) and not IsWordCharacter(CodepointAt(FText, PrevCodepoint(FText, Result))) do
+  while (Result > 0) and not IsWordCharacter(CodepointAtOffset(FText, PrevCodepoint(FText, Result))) do
     Result := P.PrevCaretOffset(Result);
-  while (Result > 0) and IsWordCharacter(CodepointAt(FText, PrevCodepoint(FText, Result))) do
+  while (Result > 0) and IsWordCharacter(CodepointAtOffset(FText, PrevCodepoint(FText, Result))) do
     Result := P.PrevCaretOffset(Result);
 end;
 
@@ -507,9 +507,9 @@ var
 begin
   P := Layout();
   Result := APos;
-  while (Result < Length(FText)) and not IsWordCharacter(CodepointAt(FText, Result)) do
+  while (Result < Length(FText)) and not IsWordCharacter(CodepointAtOffset(FText, Result)) do
     Result := P.NextCaretOffset(Result);
-  while (Result < Length(FText)) and IsWordCharacter(CodepointAt(FText, Result)) do
+  while (Result < Length(FText)) and IsWordCharacter(CodepointAtOffset(FText, Result)) do
     Result := P.NextCaretOffset(Result);
 end;
 

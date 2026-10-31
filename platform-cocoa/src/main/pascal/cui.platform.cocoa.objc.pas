@@ -60,6 +60,9 @@ type
   TMsgF64 = function(R: Id; S: TSel): Float64;
   TMsgPoint = function(R: Id; S: TSel): NSPoint;
   TMsgRect = function(R: Id; S: TSel): NSRect;
+  TMsgBoolId = function(R: Id; S: TSel; A: Id): Boolean;
+  TMsgRectRect = function(R: Id; S: TSel; A: NSRect): NSRect;
+  TMsgRectRectId = function(R: Id; S: TSel; A: NSRect; V: Id): NSRect;
   TMsgPointIdPoint = function(R: Id; S: TSel; P: NSPoint; V: Id): NSPoint;
   TMsgIdF64 = function(R: Id; S: TSel; A: Float64): Id;
   TMsgIdPChar = function(R: Id; S: TSel; A: PChar): Id;
@@ -77,6 +80,8 @@ type
   TAllocClassPair = function(ASuper: Id; AName: PChar; AExtra: UInt): Id;
   TRegisterClassPair = procedure(ACls: Id);
   TClassAddMethod = function(ACls: Id; ASel: TSel; AImp: Pointer; ATypes: PChar): Boolean;
+  TObjcGetProtocol = function(AName: PChar): Pointer;
+  TClassAddProtocol = function(ACls: Id; AProtocol: Pointer): Boolean;
 
   { CoreGraphics and CoreFoundation. }
   TCGColorSpaceCreateDeviceRGB = function(): Pointer;
@@ -93,6 +98,8 @@ var
   objc_allocateClassPair: TAllocClassPair;
   objc_registerClassPair: TRegisterClassPair;
   class_addMethod: TClassAddMethod;
+  objc_getProtocol: TObjcGetProtocol;
+  class_addProtocol: TClassAddProtocol;
   MsgSendPtr: Pointer;
   CGColorSpaceCreateDeviceRGB: TCGColorSpaceCreateDeviceRGB;
   CFDataCreate: TCFDataCreate;
@@ -119,6 +126,9 @@ var
   MsgF64: TMsgF64;
   MsgPoint: TMsgPoint;
   MsgRect: TMsgRect;
+  MsgBoolId: TMsgBoolId;
+  MsgRectRect: TMsgRectRect;
+  MsgRectRectId: TMsgRectRectId;
   MsgPointIdPoint: TMsgPointIdPoint;
   MsgIdF64: TMsgIdF64;
   MsgIdPChar: TMsgIdPChar;
@@ -186,6 +196,8 @@ begin
   objc_allocateClassPair := TAllocClassPair(Need(GObjc, 'objc_allocateClassPair', AError));
   objc_registerClassPair := TRegisterClassPair(Need(GObjc, 'objc_registerClassPair', AError));
   class_addMethod := TClassAddMethod(Need(GObjc, 'class_addMethod', AError));
+  objc_getProtocol := TObjcGetProtocol(Need(GObjc, 'objc_getProtocol', AError));
+  class_addProtocol := TClassAddProtocol(Need(GObjc, 'class_addProtocol', AError));
   MsgSendPtr := Need(GObjc, 'objc_msgSend', AError);
   MsgId := TMsgId(MsgSendPtr);
   MsgIdId := TMsgIdId(MsgSendPtr);
@@ -203,6 +215,9 @@ begin
   MsgF64 := TMsgF64(MsgSendPtr);
   MsgPoint := TMsgPoint(MsgSendPtr);
   MsgRect := TMsgRect(MsgSendPtr);
+  MsgBoolId := TMsgBoolId(MsgSendPtr);
+  MsgRectRect := TMsgRectRect(MsgSendPtr);
+  MsgRectRectId := TMsgRectRectId(MsgSendPtr);
   MsgPointIdPoint := TMsgPointIdPoint(MsgSendPtr);
   MsgIdF64 := TMsgIdF64(MsgSendPtr);
   MsgIdPChar := TMsgIdPChar(MsgSendPtr);

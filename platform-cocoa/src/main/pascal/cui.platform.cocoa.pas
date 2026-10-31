@@ -19,8 +19,13 @@
     with the next timer deadline, dispatches through sendEvent:, then runs
     timers, InvokeLater work and requested frames.  InvokeLater from another
     thread wakes the loop by posting an application-defined NSEvent.
-  * Text input: key events deliver their characters as TextInput for now;
-    NSTextInputClient and IME composition come with M6.
+  * Text input: CUIView adopts NSTextInputClient.  While a text widget has
+    focus, key-down events go through interpretKeyEvents:, so input methods
+    deliver compositions (setMarkedText:) and commits (insertText:); keys
+    pressed during a composition belong to the input method.  The candidate
+    window is placed with firstRectForCharacterRange:.  Setting the
+    environment variable CUI_COCOA_IME=0 falls back to delivering each key
+    event's characters directly (the M3 behaviour).
 
   STATUS: written and cross-compiled for macos-arm64 on Linux, not yet run
   on a Mac.  See docs/platform-cocoa.adoc for what to verify. }
@@ -32,7 +37,7 @@ interface
 uses
   SysUtils, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.pixels,
-  cui.platform, cui.platform.events, cui.platform.loop, cui.platform.cocoa.objc;
+  cui.platform, cui.platform.events, cui.platform.loop, cui.platform.posix, cui.platform.cocoa.objc;
 
 type
   TCocoaPlatform = class;
@@ -75,6 +80,8 @@ type
     FFrameRequested: Boolean;
     FBuffer: TPixelBuffer;
     FButtons: TMouseButtons;
+    FTextInputState: TTextInputState;
+    FMarked: Boolean;
     function DeviceWidth(): Int32;
     function DeviceHeight(): Int32;
     procedure UpdateSizeFromView();
@@ -105,6 +112,12 @@ type
     procedure HandleMouse(AEvent: Id; APhase: TPointerPhase; AButton: TMouseButton);
     procedure HandleScroll(AEvent: Id);
     procedure HandleKey(AEvent: Id; APhase: TKeyPhase);
+    { NSTextInputClient, forwarded from CUIView. }
+    procedure HandleInsertText(AString: Id);
+    procedure HandleSetMarkedText(AString: Id; ASelLocation: UInt64);
+    procedure HandleUnmarkText();
+    function CaretScreenRect(): NSRect;
+    property Marked: Boolean read FMarked;
     procedure HandleResize();
     procedure HandleScaleChange();
     procedure HandleFocus(AFocused: Boolean);
@@ -277,6 +290,97 @@ var
 begin
   W := ViewWindow(ASelf);
   if W <> nil then W.HandleKey(AEvent, kpDown);
+end;
+
+type
+  TNSRange = record
+    Location, Length: UInt64;
+  end;
+
+const
+  NSNotFound = $7FFFFFFFFFFFFFFF;
+
+{ NSRange arguments are passed as their two fields: a two-word struct
+  travels in two integer registers on arm64 and x86-64, like two UInt64
+  arguments.  (On x86-64 a range that no longer fits in registers moves to
+  the stack whole; the replacement ranges, which are ignored, are the only
+  ones affected.) }
+
+procedure View_InsertText(ASelf: Id; ASel: TSel; AString: Id; ALoc, ALen: UInt64); cdecl;
+var
+  W: TCocoaWindow;
+begin
+  W := ViewWindow(ASelf);
+  if W <> nil then W.HandleInsertText(AString);
+end;
+
+procedure View_SetMarkedText(ASelf: Id; ASel: TSel; AString: Id; ASelLoc, ASelLen: UInt64;
+  ARepLoc, ARepLen: UInt64); cdecl;
+var
+  W: TCocoaWindow;
+begin
+  W := ViewWindow(ASelf);
+  if W <> nil then W.HandleSetMarkedText(AString, ASelLoc);
+end;
+
+procedure View_UnmarkText(ASelf: Id; ASel: TSel); cdecl;
+var
+  W: TCocoaWindow;
+begin
+  W := ViewWindow(ASelf);
+  if W <> nil then W.HandleUnmarkText();
+end;
+
+function View_HasMarkedText(ASelf: Id; ASel: TSel): Boolean; cdecl;
+var
+  W: TCocoaWindow;
+begin
+  W := ViewWindow(ASelf);
+  Result := (W <> nil) and W.Marked;
+end;
+
+function View_MarkedRange(ASelf: Id; ASel: TSel): TNSRange; cdecl;
+begin
+  Result.Location := NSNotFound;
+  Result.Length := 0;
+end;
+
+function View_SelectedRange(ASelf: Id; ASel: TSel): TNSRange; cdecl;
+begin
+  Result.Location := NSNotFound;
+  Result.Length := 0;
+end;
+
+function View_ValidAttributes(ASelf: Id; ASel: TSel): Id; cdecl;
+begin
+  Result := Send(Cls('NSArray'), 'array');
+end;
+
+function View_AttributedSubstring(ASelf: Id; ASel: TSel; ALoc, ALen: UInt64; AActual: Pointer): Id; cdecl;
+begin
+  Result := nil;
+end;
+
+function View_CharacterIndexForPoint(ASelf: Id; ASel: TSel; APoint: NSPoint): UInt64; cdecl;
+begin
+  Result := NSNotFound;
+end;
+
+function View_FirstRect(ASelf: Id; ASel: TSel; ALoc, ALen: UInt64; AActual: Pointer): NSRect; cdecl;
+var
+  W: TCocoaWindow;
+begin
+  W := ViewWindow(ASelf);
+  if W <> nil then
+    Result := W.CaretScreenRect()
+  else
+    Result := NSRectMake(0, 0, 0, 0);
+end;
+
+procedure View_DoCommand(ASelf: Id; ASel: TSel; ACommand: TSel); cdecl;
+begin
+  { Editing commands (deleteBackward:, insertNewline:, moveLeft:, ...)
+    already reached the toolkit as key events. }
 end;
 
 procedure View_KeyUp(ASelf: Id; ASel: TSel; AEvent: Id); cdecl;
@@ -592,9 +696,129 @@ procedure TCocoaWindow.BeginResize(AEdge: TWindowEdge);
 begin
 end;
 
-procedure TCocoaWindow.SetTextInputState(const AState: TTextInputState);
+function ImeAllowed(): Boolean;
 begin
-  { NSTextInputClient arrives with M6. }
+  Result := GetEnv('CUI_COCOA_IME') <> '0';
+end;
+
+procedure TCocoaWindow.SetTextInputState(const AState: TTextInputState);
+var
+  Ctx: Id;
+begin
+  FTextInputState := AState;
+  Ctx := Send(FView, 'inputContext');
+  if Ctx = nil then
+    Exit;
+  if not AState.Enabled and FMarked then
+  begin
+    SendV(Ctx, 'discardMarkedText');
+    HandleUnmarkText();
+  end;
+  SendV(Ctx, 'invalidateCharacterCoordinates');
+end;
+
+function PlainString(AString: Id): string;
+begin
+  if AString = nil then
+    Exit('');
+  if MsgBoolId(AString, Sel('isKindOfClass:'), Cls('NSAttributedString')) then
+    AString := Send(AString, 'string');
+  Result := FromNSStr(AString);
+end;
+
+{ Byte offset in S of the UTF-16 code-unit offset AUnits. }
+function Utf16ToByteOffset(const S: string; AUnits: UInt64): Int32;
+var
+  I: Int;
+  B: UInt32;
+  Units: UInt64;
+begin
+  I := 0;
+  Units := 0;
+  while (I < Length(S)) and (Units < AUnits) do
+  begin
+    B := S[I];
+    if B < $80 then begin I := I + 1; Units := Units + 1; end
+    else if B < $E0 then begin I := I + 2; Units := Units + 1; end
+    else if B < $F0 then begin I := I + 3; Units := Units + 1; end
+    else begin I := I + 4; Units := Units + 2; end;
+  end;
+  if I > Length(S) then
+    I := Length(S);
+  Result := Int32(I);
+end;
+
+procedure TCocoaWindow.HandleInsertText(AString: Id);
+var
+  T: TTextInputEvent;
+  Chars: string;
+begin
+  FMarked := False;
+  if FSink = nil then
+    Exit;
+  Chars := PlainString(AString);
+  T.CompositionCaret := 0;
+  T.CompositionSelStart := 0;
+  T.CompositionSelLength := 0;
+  { Control characters are not text; function keys arrive as private-use
+    characters (U+F700 and up). }
+  if (Length(Chars) > 0) and (Chars[0] >= 32) and (Chars[0] <> 127)
+    and not ((Length(Chars) = 3) and (Chars[0] = $EF) and (Chars[1] >= $9C) and (Chars[1] <= $9F)) then
+  begin
+    T.Kind := tiCommit;
+    T.Text := Chars;
+    FSink.TextInput(T);
+  end
+  else
+  begin
+    { Nothing to insert: end any composition. }
+    T.Kind := tiComposition;
+    T.Text := '';
+    FSink.TextInput(T);
+  end;
+end;
+
+procedure TCocoaWindow.HandleSetMarkedText(AString: Id; ASelLocation: UInt64);
+var
+  T: TTextInputEvent;
+begin
+  T.Kind := tiComposition;
+  T.Text := PlainString(AString);
+  T.CompositionCaret := Utf16ToByteOffset(T.Text, ASelLocation);
+  T.CompositionSelStart := 0;
+  T.CompositionSelLength := 0;
+  FMarked := T.Text <> '';
+  if FSink <> nil then
+    FSink.TextInput(T);
+end;
+
+procedure TCocoaWindow.HandleUnmarkText();
+var
+  T: TTextInputEvent;
+begin
+  if not FMarked then
+    Exit;
+  FMarked := False;
+  T.Kind := tiComposition;
+  T.Text := '';
+  T.CompositionCaret := 0;
+  T.CompositionSelStart := 0;
+  T.CompositionSelLength := 0;
+  if FSink <> nil then
+    FSink.TextInput(T);
+end;
+
+{ The caret in screen coordinates (AppKit's, y up), for the candidate
+  window. }
+function TCocoaWindow.CaretScreenRect(): NSRect;
+var
+  R: TRectF;
+  InWindow: NSRect;
+begin
+  R := FTextInputState.CaretRect;
+  InWindow := MsgRectRectId(FView, Sel('convertRect:toView:'),
+    NSRectMake(R.Left, R.Top, MaxF(1, R.Width), MaxF(1, R.Height)), nil);
+  Result := MsgRectRect(FWindow, Sel('convertRectToScreen:'), InWindow);
 end;
 
 procedure TCocoaWindow.SetModalParent(AParent: IPlatformWindow);
@@ -729,6 +953,17 @@ begin
   E.TimestampNs := FPlatform.NowNs();
   if E.Key = kcCharacter then
     E.KeyText := LowerCase(FromNSStr(Send(AEvent, 'charactersIgnoringModifiers')));
+  if (APhase = kpDown) and FTextInputState.Enabled and ImeAllowed()
+    and not (mdSuper in E.Modifiers) and not (mdControl in E.Modifiers) then
+  begin
+    { Keys typed during a composition belong to the input method. }
+    if not FMarked then
+      FSink.Key(E);
+    SendV1(FView, 'interpretKeyEvents:', Send1(Cls('NSArray'), 'arrayWithObject:', AEvent));
+    Exit;
+  end;
+  if (APhase = kpUp) and FMarked then
+    Exit;
   FSink.Key(E);
   if (APhase = kpDown) and not (mdSuper in E.Modifiers) and not (mdControl in E.Modifiers) then
   begin
@@ -856,6 +1091,22 @@ begin
   AddMethod(ViewCls, 'scrollWheel:', Pointer(@View_ScrollWheel), 'v@:@');
   AddMethod(ViewCls, 'keyDown:', Pointer(@View_KeyDown), 'v@:@');
   AddMethod(ViewCls, 'keyUp:', Pointer(@View_KeyUp), 'v@:@');
+  AddMethod(ViewCls, 'insertText:replacementRange:', Pointer(@View_InsertText), 'v@:@{_NSRange=QQ}');
+  AddMethod(ViewCls, 'setMarkedText:selectedRange:replacementRange:', Pointer(@View_SetMarkedText),
+    'v@:@{_NSRange=QQ}{_NSRange=QQ}');
+  AddMethod(ViewCls, 'unmarkText', Pointer(@View_UnmarkText), 'v@:');
+  AddMethod(ViewCls, 'hasMarkedText', Pointer(@View_HasMarkedText), 'c@:');
+  AddMethod(ViewCls, 'markedRange', Pointer(@View_MarkedRange), '{_NSRange=QQ}@:');
+  AddMethod(ViewCls, 'selectedRange', Pointer(@View_SelectedRange), '{_NSRange=QQ}@:');
+  AddMethod(ViewCls, 'validAttributesForMarkedText', Pointer(@View_ValidAttributes), '@@:');
+  AddMethod(ViewCls, 'attributedSubstringForProposedRange:actualRange:',
+    Pointer(@View_AttributedSubstring), '@@:{_NSRange=QQ}^{_NSRange=QQ}');
+  AddMethod(ViewCls, 'characterIndexForPoint:', Pointer(@View_CharacterIndexForPoint), 'Q@:{CGPoint=dd}');
+  AddMethod(ViewCls, 'firstRectForCharacterRange:actualRange:', Pointer(@View_FirstRect),
+    '{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}');
+  AddMethod(ViewCls, 'doCommandBySelector:', Pointer(@View_DoCommand), 'v@::');
+  if objc_getProtocol(PChar('NSTextInputClient')) <> nil then
+    class_addProtocol(ViewCls, objc_getProtocol(PChar('NSTextInputClient')));
   AddMethod(ViewCls, 'viewDidChangeBackingProperties', Pointer(@View_DidChangeBacking), 'v@:');
   objc_registerClassPair(ViewCls);
   DelCls := objc_allocateClassPair(Cls('NSObject'), PChar('CUIWindowDelegate'), 0);
