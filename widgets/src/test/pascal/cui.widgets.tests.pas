@@ -52,6 +52,7 @@ type
     procedure TestEditMouseSelection;
     procedure TestCaretBlinksOnVirtualClock;
     procedure TestDisabledButtonIgnoresClicks;
+    procedure TestFocusRingFullyErasedOnTab;
     procedure TestBoxLayoutStretch;
     procedure TestGridLayout;
     procedure TestPixelSnappingSharesEdges;
@@ -119,8 +120,10 @@ end;
 procedure TWidgetTests.CheckGolden(D: TTestDriver; const AName: string);
 var
   Msg: string;
+  Ok: Boolean;
 begin
-  AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), AName, Msg));
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), AName, Msg);
+  AssertTrue(Msg, Ok);
 end;
 
 procedure TWidgetTests.TestSemanticTree;
@@ -333,6 +336,31 @@ begin
   Frames := D.Window.FrameCount;
   D.AdvanceTime(2000);
   AssertTrue('blinking stops when focus leaves', D.Window.FrameCount <= Frames + 1);
+end;
+
+procedure TWidgetTests.TestFocusRingFullyErasedOnTab;
+var
+  D: TTestDriver;
+  G: TGreeterWindow;
+  Fresh: TTestDriver;
+  Diff: Int;
+  X, Y: Int32;
+begin
+  { Tab through every widget and back to the edit: the incrementally
+    repainted window must equal one painted from scratch in that state. }
+  D := NewGreeter();
+  G := TGreeterWindow(D.Window);
+  D.PressKey(kcTab, []);
+  D.PressKey(kcTab, []);
+  D.PressKey(kcTab, []);
+  D.PressKey(kcTab, []);
+  D.RunFrames(1);
+  AssertTrue(G.NameEdit.HasFocus());
+  Fresh := NewGreeter();
+  Fresh.PressKey(kcTab, []);
+  Fresh.RunFrames(1);
+  Diff := CountDifferentPixels(D.Screenshot(), Fresh.Screenshot(), X, Y);
+  AssertEquals('stale pixels left behind, first at ' + IntToStr(X) + ',' + IntToStr(Y), 0, Int64(Diff));
 end;
 
 procedure TWidgetTests.TestDisabledButtonIgnoresClicks;

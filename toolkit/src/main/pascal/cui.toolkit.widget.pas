@@ -117,6 +117,9 @@ type
     function States(): TWidgetStates;
     function WindowOrigin(): TPointF;
     function WindowBounds(): TRectF;
+    { Window rectangle of everything this widget may paint, including
+      decorations drawn outside its bounds (focus ring, shadow). }
+    function InkBounds(): TRectF; virtual;
     function LocalRect(): TRectF;
     function IsEffectivelyVisible(): Boolean;
     function IsEffectivelyEnabled(): Boolean;
@@ -266,7 +269,7 @@ begin
     Exit;
   W := Window();
   if W <> nil then
-    W.InvalidateRect(AChild.WindowBounds());
+    W.InvalidateRect(AChild.InkBounds());
   AChild.FParent := nil;
   FChildren.Delete(I);
   RequestLayout();
@@ -443,6 +446,16 @@ end;
 function TWidget.WindowBounds(): TRectF;
 begin
   Result := TRectF.FromPointSize(WindowOrigin(), FBounds.Size());
+end;
+
+function TWidget.InkBounds(): TRectF;
+var
+  M: Float32;
+begin
+  { The focus ring extends half a ring width plus the ring width beyond the
+    bounds; one pixel more covers anti-aliasing and the drop shadow. }
+  M := Theme().Metric(mtFocusRingWidth) * 1.5 + 1;
+  Result := WindowBounds().Inflate(M, M);
 end;
 
 function TWidget.LocalRect(): TRectF;
@@ -641,7 +654,7 @@ var
 begin
   W := Window();
   if W <> nil then
-    W.InvalidateRect(WindowBounds());
+    W.InvalidateRect(InkBounds());
 end;
 
 procedure TWidget.RequestLayout();
@@ -803,13 +816,13 @@ var
 begin
   if not (wfVisible in W.FFlags) then
     Exit;
-  if not W.WindowBounds().IntersectsWith(ADamage) and (wfClipChildren in W.FFlags) then
+  if not W.InkBounds().IntersectsWith(ADamage) and (wfClipChildren in W.FFlags) then
     Exit;
   C.Save();
   C.Translate(W.FBounds.Left, W.FBounds.Top);
   if wfClipChildren in W.FFlags then
     C.ClipRect(W.LocalRect());
-  if W.WindowBounds().IntersectsWith(ADamage) then
+  if W.InkBounds().IntersectsWith(ADamage) then
     W.Paint(C);
   for I := 0 to W.FChildren.Count - 1 do
     PaintWidget(W.FChildren[I], C, ADamage);
