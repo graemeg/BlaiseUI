@@ -124,7 +124,7 @@ plug-in (for example a HarfBuzz shaper), provided the toolkit works fully
 without it.  Plug-ins live in separate modules and are never pulled in by
 default.
 
-Undecided::
+Allowed for now (D25)::
 `libxkbcommon` on Wayland.  The compositor sends the keyboard map in XKB text
 format, and interpreting it is a substantial job.  `libxkbcommon` is present on
 every Wayland system, which makes it arguably a platform library.  See
@@ -340,6 +340,9 @@ Each decision is detailed in the subsystem document named.
 | D22 | The unit prefix is `cui`. | this document
 | D23 | Unicode data, inflate, D-Bus and PNG live in this repository first, written so they can move to the Blaise stdlib later. | <<stdlib-candidates>>
 | D24 | Supported OS versions are the current major release and the one before it; Win32 starts once a Blaise release targets Windows. | <<supported-platforms>>
+| D25 | Wayland keyboard maps use `libxkbcommon` through `cdecl` bindings at first; a Blaise keymap parser is a tracked task that removes it. | link:platform-design.adoc[Platform Backends]
+| D26 | Fibre-based `ExecModal` stays experimental; asynchronous modal dialogs are the supported API. | link:platform-design.adoc[Platform Backends]
+| D27 | Noto Sans is embedded as static Regular, Italic, Bold and Bold Italic instances until variable-font support exists. | link:text-design.adoc[Text]
 |===
 
 [[blaise-requirements]]
@@ -600,14 +603,11 @@ Decided on 2026-10-30, and kept here with a reference to the decision:
 * Stdlib placement: in this repository first, moved later (D23).
 * Minimum OS versions: current and previous release (D24).
 
-Still open:
+* `libxkbcommon` on Wayland: allowed at first, to be replaced (D25).
+* Fibre-based modal dialogs: experimental (D26).
+* Static Noto Sans instances until variable fonts are supported (D27).
 
-. *`libxkbcommon` on Wayland.*  Allow it as a platform library, or require a
-  Blaise XKB keymap parser before Wayland ships?  Needed by M5.
-. *Fibre-based modal dialogs.*  Adopt the fibre form as a supported API, or
-  keep it experimental?  Needed by M4 (dialogs arrive in M7).
-. *Static or variable Noto Sans.*  See link:text-design.adoc[Text].  Needed
-  by M2.
+Still open: the toolkit's display name.
 
 [[document-map]]
 == Document map

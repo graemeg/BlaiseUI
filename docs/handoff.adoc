@@ -183,13 +183,10 @@ release.  Win32 starts when a Blaise release targets Windows (expected with
 v0.16.0).  He asked to keep the roadmap order as written, so the GPU
 renderer stays in M10.
 
-Still open, none of which blocks M0:
-
-. Whether `libxkbcommon` is acceptable on Wayland (needed by M5).
-. Whether fibre-based `ExecModal` should become a supported API.
-. Whether the embedded Noto Sans is static instances or a variable font
-  (needed by M2).
-. The toolkit's display name (the prefix `cui` is fixed).
+He then accepted the proposed defaults: `libxkbcommon` at first (D25),
+fibre-based `ExecModal` experimental (D26) and static Noto Sans instances
+(D27).  Only the display name is open.  He asked for M0 onwards to proceed
+without interruption, testing on Linux only; he checks macOS and FreeBSD.
 
 == Items to verify early
 
