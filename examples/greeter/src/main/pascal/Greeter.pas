@@ -14,8 +14,10 @@
   dark-mode switch.  Tab moves focus; the edit supports selection and the
   clipboard.
 
-  On macOS it opens a Cocoa window.  Elsewhere it runs headless: it drives
-  the form through the test driver and writes greeter.png. }
+  It opens a window on the native backend (Cocoa, Wayland; see
+  cui.platform.native).  With no display, or with CUI_BACKEND=headless, it
+  runs headless instead: it drives the form through the test driver and
+  writes greeter.png. }
 
 program Greeter;
 
@@ -26,11 +28,8 @@ uses
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
   cui.toolkit.layouts, cui.toolkit.testing,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.scrollarea
-  {$IFDEF DARWIN}
-  , cui.platform.cocoa
-  {$ENDIF}
-  ;
+  cui.widgets.basic, cui.widgets.edit, cui.widgets.scrollarea,
+  cui.platform.native;
 
 type
   TGreeterWindow = class(TWindow)
@@ -161,23 +160,29 @@ begin
   WriteLn(D.Semantics().Dump());
 end;
 
-{$IFDEF DARWIN}
-procedure RunCocoa();
+procedure RunNative(APlatform: IPlatform);
 var
   App: TApplication;
   W: TGreeterWindow;
 begin
-  App := TApplication.Create(CreateCocoaPlatform());
+  App := TApplication.Create(APlatform);
   W := TGreeterWindow.Create(App);
   W.Show();
   App.Run();
 end;
-{$ENDIF}
 
+var
+  Native: IPlatform;
+  Reason: string;
 begin
-  {$IFDEF DARWIN}
-  RunCocoa();
-  {$ELSE}
-  RunHeadless();
-  {$ENDIF}
+  Native := TryCreateNativePlatform();
+  Reason := NativePlatformError();
+  if (Native = nil) or (Native.Name() = 'headless') then
+  begin
+    if Reason <> '' then
+      WriteLn('no native display (', Reason, '); running headless');
+    RunHeadless();
+  end
+  else
+    RunNative(Native);
 end.

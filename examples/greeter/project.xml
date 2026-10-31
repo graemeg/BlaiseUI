@@ -11,6 +11,8 @@
       <path>../../text/src/main/pascal</path>
       <path>../../platform/src/main/pascal</path>
       <path>../../platform-cocoa/src/main/pascal</path>
+      <path>../../platform-wayland/src/main/pascal</path>
+      <path>../../platform-default/src/main/pascal</path>
       <path>../../toolkit/src/main/pascal</path>
       <path>../../widgets/src/main/pascal</path>
     </unitPaths>
@@ -18,6 +20,6 @@
 
   <moduleDependencies>
     <module>../../widgets</module>
-    <module>../../platform-cocoa</module>
+    <module>../../platform-default</module>
   </moduleDependencies>
 </project>

@@ -1,0 +1,65 @@
+= Wayland Backend: Status
+:toc: left
+:sectnums:
+:icons: font
+:revdate: 2026-10-31
+
+[NOTE]
+====
+*Status: working against weston (headless), input untested.*  Milestone
+M5, first part.  The design is in link:platform-design.adoc[Platform
+Backends].
+====
+
+== What exists
+
+* `cui.platform.wayland.wire`: the wire protocol over the compositor's Unix
+  socket, with no libwayland: message marshalling, an object table, file
+  descriptors through `SCM_RIGHTS`, `wl_display.error` and `delete_id`.
+* `cui.platform.wayland`: globals (`wl_compositor`, `wl_shm`, `wl_seat`,
+  `wl_output`, `xdg_wm_base`, and when offered `zxdg_decoration_manager_v1`
+  and `wp_cursor_shape_manager_v1`); `xdg_toplevel` windows with configure
+  acknowledgement and resizing; double-buffered `wl_shm` presentation
+  (ARGB8888 in memfd) paced by frame callbacks; integer output scale;
+  pointer, wheel and keyboard input; key repeat; an `eventfd` wake channel
+  and a `poll` loop.
+* `cui.platform.posix`: sockets, descriptor passing, `poll`, `eventfd`,
+  `memfd`, `mmap`, `dlopen` (Linux tested; FreeBSD layouts untested).
+* `cui.platform.keysyms`: keysym mapping and `libxkbcommon` loaded with
+  `dlopen` (D25), with a US-layout fallback.
+* `cui.platform.native` (module `platform-default`): picks Cocoa, Wayland
+  or (soon) X11; `CUI_BACKEND` overrides.
+
+== Tests
+
+`platform-wayland` tests run when `$WAYLAND_DISPLAY` is set (and are
+skipped otherwise): registry, configure and presentation, frame-callback
+paced animation, two windows with one closed, and the keymap (skipped when
+the compositor has no keyboard).  In the cloud session they ran against:
+
+[source,shell]
+----
+weston --backend=headless --socket=wayland-test --idle-time=0
+XDG_RUNTIME_DIR=... WAYLAND_DISPLAY=wayland-test pasbuild test -m cui-platform-wayland
+----
+
+`examples/greeter` runs on it without protocol errors.
+
+== Not yet verified
+
+* *Pointer and keyboard:* weston's headless backend has no seat, so input
+  handling (including the libxkbcommon keymap and repeat) has not been
+  exercised.  Check on GNOME or KDE: typing, Tab, clicks, the wheel.
+* *Pixels on screen:* reading back the output through `weston_capture_v1`
+  produced no events; the presentation path is checked only by buffer
+  release and frame callbacks.
+
+== Gaps
+
+* Client-side decorations when the compositor draws none (GNOME): a
+  window has no title bar there yet.  `TWindowFrame` (toolkit-drawn) is
+  planned.
+* System clipboard (`wl_data_device`) and primary selection: the backend
+  keeps an in-process clipboard for now.
+* `text-input-v3` (IME), `wp_fractional_scale_v1`, `xdg_activation_v1`.
+* Settings (dark mode, accent) from the desktop portal over D-Bus.

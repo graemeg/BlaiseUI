@@ -113,6 +113,26 @@ end;
 It made the toolkit's damage region keep only the last invalidated
 rectangle.  Workaround: compute into a local first.
 
+== x86-64: a function returning an interface with a `var`/`out` parameter
+
+*Status:* open; worked around.
+
+[source,pascal]
+----
+function G(var S: string): IPlatform;
+begin
+  S := 'x';
+  Result := THeadlessPlatform.Create(1);
+end;
+
+P := G(Q);
+WriteLn('ok ', P.Name());   { prints nothing, or crashes }
+----
+
+The same function with a `const` parameter works.  The toolkit avoids the
+combination (`TryCreateNativePlatform` reports its reason through
+`NativePlatformError` instead of an `out` parameter).
+
 == Comparing a closure with `nil`
 
 *Status:* open; worked around with `Assigned`.

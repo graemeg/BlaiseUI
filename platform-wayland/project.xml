@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>cui-platform-wayland</name>
+
+  <build>
+    <packaging>library</packaging>
+    <unitPaths>
+      <!-- PasBuild passes a dependency's target/units, which Blaise
+           does not populate (it compiles from source), so name the
+           dependencies' source directories as well. -->
+      <path>../core/src/main/pascal</path>
+      <path>../platform/src/main/pascal</path>
+    </unitPaths>
+  </build>
+
+  <moduleDependencies>
+    <module>../core</module>
+    <module>../platform</module>
+  </moduleDependencies>
+
+  <test>
+    <framework>blaise</framework>
+    <testSource>testrunner.pas</testSource>
+  </test>
+</project>

@@ -19,6 +19,8 @@
     <!-- Builds on every host (it binds AppKit at run time); runs only on
          macOS.  Cross-compile with the Blaise flag target=macos-arm64. -->
     <module>platform-cocoa</module>
+    <module>platform-wayland</module>
+    <module>platform-default</module>
     <module>graphics</module>
     <module>text</module>
     <module>toolkit</module>
