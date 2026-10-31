@@ -21,8 +21,9 @@
   and redo (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y; Cmd on macOS) with typing
   coalesced into one step; scrolling to keep the caret visible; a blinking
   caret driven by the platform timer (the headless virtual clock in tests);
-  a placeholder; read-only mode.  IME composition is not yet supported
-  (docs/text-design.adoc, "Input methods"). }
+  a placeholder; read-only mode; input-method compositions, shown
+  underlined at the caret until committed, with the caret rectangle passed
+  to the platform for the candidate window. }
 
 unit cui.widgets.edit;
 
@@ -66,6 +67,8 @@ type
     FUndo, FRedo: TEditorStates;
     FUndoCount, FRedoCount: Int;
     FLastEdit: TEditKind;
+    FPreedit: string;
+    FPreeditCaret: Int32;
     procedure SetText(const AValue: string);
     procedure RestartBlink();
     procedure StopBlink();
@@ -105,8 +108,13 @@ type
     procedure PointerLeave(); override;
     function KeyDown(const E: TKeyEvent): Boolean; override;
     function TextInput(const AText: string): Boolean; override;
+    function Composition(const AText: string; ACaret: Int32): Boolean; override;
+    function TextInputCaret(out ARect: TRectF): Boolean; override;
     procedure FocusChanged(AFocused: Boolean); override;
     function ClaimsShortcut(const E: TKeyEvent): Boolean; override;
+    { The text as shown: FText with any composition inserted at the caret. }
+    function DisplayText(): string;
+    function DisplayCaret(): Int;
   public
     TextChanged: TSignal<string>;
     constructor Create(AParent: TWidget; const AText: string = '');
@@ -127,6 +135,8 @@ type
     property SelectionAnchor: Int read FAnchor;
     property ReadOnly: Boolean read FReadOnly write FReadOnly;
     property ScrollOffset: TPointF read FScroll;
+    { The input method's uncommitted composition, if any. }
+    property CompositionText: string read FPreedit;
     { The accessible name, usually the text of the field's label. }
     property AccessibleName: string read FAccessibleName write FAccessibleName;
   end;
@@ -197,10 +207,54 @@ begin
   W := WrapWidth();
   if (FLayout = nil) or (W <> FLayoutWidth) then
   begin
-    FLayout := TParagraphLayout.Create(Theme().Font(tsBody), FText, W, taStart, bdAuto);
+    FLayout := TParagraphLayout.Create(Theme().Font(tsBody), DisplayText(), W, taStart, bdAuto);
     FLayoutWidth := W;
   end;
   Result := FLayout;
+end;
+
+function TTextEditor.DisplayText(): string;
+begin
+  if FPreedit = '' then
+    Exit(FText);
+  Result := Copy(FText, 0, FCaret) + FPreedit + Copy(FText, FCaret, Length(FText) - FCaret);
+end;
+
+function TTextEditor.DisplayCaret(): Int;
+begin
+  Result := FCaret + FPreeditCaret;
+end;
+
+function TTextEditor.Composition(const AText: string; ACaret: Int32): Boolean;
+begin
+  if FReadOnly then
+    Exit(False);
+  { A composition replaces the selection. }
+  if (AText <> '') and (FPreedit = '') and (FAnchor <> FCaret) then
+    ReplaceSelection('');
+  FPreedit := AText;
+  FPreeditCaret := ACaret;
+  if FPreeditCaret < 0 then FPreeditCaret := 0;
+  if FPreeditCaret > Length(AText) then FPreeditCaret := Int32(Length(AText));
+  FLayout := nil;
+  EnsureCaretVisible();
+  RestartBlink();
+  Invalidate();
+  Result := True;
+end;
+
+function TTextEditor.TextInputCaret(out ARect: TRectF): Boolean;
+var
+  O: TPointF;
+begin
+  if FReadOnly then
+  begin
+    ARect := RectF(0, 0, 0, 0);
+    Exit(False);
+  end;
+  O := TextOrigin();
+  ARect := Layout().CaretRect(DisplayCaret()).Offset(O.X, O.Y);
+  Result := True;
 end;
 
 function TTextEditor.VisibleSize(): TSizeF;
@@ -401,7 +455,7 @@ begin
   if (V.Width <= 0) or (V.Height <= 0) then
     Exit;
   L := Layout();
-  C := L.CaretRect(FCaret);
+  C := L.CaretRect(DisplayCaret());
   { A right-aligned (right-to-left) single line starts at its own left. }
   Left := 0;
   if L.LineCount() > 0 then
@@ -418,6 +472,8 @@ begin
       FScroll.Y := C.Top;
   end;
   ClampScroll();
+  if (Window() <> nil) and HasFocus() then
+    Window().UpdateTextInputState();
 end;
 
 procedure TTextEditor.ArrangeContent(const ABounds: TRectF);
@@ -590,20 +646,28 @@ begin
   O := TextOrigin();
   ACanvas.Save();
   ACanvas.ClipRect(RectF(2, 2, R.Width - 4, R.Height - 4));
-  if (FAnchor <> FCaret) and (wsFocused in St) then
+  if (FAnchor <> FCaret) and (FPreedit = '') and (wsFocused in St) then
   begin
     Sel := L.SelectionRects(FAnchor, FCaret);
     for I := 0 to Length(Sel) - 1 do
       ACanvas.FillRect(Sel[I].Offset(O.X, O.Y), PaintSolid(T.Color(crSelection)));
   end;
-  if (FText = '') and (FPlaceholder <> '') then
+  if FPreedit <> '' then
+  begin
+    { Underline the composition. }
+    Sel := L.SelectionRects(FCaret, FCaret + Length(FPreedit));
+    for I := 0 to Length(Sel) - 1 do
+      ACanvas.FillRect(RectF(O.X + Sel[I].Left, O.Y + Sel[I].Bottom() - 3, Sel[I].Width, 1),
+        PaintSolid(T.Color(crText)));
+  end;
+  if (FText = '') and (FPreedit = '') and (FPlaceholder <> '') then
     TTextLine.Create(T.Font(tsBody), FPlaceholder).DrawAt(ACanvas, PointF(Inset().Left, O.Y),
       PaintSolid(T.Color(crTextSecondary)))
   else
     L.Draw(ACanvas, O, PaintSolid(T.ColorFor(crText, StyleClass, St)));
   if (wsFocused in St) and FCaretOn and not FReadOnly then
   begin
-    C := L.CaretRect(FCaret);
+    C := L.CaretRect(DisplayCaret());
     ACanvas.FillRect(RectF(O.X + C.Left, O.Y + C.Top + 1, 1, C.Height - 2), PaintSolid(T.Color(crText)));
   end;
   ACanvas.Restore();
@@ -622,6 +686,11 @@ var
 begin
   if E.Button <> mbLeft then
     Exit(False);
+  if FPreedit <> '' then
+  begin
+    FPreedit := '';
+    FLayout := nil;
+  end;
   O := TextOrigin();
   Pos := Layout().HitTest(PointF(E.Position.X - O.X, E.Position.Y - O.Y));
   if E.ClickCount >= 3 then
@@ -828,6 +897,12 @@ var
 begin
   if FReadOnly then
     Exit(False);
+  if FPreedit <> '' then
+  begin
+    FPreedit := '';
+    FPreeditCaret := 0;
+    FLayout := nil;
+  end;
   Clean := CleanInput(AText);
   if Clean = '' then
     Exit(False);

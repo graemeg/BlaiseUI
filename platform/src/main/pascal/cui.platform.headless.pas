@@ -112,6 +112,8 @@ type
     procedure InjectWheel(const APos, ADelta: TPointF);
     procedure InjectKey(const E: TKeyEvent);
     procedure InjectText(const AText: string);
+    { An input method's composition text with its caret (byte offset). }
+    procedure InjectComposition(const AText: string; ACaret: Int32);
     procedure InjectResize(const ASize: TSizeF);
     procedure InjectScale(AScale: Float32);
     procedure InjectFocus(AFocused: Boolean);
@@ -443,6 +445,19 @@ begin
   E.Kind := tiCommit;
   E.Text := AText;
   E.CompositionCaret := 0;
+  E.CompositionSelStart := 0;
+  E.CompositionSelLength := 0;
+  if FSink <> nil then
+    FSink.TextInput(E);
+end;
+
+procedure THeadlessWindow.InjectComposition(const AText: string; ACaret: Int32);
+var
+  E: TTextInputEvent;
+begin
+  E.Kind := tiComposition;
+  E.Text := AText;
+  E.CompositionCaret := ACaret;
   E.CompositionSelStart := 0;
   E.CompositionSelLength := 0;
   if FSink <> nil then

@@ -10,7 +10,8 @@
 
   * Globals: wl_compositor, wl_shm, wl_seat, wl_output, xdg_wm_base, and
     when offered zxdg_decoration_manager_v1 (server-side decorations) and
-    wp_cursor_shape_manager_v1 (named cursors).
+    wp_cursor_shape_manager_v1 (named cursors) and zwp_text_input_manager_v3
+    (input-method compositions; enabled while a text widget has focus).
   * Windows: wl_surface + xdg_surface + xdg_toplevel.  Each configure is
     acknowledged; the size from xdg_toplevel.configure becomes the logical
     window size.
@@ -100,6 +101,7 @@ type
     FBuffers: TList<TWlShmBuffer>;
     FBack: TPixelBuffer;
     FPresented: Int;
+    FTextInputState: TTextInputState;
     procedure HandleXdgSurface(AOpcode: Int; R: TWlReader);
     procedure HandleToplevel(AOpcode: Int; R: TWlReader);
     procedure HandleSurface(AOpcode: Int; R: TWlReader);
@@ -151,6 +153,14 @@ type
     FOutputs: TList<TWlObject>;
     FOutputScales: TDictionary<Int64, Int32>;
     FPointer, FKeyboard, FCursorDevice: TWlObject;
+    { zwp_text_input_v3 (input methods), when the compositor offers it. }
+    FTextInputManager, FTextInput: TWlObject;
+    FTiSurface: UInt32;
+    FTiEnabled: Boolean;
+    FTiComposing: Boolean;
+    FTiPreedit, FTiCommit: string;
+    FTiPreeditCursor: Int32;
+    FTiHaveCommit: Boolean;
     FWindows: TList<TWaylandWindow>;
     [Weak] FPointerFocus: TWaylandWindow;
     [Weak] FKeyboardFocus: TWaylandWindow;
@@ -174,6 +184,9 @@ type
     procedure HandleSeat(AOpcode: Int; R: TWlReader);
     procedure HandlePointer(AOpcode: Int; R: TWlReader);
     procedure HandleKeyboard(AOpcode: Int; R: TWlReader);
+    procedure HandleTextInput(AOpcode: Int; R: TWlReader);
+    procedure EnsureTextInput();
+    procedure ApplyTextInputState();
     function Bind(AName: UInt32; const AInterface: string; AVersion: UInt32): TWlObject;
     function WindowOfSurface(AId: UInt32): TWaylandWindow;
     procedure DeliverKey(AKey: UInt32; APressed, ARepeat: Boolean);
@@ -601,6 +614,9 @@ end;
 
 procedure TWaylandWindow.SetTextInputState(const AState: TTextInputState);
 begin
+  FTextInputState := AState;
+  if (FPlatform <> nil) and (FPlatform.FKeyboardFocus = Self) then
+    FPlatform.ApplyTextInputState();
 end;
 
 procedure TWaylandWindow.SetModalParent(AParent: IPlatformWindow);
@@ -758,7 +774,126 @@ begin
   else if Iface = 'zxdg_decoration_manager_v1' then
     FDecorationManager := Bind(Name, Iface, 1)
   else if Iface = 'wp_cursor_shape_manager_v1' then
-    FCursorShapeManager := Bind(Name, Iface, 1);
+    FCursorShapeManager := Bind(Name, Iface, 1)
+  else if Iface = 'zwp_text_input_manager_v3' then
+    FTextInputManager := Bind(Name, Iface, 1);
+  EnsureTextInput();
+end;
+
+procedure TWaylandPlatform.EnsureTextInput();
+begin
+  if (FTextInput <> nil) or (FTextInputManager = nil) or (FSeat = nil) then
+    Exit;
+  FTextInput := FConn.NewObject('zwp_text_input_v3', 1);
+  FConn.Send(FTextInputManager, 1, NoArgs().NewObj(FTextInput).Obj(FSeat));
+  FTextInput.Handler := procedure [Weak Self] (Op: Int; R2: TWlReader)
+    begin
+      if Self <> nil then Self.HandleTextInput(Op, R2);
+    end;
+end;
+
+{ Enable text input for the focused window when its focused widget takes
+  text, and keep the cursor rectangle current. }
+procedure TWaylandPlatform.ApplyTextInputState();
+var
+  W: TWaylandWindow;
+  Want: Boolean;
+  R: TRectF;
+begin
+  if FTextInput = nil then
+    Exit;
+  W := FKeyboardFocus;
+  Want := (W <> nil) and W.FTextInputState.Enabled and (FTiSurface <> 0)
+    and (FTiSurface = W.FSurface.Id);
+  if Want then
+  begin
+    if not FTiEnabled then
+      FConn.Send(FTextInput, 1, NoArgs());                       { enable }
+    FTiEnabled := True;
+    R := W.FTextInputState.CaretRect;
+    FConn.Send(FTextInput, 6, NoArgs().I(FloorI(R.Left)).I(FloorI(R.Top))
+      .I(MaxI(1, CeilI(R.Width))).I(MaxI(1, CeilI(R.Height))));  { set_cursor_rectangle }
+    FConn.Send(FTextInput, 7, NoArgs());                         { commit }
+  end
+  else if FTiEnabled then
+  begin
+    FConn.Send(FTextInput, 2, NoArgs());                         { disable }
+    FConn.Send(FTextInput, 7, NoArgs());
+    FTiEnabled := False;
+  end;
+end;
+
+procedure TWaylandPlatform.HandleTextInput(AOpcode: Int; R: TWlReader);
+var
+  E: TTextInputEvent;
+  Sink: IPlatformWindowSink;
+begin
+  case AOpcode of
+    0:  { enter(surface) }
+      begin
+        FTiSurface := R.ReadObj();
+        ApplyTextInputState();
+      end;
+    1:  { leave(surface) }
+      begin
+        R.ReadObj();
+        FTiSurface := 0;
+        ApplyTextInputState();
+      end;
+    2:  { preedit_string(text, cursor_begin, cursor_end) }
+      begin
+        FTiPreedit := R.ReadStr();
+        FTiPreeditCursor := R.ReadI();
+        R.ReadI();
+      end;
+    3:  { commit_string(text) }
+      begin
+        FTiCommit := R.ReadStr();
+        FTiHaveCommit := True;
+      end;
+    5:  { done(serial): apply the pending state }
+      begin
+        R.ReadU();
+        Sink := nil;
+        if FKeyboardFocus <> nil then
+          Sink := FKeyboardFocus.FSink;
+        if Sink <> nil then
+        begin
+          E.CompositionCaret := 0;
+          E.CompositionSelStart := 0;
+          E.CompositionSelLength := 0;
+          if FTiHaveCommit and (FTiCommit <> '') then
+          begin
+            if FTiComposing then
+            begin
+              { The commit replaces the composition. }
+              E.Kind := tiComposition;
+              E.Text := '';
+              Sink.TextInput(E);
+              FTiComposing := False;
+            end;
+            E.Kind := tiCommit;
+            E.Text := FTiCommit;
+            Sink.TextInput(E);
+          end;
+          if (FTiPreedit <> '') or FTiComposing then
+          begin
+            E.Kind := tiComposition;
+            E.Text := FTiPreedit;
+            if FTiPreeditCursor < 0 then
+              E.CompositionCaret := Int32(Length(FTiPreedit))
+            else
+              E.CompositionCaret := FTiPreeditCursor;
+            Sink.TextInput(E);
+            FTiComposing := FTiPreedit <> '';
+          end;
+        end;
+        FTiPreedit := '';
+        FTiPreeditCursor := 0;
+        FTiCommit := '';
+        FTiHaveCommit := False;
+      end;
+  end;
 end;
 
 procedure TWaylandPlatform.HandleSeat(AOpcode: Int; R: TWlReader);
@@ -999,6 +1134,7 @@ begin
         R.ReadArr();
         if (FKeyboardFocus <> nil) and (FKeyboardFocus.FSink <> nil) then
           FKeyboardFocus.FSink.FocusChanged(True);
+        ApplyTextInputState();
       end;
     2:  { leave }
       begin
@@ -1006,6 +1142,7 @@ begin
         if (FKeyboardFocus <> nil) and (FKeyboardFocus.FSink <> nil) then
           FKeyboardFocus.FSink.FocusChanged(False);
         FKeyboardFocus := nil;
+        ApplyTextInputState();
       end;
     3:  { key(serial, time, key, state) }
       begin

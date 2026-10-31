@@ -83,6 +83,13 @@ type
     function KeyDown(const E: TKeyEvent): Boolean; virtual;
     function KeyUp(const E: TKeyEvent): Boolean; virtual;
     function TextInput(const AText: string): Boolean; virtual;
+    { An input method's composition (pre-edit) text, with the caret as a
+      byte offset in it; empty text ends the composition. }
+    function Composition(const AText: string; ACaret: Int32): Boolean; virtual;
+    { A focused text widget reports its caret rectangle (local
+      coordinates), which turns platform text input on and places the
+      input method's candidate window. }
+    function TextInputCaret(out ARect: TRectF): Boolean; virtual;
     procedure FocusChanged(AFocused: Boolean); virtual;
     { A focused widget that wants a key the shortcut map would otherwise
       take (Ctrl+A in an edit) claims it here. }
@@ -144,6 +151,7 @@ type
     [Weak] FCapture: TWidget;
     [Weak] FHover: TWidget;
     FFocusVisible: Boolean;
+    FTextInput: TTextInputState;
     FSize: TSizeF;
     FScale: Float32;
     FNeedsLayout: Boolean;
@@ -176,6 +184,9 @@ type
     procedure InvalidateAll();
     procedure RequestLayout();
     procedure FocusWidget(AWidget: TWidget; AFromKeyboard: Boolean);
+    { Tell the platform whether the focused widget takes text and where its
+      caret is; text widgets call this when the caret moves. }
+    procedure UpdateTextInputState();
     procedure SetCapture(AWidget: TWidget);
     function IsMacStyle(): Boolean;
     function BuildSemantics(): TSemanticNode;
@@ -623,6 +634,17 @@ begin
   Result := False;
 end;
 
+function TWidget.Composition(const AText: string; ACaret: Int32): Boolean;
+begin
+  Result := False;
+end;
+
+function TWidget.TextInputCaret(out ARect: TRectF): Boolean;
+begin
+  ARect := RectF(0, 0, 0, 0);
+  Result := False;
+end;
+
 procedure TWidget.FocusChanged(AFocused: Boolean);
 begin
   Invalidate();
@@ -1051,6 +1073,28 @@ begin
     Old.FocusChanged(False);
   if AWidget <> nil then
     AWidget.FocusChanged(True);
+  UpdateTextInputState();
+end;
+
+procedure TWindow.UpdateTextInputState();
+var
+  S: TTextInputState;
+  R: TRectF;
+  O: TPointF;
+begin
+  S.Enabled := False;
+  S.CaretRect := RectF(0, 0, 0, 0);
+  if (FFocus <> nil) and FFocus.TextInputCaret(R) then
+  begin
+    O := FFocus.WindowOrigin();
+    S.Enabled := True;
+    S.CaretRect := R.Offset(O.X, O.Y);
+  end;
+  if (S.Enabled = FTextInput.Enabled) and (S.CaretRect = FTextInput.CaretRect) then
+    Exit;
+  FTextInput := S;
+  if FPlatformWindow <> nil then
+    FPlatformWindow.SetTextInputState(S);
 end;
 
 procedure TWindow.Key(const E: TKeyEvent);
@@ -1091,13 +1135,16 @@ procedure TWindow.TextInput(const E: TTextInputEvent);
 var
   W: TWidget;
 begin
-  if E.Kind <> tiCommit then
-    Exit;
   W := FFocus;
   while W <> nil do
   begin
-    if W.IsEffectivelyEnabled() and W.TextInput(E.Text) then
-      Exit;
+    if W.IsEffectivelyEnabled() then
+    begin
+      if (E.Kind = tiCommit) and W.TextInput(E.Text) then
+        Exit;
+      if (E.Kind = tiComposition) and W.Composition(E.Text, E.CompositionCaret) then
+        Exit;
+    end;
     W := W.FParent;
   end;
 end;

@@ -40,6 +40,8 @@ type
     procedure TestEditMovesByGrapheme;
     procedure TestEditRejectsNewlinesButMemoKeepsThem;
     procedure TestMemoSemantics;
+    procedure TestCompositionShownThenCommitted;
+    procedure TestTextInputStateFollowsCaret;
     procedure TestGoldenMemo;
   end;
 
@@ -240,6 +242,45 @@ begin
   D.TypeText('hello');
   N := D.Find(srMultiLineText, 'Notes');
   AssertEquals('hello', N.Value);
+end;
+
+procedure TEditorTests.TestCompositionShownThenCommitted;
+var
+  D: TTestDriver;
+begin
+  D := NewEdit();
+  D.TypeText('ab');
+  D.PressKey(kcLeft, []);
+  D.Compose('ni', 2);
+  AssertEquals('text unchanged while composing', 'ab', FEdit.Text);
+  AssertEquals('composition', 'ni', FEdit.CompositionText);
+  AssertEquals('caret still in the text', 1, FEdit.CaretPosition);
+  D.Compose('你', 3);
+  D.TypeText('你');
+  AssertEquals('committed at the caret', 'a你b', FEdit.Text);
+  AssertEquals('composition ended', '', FEdit.CompositionText);
+  AssertEquals('caret after the commit', 4, FEdit.CaretPosition);
+  { An empty composition cancels without changing the text. }
+  D.Compose('x', 1);
+  D.Compose('', 0);
+  AssertEquals('cancelled', 'a你b', FEdit.Text);
+end;
+
+procedure TEditorTests.TestTextInputStateFollowsCaret;
+var
+  D: TTestDriver;
+  X0: Float32;
+begin
+  D := NewEdit();
+  AssertTrue('enabled for a focused field', D.TextInputState().Enabled);
+  X0 := D.TextInputState().CaretRect.Left;
+  D.TypeText('hello');
+  AssertTrue('caret rectangle moves', D.TextInputState().CaretRect.Left > X0 + 10);
+  D.Compose('wor', 3);
+  AssertTrue('follows the composition caret', D.TextInputState().CaretRect.Left > X0 + 30);
+  FEdit.ReadOnly := True;
+  FEdit.SetSelection(0, 0);
+  AssertTrue('read-only fields take no text', not D.TextInputState().Enabled);
 end;
 
 procedure TEditorTests.TestGoldenMemo;

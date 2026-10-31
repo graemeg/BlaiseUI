@@ -59,6 +59,10 @@ type
     function Perform(ARole: TSemanticRole; const AName: string; AAction: TSemanticAction): Boolean;
     procedure Focus(ARole: TSemanticRole; const AName: string);
     procedure TypeText(const AText: string);
+    { An input method's composition (empty text ends it). }
+    procedure Compose(const AText: string; ACaret: Int32);
+    { What the window last told the platform about text input. }
+    function TextInputState(): TTextInputState;
     procedure PressKey(AKey: TKeyCode; AModifiers: TModifiers);
     procedure PressChar(const AChar: string; AModifiers: TModifiers);
     procedure Resize(AWidth, AHeight: Float32);
@@ -187,6 +191,17 @@ procedure TTestDriver.TypeText(const AText: string);
 begin
   Headless().InjectText(AText);
   FPlatform.ProcessPending();
+end;
+
+procedure TTestDriver.Compose(const AText: string; ACaret: Int32);
+begin
+  Headless().InjectComposition(AText, ACaret);
+  FPlatform.ProcessPending();
+end;
+
+function TTestDriver.TextInputState(): TTextInputState;
+begin
+  Result := Headless().TextInputState;
 end;
 
 procedure TTestDriver.PressKey(AKey: TKeyCode; AModifiers: TModifiers);
