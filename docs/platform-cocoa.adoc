@@ -102,14 +102,25 @@ Work through these in order; each depends on the ones before it.
   deletes; Escape quits.
 . *Scale change.*  Dragging the window between a Retina and a non-Retina
   display updates the scale factor in the status line.
+. *Input methods (M6, run `examples/greeter`).*  With the name field
+  focused, typing plain letters, Option-e e (é) and Backspace still work.
+  Switch to a Japanese or Pinyin input source: the composition appears
+  underlined in the field, the candidate window opens next to the caret,
+  and choosing a candidate inserts it.  Keys pressed while composing (Enter,
+  arrows) go to the input method, not to the form.  If typing breaks, run
+  with `CUI_COCOA_IME=0` (the M3 path) and report what happened; the new
+  routines are `View_InsertText`, `View_SetMarkedText` and
+  `View_FirstRect` in `cui.platform.cocoa`.
 . *Wake channel.*  Not exercised by the demo; `InvokeLater` from a
   background thread posts an application-defined event (see
   `TCocoaWake.Wake`).
 
 == Known gaps
 
-* No `NSTextInputClient`: IME composition and dead keys other than those
-  AppKit resolves in `characters` arrive with M6.
+* `NSTextInputClient` is minimal: no surrounding-text access
+  (`attributedSubstringForProposedRange:` returns nil,
+  `selectedRange`/`markedRange` report no range), so input methods that
+  reconvert existing text cannot.
 * No application menu (Quit, Hide); the global menu bar is built from the
   toolkit's menu model in M7.
 * Frames are timer-paced, not display-linked.

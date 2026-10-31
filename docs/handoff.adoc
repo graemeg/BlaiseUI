@@ -179,9 +179,14 @@ Working on `master` without interruption, as asked:
   input unverified) and X11 (tested against Xvfb with XTEST input and
   pixel read-back); `cui.platform.native` picks the backend.  Gaps are
   listed in `platform-wayland.adoc` and `platform-x11.adoc`.
+| M6 | Done except X11 input methods: Unicode 15.1 tables, grapheme and
+  line segmentation and bidi (all Unicode conformance tests pass),
+  paragraph layout, CFF outlines, GSUB/GPOS basics, `TMemo`, undo/redo,
+  compositions (Cocoa and Wayland bindings unverified).  See "Implementation
+  status" in `text-design.adoc`.
 |===
 
-Five Blaise compiler issues were found; three are patched in
+Several Blaise compiler issues were found; three are patched in
 `docs/blaise-patches/` and the others are worked around (see its README).
 The cloud session builds with a patched compiler; the toolkit also builds
 with an unpatched v0.16.0-pre on macOS.

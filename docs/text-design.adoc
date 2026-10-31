@@ -316,14 +316,47 @@ special case.
 | Win32 | IMM32 first; Text Services Framework later if needed.
 |===
 
+== Implementation status (M6, 2026-10-31)
+
+[cols="1,3", options="header"]
+|===
+| Area | State
+
+| Unicode data | `cui.core.unicodedata`, generated from the Unicode 15.1
+  UCD by `tools/gen_unicode_tables.py` (data in `data/unicode`).
+| Segmentation | `cui.core.segmentation`: grapheme clusters (UAX #29) and
+  line-break opportunities (UAX #14, default rules; SA treated as AL, so
+  Thai needs a dictionary breaker later).  Both pass the complete Unicode
+  conformance files.
+| Bidi | `cui.core.bidi`: UAX #9 in full (explicit levels, isolates,
+  bracket pairs, L1/L2); passes all 91,707 cases of BidiCharacterTest.
+| Fonts | TrueType and CFF outlines (`cui.text.cff`, CID-keyed fonts
+  included; CFF2 not yet).  No font catalogue yet: fallback faces are
+  registered with `AddFallbackFace`.
+| Shaping | The basic shaper applies GSUB `ccmp`, `rlig` and `liga`
+  (single, multiple, ligature, chaining-context format 3) and GPOS kerning
+  and mark attachment (`cui.text.otlayout`).  No script or language
+  selection; Arabic joining and Indic reordering need the HarfBuzz plug-in
+  (D20).
+| Layout | `TParagraphLayout`: hard paragraphs, bidi runs, font fallback,
+  greedy wrapping with hanging white space, alignment, carets, hit tests,
+  selection rectangles, grapheme navigation, word ranges.  A caret inside a
+  ligature sits at the ligature's leading edge.
+| Editing | `TEdit` and `TMemo` share `TTextEditor`: grapheme movement,
+  undo/redo, compositions.  Arrow keys move logically.
+| Input methods | Contract and toolkit done and tested headless.  Cocoa:
+  `NSTextInputClient` (cross-compiled, to be verified on a Mac).  Wayland:
+  `zwp_text_input_v3` (written; the test compositor lacks it).  X11: none
+  yet (XIM or IBus over D-Bus, see Risks).
+|===
+
 == Risks
 
 * *X11 input methods.*  Implementing XIM without Xlib is the least certain
   piece of the X11 backend.  If IBus over D-Bus covers the common
   configurations, XIM may not be needed at all.
-* *CFF.*  Many system fonts on macOS and Linux use CFF outlines.  Until M6,
-  such fonts are skipped by the catalog, so applications that request them
-  fall back to TrueType-outline fonts.
+* *CFF.*  Many system fonts on macOS and Linux use CFF outlines; M6 reads
+  them (CFF, not yet CFF2 variable fonts).
 * *Complex scripts* depend on a plug-in shaper until the basic shaper grows.
   This is stated in the documentation rather than hidden.
 
