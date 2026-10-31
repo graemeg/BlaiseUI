@@ -1556,7 +1556,11 @@ procedure TWindow.ClosePopup(APopup: TPopup);
 var
   I: Int;
   Prev: TWidget;
+  Keep: TPopup;
 begin
+  { The list may hold the last reference: keep the popup alive until the
+    Closed handlers have run. }
+  Keep := APopup;
   I := FPopups.IndexOf(APopup);
   if I < 0 then
     Exit;

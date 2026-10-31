@@ -310,3 +310,48 @@ source on path; recompiling from source`) but not a changed record layout
 seen through another unit.  Deleting every module's `target/` directory
 and building again fixes both.  When a test crashes for no clear reason
 after an interface change, clean first.
+
+== A closure does not capture the receiver of a record-returning method call
+
+*Status:* open; worked around.
+
+Inside an anonymous method, a captured local that is only used as the
+receiver of a method returning a record is not captured: the compiler
+treats the name as an external C symbol (`note: linking dynamically
+against libc: unresolved C symbols (D)`) and the call crashes.
+
+[source,pascal]
+----
+function Make(AOnDone: TDone): TObj;
+var
+  D: TObj;
+begin
+  D := TObj.Create();
+  D.Cb := procedure (A: Int)
+    begin
+      AOnDone(True, D.Colour());   { Colour returns a record: D is missed }
+    end;
+  Result := D;
+end;
+----
+
+Using `D` in any other way inside the closure (a field, a method returning
+an integer, an argument to a function) captures it correctly, so the
+workaround is a helper function: `AOnDone(True, ColourOf(D))`.  Found in
+`cui.widgets.dialogs` (`ShowColourDialog`).
+
+== A record-valued call argument next to a closure argument (suspected)
+
+*Status:* open; worked around; not reduced to a small reproduction.
+
+In `TDialogTests.TestColourDialog`, a method whose locals are captured by
+an anonymous method, the call
+
+----
+Dlg := ShowColourDialog(FWin, TColor.Create(0, 128, 0, 255), procedure ... end);
+----
+
+left `Dlg` invalid (a crash in `_StringAddRef` on its next use).  Computing
+the record first (`Initial := TColor.Create(...)`, then passing `Initial`)
+works.  A standalone program with the same shape did not crash, so the
+trigger is not yet isolated.

@@ -1,0 +1,257 @@
+{
+  Blaise Canvas UI
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+
+unit cui.widgets.dialogs.tests;
+
+interface
+
+uses
+  blaise.testing, SysUtils,
+  cui.core.geometry, cui.core.colour,
+  cui.graphics.golden,
+  cui.text.font, cui.text.layout, cui.text.defaultfonts,
+  cui.platform, cui.platform.events, cui.platform.headless,
+  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.layouts, cui.toolkit.testing,
+  cui.widgets.basic, cui.widgets.dialogs;
+
+type
+  TDialogTests = class(TTestCase)
+  private
+    FPlatform: THeadlessPlatform;
+    FApp: TApplication;
+    FWin: TWindow;
+    FButton: TButton;
+    function NewDriver(): TTestDriver;
+  published
+    procedure TestMessageDialogEnterAndEscape;
+    procedure TestMessageDialogButtonsAndSemantics;
+    procedure TestInputQuery;
+    procedure TestFileDialogNavigatesAndFilters;
+    procedure TestColourConversions;
+    procedure TestColourDialog;
+    procedure TestFontDialog;
+    procedure TestGoldenColourDialog;
+  end;
+
+implementation
+
+function TDialogTests.NewDriver(): TTestDriver;
+var
+  Box: TVBox;
+begin
+  FPlatform := THeadlessPlatform.Create(1);
+  FApp := TApplication.Create(FPlatform);
+  FWin := TWindow.Create(FApp, 'Dialogs', 520, 460);
+  Box := TVBox.Create(nil);
+  Box.Padding := TInsets.Uniform(12);
+  FButton := TButton.Create(Box, 'Behind');
+  FWin.SetRoot(Box);
+  Result := TTestDriver.Create(FWin, FPlatform);
+  Result.Show();
+end;
+
+procedure TDialogTests.TestMessageDialogEnterAndEscape;
+var
+  D: TTestDriver;
+  R: TDialogResult;
+begin
+  D := NewDriver();
+  R := drNone;
+  ShowMessage(FWin, 'Save changes?', 'The document has been modified.', [dbYes, dbNo, dbCancel],
+    procedure (AResult: TDialogResult)
+    begin
+      R := AResult;
+    end);
+  D.RunFrames(1);
+  AssertEquals('one modal popup', 1, FWin.PopupCount());
+  D.PressKey(kcEnter, []);
+  AssertTrue('Enter chooses the default (Yes)', R = drYes);
+  AssertEquals(0, FWin.PopupCount());
+  ShowMessage(FWin, 'Again', 'Text', [dbOK, dbCancel], procedure (AResult: TDialogResult)
+    begin
+      R := AResult;
+    end);
+  D.RunFrames(1);
+  D.PressKey(kcEscape, []);
+  AssertTrue('Escape cancels', R = drCancel);
+  AssertTrue('focus is back behind', FWin.Focus = nil);
+end;
+
+procedure TDialogTests.TestMessageDialogButtonsAndSemantics;
+var
+  D: TTestDriver;
+  R: TDialogResult;
+  N: TSemanticNode;
+begin
+  D := NewDriver();
+  R := drNone;
+  ShowMessage(FWin, 'Delete file?', 'This cannot be undone.', [dbYes, dbNo], procedure (AResult: TDialogResult)
+    begin
+      R := AResult;
+    end);
+  D.RunFrames(1);
+  N := D.Find(srDialog, 'Delete file?');
+  AssertTrue('modal state', ssModal in N.States);
+  AssertTrue('text is a label', D.Exists(srLabel, 'This cannot be undone.'));
+  D.Click(srButton, 'No');
+  AssertTrue('No', R = drNo);
+end;
+
+procedure TDialogTests.TestInputQuery;
+var
+  D: TTestDriver;
+  Ok: Boolean;
+  Got: string;
+begin
+  D := NewDriver();
+  Ok := False;
+  InputQuery(FWin, 'Rename', 'New name', 'old.pas', procedure (AOk: Boolean; const AText: string)
+    begin
+      Ok := AOk;
+      Got := AText;
+    end);
+  D.RunFrames(1);
+  D.Focus(srTextField, 'New name');
+  D.PressChar('a', [mdControl]);
+  D.TypeText('new.pas');
+  D.PressKey(kcEnter, []);
+  AssertTrue('accepted', Ok);
+  AssertEquals('new.pas', Got);
+end;
+
+procedure TDialogTests.TestFileDialogNavigatesAndFilters;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Ok: Boolean;
+  Got: string;
+  I, GoldenRow: Int;
+begin
+  D := NewDriver();
+  Ok := False;
+  F := ShowFileDialog(FWin, fdOpen, 'Open', ModuleTestResource(''), '*.png',
+    procedure (AOk: Boolean; const APath: string)
+    begin
+      Ok := AOk;
+      Got := APath;
+    end);
+  D.RunFrames(1);
+  AssertEquals('parent entry first', '../', F.Entry(0));
+  GoldenRow := -1;
+  for I := 0 to F.EntryCount() - 1 do
+    if F.Entry(I) = 'golden/' then
+      GoldenRow := I;
+  AssertTrue('directory listed', GoldenRow > 0);
+  D.Perform(srListItem, 'golden/', saPress);
+  AssertTrue('navigated', Pos('/golden', F.Directory) > 0);
+  for I := 1 to F.EntryCount() - 1 do
+    AssertTrue('only png files: ' + F.Entry(I), Pos('.png', F.Entry(I)) > 0);
+  D.Focus(srTextField, 'File name');
+  D.TypeText('missing.png');
+  D.PressKey(kcEnter, []);
+  AssertTrue('a missing file is not accepted when opening', not Ok);
+  AssertEquals('still open', 1, FWin.PopupCount());
+  D.Perform(srListItem, 'greeter-1x.png', saFocus);
+  AssertEquals('selection fills the name', 'greeter-1x.png', F.NameEdit.Text);
+  D.Click(srButton, 'Open');
+  AssertTrue('opened', Ok);
+  AssertTrue('full path', Pos('/golden/greeter-1x.png', Got) > 0);
+end;
+
+procedure TDialogTests.TestColourConversions;
+var
+  H, S, V: Float64;
+  C: TColor;
+begin
+  C := HsvToColour(0, 1, 1);
+  AssertEquals('red', '#FF0000', ColourToHex(C));
+  AssertEquals('green', '#00FF00', ColourToHex(HsvToColour(120, 1, 1)));
+  AssertEquals('grey', '#808080', ColourToHex(HsvToColour(200, 0, 128 / 255)));
+  ColourToHsv(TColor.Create(0, 0, 255, 255), H, S, V);
+  AssertEquals(Float64(240), H, 0.001);
+  AssertTrue(TryHexToColour('#3366cc', C));
+  AssertEquals('#3366CC', ColourToHex(C));
+  ColourToHsv(C, H, S, V);
+  AssertEquals('round trip', '#3366CC', ColourToHex(HsvToColour(H, S, V)));
+  AssertTrue('bad hex', not TryHexToColour('#12345', C));
+end;
+
+procedure TDialogTests.TestColourDialog;
+var
+  D: TTestDriver;
+  Ok: Boolean;
+  Got: TColor;
+  Dlg: TColourDialog;
+  Initial: TColor;
+begin
+  D := NewDriver();
+  Ok := False;
+  Initial := TColor.Create(0, 128, 0, 255);
+  Dlg := ShowColourDialog(FWin, Initial, procedure (AOk: Boolean; const AColour: TColor)
+    begin
+      Ok := AOk;
+      Got := AColour;
+    end);
+  D.RunFrames(1);
+  AssertEquals('#008000', Dlg.HexEdit.Text);
+  AssertEquals('hue of green', Float64(120), Dlg.Picker.Hue, 0.01);
+  D.Focus(srTextField, 'Hex');
+  D.PressChar('a', [mdControl]);
+  D.TypeText('#FF0000');
+  AssertEquals('picker follows the hex field', Float64(0), Dlg.Picker.Hue, 0.01);
+  D.Focus(srSlider, 'Colour');
+  D.PressKey(kcDown, []);
+  AssertEquals('hex follows the picker', '#F20000', Dlg.HexEdit.Text);
+  D.Click(srButton, 'OK');
+  AssertTrue(Ok);
+  AssertEquals('#F20000', ColourToHex(Got));
+end;
+
+procedure TDialogTests.TestFontDialog;
+var
+  D: TTestDriver;
+  Ok: Boolean;
+  Got: TFont;
+  Dlg: TFontDialog;
+begin
+  D := NewDriver();
+  Ok := False;
+  Dlg := ShowFontDialog(FWin, procedure (AOk: Boolean; AFont: TFont)
+    begin
+      Ok := AOk;
+      Got := AFont;
+    end);
+  D.RunFrames(1);
+  AssertEquals('three faces', 3, D.Find(srList, 'Faces').Children.Count);
+  D.Perform(srListItem, 'Noto Sans Mono Regular', saFocus);
+  D.Focus(srSpinButton, 'Size');
+  D.PressKey(kcUp, []);
+  D.PressKey(kcUp, []);
+  D.PressKey(kcEnter, []);
+  AssertTrue(Ok);
+  AssertTrue('mono face', Got.Face = DefaultFace(dfMono));
+  AssertEquals(Float64(15), Float64(Got.Size), 0);
+end;
+
+procedure TDialogTests.TestGoldenColourDialog;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  ShowColourDialog(FWin, TColor.FromHex('#3366cc'), nil);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'colour-dialog', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+initialization
+  RegisterTest(TDialogTests);
+
+end.

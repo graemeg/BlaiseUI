@@ -16,7 +16,8 @@ uses
   cui.widgets.tests,
   cui.widgets.edit.tests,
   cui.widgets.controls.tests,
-  cui.widgets.views.tests;
+  cui.widgets.views.tests,
+  cui.widgets.dialogs.tests;
 
 begin
   Halt(RunAll());
