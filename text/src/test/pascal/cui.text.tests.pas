@@ -35,6 +35,8 @@ type
     procedure TestLigatureSubstitution;
     procedure TestMarkAttachment;
     procedure TestLayoutCanBeDisabled;
+    procedure TestCffFaceLoads;
+    procedure TestCffOutlinesMatchTrueType;
     procedure TestGoldenTextSample;
     procedure TestGoldenTextSampleAt2;
   end;
@@ -257,6 +259,84 @@ begin
   O.Layout := False;
   R := DefaultShaper().Shape(DefaultFace(), 'fit', O);
   AssertEquals('no ligature', 3, R.Count);
+end;
+
+function CffTestFace(): TFontFace;
+begin
+  Result := TFontFace.CreateFromFile(ModuleTestResource('fonts') + '/cff-test.otf');
+end;
+
+procedure TTextTests.TestCffFaceLoads;
+var
+  F: TFontFace;
+  B: TRectF;
+begin
+  F := CffTestFace();
+  AssertTrue('has CFF', F.HasTable('CFF '));
+  AssertEquals('glyphs', 7, Int(F.NumGlyphs));
+  AssertEquals('O maps', 4, Int(F.GlyphIndex(Ord('O'))));
+  { 'A' is all straight lines (and carries hints): exact bounds. }
+  B := F.GlyphPath(F.GlyphIndex(Ord('A'))).Bounds();
+  AssertEquals('A left', Float64(0), Float64(B.Left), 0);
+  AssertEquals('A right', Float64(638), Float64(B.Right()), 0);
+  AssertEquals('A top (y down)', Float64(-717), Float64(B.Top), 0);
+  AssertEquals('A bottom', Float64(0), Float64(B.Bottom()), 0);
+  AssertTrue('space is empty', F.GlyphPath(F.GlyphIndex(32)).IsEmpty());
+  AssertTrue('O via local subr', not F.GlyphPath(F.GlyphIndex(Ord('O'))).IsEmpty());
+  AssertTrue('B via global subr', not F.GlyphPath(F.GlyphIndex(Ord('B'))).IsEmpty());
+end;
+
+{ Each glyph of 'ABOag' at a fixed pitch, 40 px high, without shaping. }
+procedure DrawGlyphs(ABuf: TPixelBuffer; AFace: TFontFace);
+var
+  C: ICanvas;
+  I: Int;
+  S: Float32;
+  Text: string;
+begin
+  C := TSoftwareCanvas.Create(ABuf);
+  S := 40 / AFace.UnitsPerEm;
+  Text := 'ABOag';
+  for I := 0 to 4 do
+  begin
+    C.Save();
+    C.Translate(4 + I * 46, 46);
+    C.Scale(S, S);
+    C.FillPath(AFace.GlyphPath(AFace.GlyphIndex(Text[I])), PaintSolid(TColor.Create(0, 0, 0, 255)),
+      frNonZero);
+    C.Restore();
+  end;
+end;
+
+procedure TTextTests.TestCffOutlinesMatchTrueType;
+var
+  A, B: TPixelBuffer;
+  X, Y, Bad: Int32;
+  Da, Db: Int32;
+  Ink: Int;
+begin
+  { The CFF glyphs are the same Noto Sans outlines, converted to cubics:
+    rendered they must match the TrueType ones up to anti-aliasing and
+    the integer rounding of the converted control points (at most 47/255
+    of coverage when written). }
+  A := TPixelBuffer.Create(240, 60);
+  B := TPixelBuffer.Create(240, 60);
+  DrawGlyphs(A, DefaultFace());
+  DrawGlyphs(B, CffTestFace());
+  Bad := 0;
+  Ink := 0;
+  for Y := 0 to 59 do
+    for X := 0 to 239 do
+    begin
+      Da := Int32(A.GetPixel(X, Y) shr 24);
+      Db := Int32(B.GetPixel(X, Y) shr 24);
+      if Da > 0 then
+        Ink := Ink + 1;
+      if Abs(Da - Db) > 48 then
+        Bad := Bad + 1;
+    end;
+  AssertTrue('ink drawn', Ink > 500);
+  AssertEquals('differing pixels', 0, Int(Bad));
 end;
 
 procedure TTextTests.TestGoldenTextSample;

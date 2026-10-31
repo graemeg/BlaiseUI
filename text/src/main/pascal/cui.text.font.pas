@@ -25,7 +25,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  cui.core.bytes, cui.core.geometry, cui.graphics.path;
+  cui.core.bytes, cui.core.geometry, cui.graphics.path, cui.text.cff;
 
 type
   EFontError = class(Exception)
@@ -50,6 +50,7 @@ type
     FWeight: Int32;
     FItalic: Boolean;
     FGlyphCache: TDictionary<Int32, TPath>;
+    FCff: TCffOutlines;
     FKernLookups: TList<Int>;   { offsets of PairPos subtables }
     FKernCache: TDictionary<Int64, Int32>;
     FLegacyKern: TDictionary<Int64, Int32>;
@@ -76,7 +77,7 @@ type
     function LeftSideBearing(AGlyph: TGlyphId): Int32;
     { Kerning between two glyphs, in font units (usually negative). }
     function Kerning(ALeft, ARight: TGlyphId): Int32;
-    { The glyph outline in font units, y down; cached.  Empty for glyphs
+    { The glyph outline (glyf or CFF) in font units, y down; cached.  Empty for glyphs
       without outlines (space). }
     function GlyphPath(AGlyph: TGlyphId): TPath;
     function HasTable(const ATag: string): Boolean;
@@ -111,6 +112,15 @@ begin
   FKernCache := TDictionary<Int64, Int32>.Create();
   FLegacyKern := TDictionary<Int64, Int32>.Create();
   ParseTables();
+  if TableOffset('CFF ') >= 0 then
+  begin
+    try
+      FCff := TCffOutlines.Create(FData, TableOffset('CFF '));
+    except
+      on E: ECffError do
+        raise EFontError.Create(E.Message);
+    end;
+  end;
   ParseCmap();
   ParseNames();
   ParseGpos();
@@ -191,13 +201,8 @@ begin
   if Length(FData) < 12 then
     raise EFontError.Create('font: file too short');
   Version := U32(0);
-  if (Version <> $00010000) and (Version <> $74727565) then
-  begin
-    if Version = $4F54544F then
-      raise EFontError.Create('font: CFF outlines are not supported yet')
-    else
-      raise EFontError.Create('font: not a TrueType font');
-  end;
+  if (Version <> $00010000) and (Version <> $74727565) and (Version <> $4F54544F) then
+    raise EFontError.Create('font: not an OpenType font');
   NumTables := Int(U16(4));
   for I := 0 to NumTables - 1 do
   begin
@@ -696,11 +701,23 @@ begin
   if FGlyphCache.TryGetValue(Int32(AGlyph), Result) then
     Exit;
   Result := TPath.Create();
-  try
-    AppendGlyph(Result, Int32(AGlyph), TMatrix2D.Identity(), 0);
-  except
-    on E: EFontError do
-      Result := TPath.Create();
+  if FCff <> nil then
+  begin
+    try
+      Result := FCff.GlyphPath(Int32(AGlyph));
+    except
+      on E: ECffError do
+        Result := TPath.Create();
+    end;
+  end
+  else
+  begin
+    try
+      AppendGlyph(Result, Int32(AGlyph), TMatrix2D.Identity(), 0);
+    except
+      on E: EFontError do
+        Result := TPath.Create();
+    end;
   end;
   FGlyphCache.Add(Int32(AGlyph), Result);
 end;
