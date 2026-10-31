@@ -16,7 +16,7 @@
   <modules>
     <module>core</module>
     <module>platform</module>
-    <module activeByDefault="false">graphics</module>
+    <module>graphics</module>
     <module activeByDefault="false">text</module>
     <module activeByDefault="false">toolkit</module>
     <module activeByDefault="false">widgets</module>

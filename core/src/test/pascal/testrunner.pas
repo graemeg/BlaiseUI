@@ -15,7 +15,8 @@ uses
   blaise.testing.runner.text,
   cui.core.geometry.tests,
   cui.core.colour.tests,
-  cui.core.signals.tests;
+  cui.core.signals.tests,
+  cui.core.deflate.tests;
 
 begin
   Halt(RunAll());
