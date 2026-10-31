@@ -14,7 +14,8 @@ uses
   blaise.testing,
   blaise.testing.runner.text,
   cui.platform.loop.tests,
-  cui.platform.headless.tests;
+  cui.platform.headless.tests,
+  cui.platform.dbus.tests;
 
 begin
   Halt(RunAll());

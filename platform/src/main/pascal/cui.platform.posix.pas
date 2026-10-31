@@ -39,6 +39,10 @@ type
 
 { Connect a stream socket to a Unix-domain path; returns the fd or -1. }
 function UnixConnect(const APath: string): Int32;
+{ Connect to a Linux abstract-namespace socket (D-Bus 'unix:abstract='). }
+function UnixConnectAbstract(const AName: string): Int32;
+{ The real user id (D-Bus EXTERNAL authentication). }
+function UserId(): UInt32;
 { Send ALen bytes with optional file descriptors attached. }
 function SendWithFds(AFd: Int32; ABuf: Pointer; ALen: Int; const AFds: array of Int32): Int;
 { Receive up to ALen bytes; received descriptors are appended to AFds and
@@ -78,6 +82,7 @@ function c_mmap(AAddr: Pointer; ALen: UInt64; AProt, AFlags, AFd: Int32; AOffset
   external name 'mmap';
 function c_munmap(AAddr: Pointer; ALen: UInt64): Int32; external name 'munmap';
 function c_close(AFd: Int32): Int32; external name 'close';
+function c_getuid(): UInt32; external name 'getuid';
 function c_read(AFd: Int32; ABuf: Pointer; ACount: UInt64): Int64; external name 'read';
 function c_write(AFd: Int32; ABuf: Pointer; ACount: UInt64): Int64; external name 'write';
 function c_memcpy(ADest, ASrc: Pointer; ALen: UInt64): Pointer; external name 'memcpy';
@@ -193,6 +198,41 @@ begin
     Exit(-1);
   end;
   Result := Fd;
+end;
+
+function UnixConnectAbstract(const AName: string): Int32;
+var
+  Addr: array[0..127] of UInt8;
+  I, Len: Int;
+  Fd: Int32;
+begin
+  for I := 0 to 127 do
+    Addr[I] := 0;
+  if Length(AName) > 100 then
+    Exit(-1);
+  {$IFDEF FREEBSD}
+  Exit(-1);
+  {$ENDIF}
+  Addr[0] := AF_UNIX;
+  { A leading NUL byte selects the abstract namespace; the length counts
+    exactly the name, with no terminator. }
+  for I := 0 to Length(AName) - 1 do
+    Addr[3 + I] := AName[I];
+  Len := 3 + Length(AName);
+  Fd := c_socket(AF_UNIX, SOCK_STREAM or SOCK_CLOEXEC, 0);
+  if Fd < 0 then
+    Exit(-1);
+  if c_connect(Fd, @Addr[0], UInt32(Len)) <> 0 then
+  begin
+    c_close(Fd);
+    Exit(-1);
+  end;
+  Result := Fd;
+end;
+
+function UserId(): UInt32;
+begin
+  Result := c_getuid();
 end;
 
 function SendWithFds(AFd: Int32; ABuf: Pointer; ALen: Int; const AFds: array of Int32): Int;
