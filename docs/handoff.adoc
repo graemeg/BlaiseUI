@@ -184,6 +184,10 @@ Working on `master` without interruption, as asked:
   paragraph layout, CFF outlines, GSUB/GPOS basics, `TMemo`, undo/redo,
   compositions (Cocoa and Wayland bindings unverified).  See "Implementation
   status" in `text-design.adoc`.
+| M7 | Done: in-window popup layer (D28), value controls, menus and menu
+  bar, combo box, tooltips, toolbar, tabs, splitter, list/tree/table
+  views, dialogs, `TCodeEditor`; `examples/ide` (Mini IDE).  Missing:
+  `TImageView`, `TScrollBar`, `TWindowFrame`, macOS global menu bar.
 |===
 
 Several Blaise compiler issues were found; three are patched in

@@ -380,6 +380,39 @@ begin
 end;
 ----
 
+== Popups (D28)
+
+=== Decision
+
+Menus, drop-down lists, tooltips and dialogs are `TPopup` widgets in a
+layer of their window, above the root widget.  The window places each
+popup next to an anchor (below, above, to the right, centred or at a
+point), flipping and clamping it to stay inside, moves focus into it and
+back, and closes transient popups on an outside press, which the press
+does not then reach.  A modal popup dims and blocks everything below it
+and keeps Tab inside.  A passive popup (a tooltip) is never hit and closes
+on any press without consuming it.  Dialogs report results through
+callbacks (D9, D26).
+
+=== Alternatives rejected
+
+* *A platform window per popup* (`xdg_popup`, override-redirect X11
+  windows, child `NSWindow`s): it needs per-backend positioning, grabs
+  and focus rules before the first menu works, cannot be tested headless
+  in the same way, and Wayland popups cannot extend beyond their parent
+  window anyway in the common case of a maximised window.
+
+=== Rationale
+
+Drawing popups in-window works identically on every backend and in the
+headless test driver, so menus, combo boxes and dialogs are covered by the
+same golden-image and semantic tests as other widgets.  The limitation is
+that a popup cannot extend past its window's edge; native popup windows
+can be added later behind the same `ShowPopup` API where that matters
+(long menus near a screen edge, tooltips of small windows), and macOS's
+global menu bar is built from the same menu model (see
+link:platform-design.adoc[Platform Backends]).
+
 == Standard widget set
 
 [cols="1,3", options="header"]
@@ -401,6 +434,15 @@ end;
   `TToolBar`, `TStatusBar`, `TTooltip`, message, input, file, colour and
   font dialogs, `TWindowFrame` (client-side decorations)
 |===
+
+Implementation status (2026-10-31): everything in the M4–M7 rows exists
+except `TImageView`, a standalone `TScrollBar` and `TWindowFrame`.
+`TCodeEditor` arrived with M7 rather than M6.  Context menus are
+`ShowContextMenu` with a `TMenu`; tooltips are shown by the window for
+any widget with a `Tooltip`.  The tree view uses a concrete item tree
+(`TTreeItem`) rather than an `ITreeModel` interface, and sorting is done
+by the table view rather than by proxy models.  `examples/ide` is the M7
+demo.
 
 == Open questions
 

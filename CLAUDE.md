@@ -15,7 +15,7 @@ ideas.
 decided, what is pending), then `docs/README.adoc` and
 `docs/design-overview.adoc`.
 
-Status (2026-10-31): milestones M0–M6 are implemented (see "Implementation
+Status (2026-10-31): milestones M0–M7 are implemented (see "Implementation
 progress" in `docs/handoff.adoc`); the Cocoa backend is verified on macOS.
 Run everything with `pasbuild test` (Blaise compiler) from the root; the
 widget tests use the headless backend and golden images

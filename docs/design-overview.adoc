@@ -343,6 +343,7 @@ Each decision is detailed in the subsystem document named.
 | D25 | Wayland keyboard maps use `libxkbcommon` through `cdecl` bindings at first; a Blaise keymap parser is a tracked task that removes it. | link:platform-design.adoc[Platform Backends]
 | D26 | Fibre-based `ExecModal` stays experimental; asynchronous modal dialogs are the supported API. | link:platform-design.adoc[Platform Backends]
 | D27 | Noto Sans is embedded as static Regular, Italic, Bold and Bold Italic instances until variable-font support exists. | link:text-design.adoc[Text]
+| D28 | Popups (menus, drop-down lists, tooltips, dialogs) are drawn inside their window first; native popup windows come later where they add something. | link:widget-model-design.adoc[Widget Model]
 |===
 
 [[blaise-requirements]]
