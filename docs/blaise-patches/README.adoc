@@ -7,6 +7,36 @@ Issues in Blaise v0.16.0-pre (master `4dff597`) found while writing the
 toolkit.  Each entry has a minimal reproduction, its status and the
 toolkit's workaround, if any.
 
+== Float32 arithmetic precision differs between x86-64 and arm64
+
+*Status:* open (Blaise); *breaks cross-platform identical rendering (G2)*.
+
+The x86-64 backend evaluates `Float32` arithmetic in single precision
+(`mulss`, `addss`); the arm64 backend widens each operand to double
+(`fcvt d0, s0`), computes in double (`fmul d`, `fadd d`) and narrows the
+result once.  `A * B + C` with `Float32` operands is therefore rounded
+differently: x86-64 rounds after the multiply and after the add, arm64
+only at the end.  Neither backend fuses into FMA.
+
+[source,pascal]
+----
+function F(A, B, C: Float32): Float32;
+begin
+  Result := A * B + C;   { x86-64: mulss, addss.  arm64: fcvt, fmul d, fadd d, fcvt }
+end;
+----
+
+This is the likely cause of `TestGoldenClipAndLayer` differing in 116
+pixels on macOS arm64 (reported by the owner): the rasteriser's input
+coordinates, the image sampling weights and the gradient parameter are
+all `Float32` expressions.
+
+Suggested fix: on arm64, keep `Float32` operands in `s` registers and use
+the single-precision instructions (`fmul s0, s0, s1`), as x86-64 and C do.
+Both backends then round after every operation, so results agree bit for
+bit.  The language rationale should state the rule (each `Float32`
+operation is rounded to single precision; no contraction into FMA).
+
 == x86-64: float arguments to a method that returns a small record
 
 *Status:* fixed by `0001-x86_64-float-args-register-return-method.patch`

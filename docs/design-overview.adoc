@@ -423,6 +423,12 @@ Each decision is detailed in the subsystem document named.
 | No `TThread.Queue` / `Synchronize`
 | Not needed: the toolkit provides `InvokeLater`.
 
+| `Float32` evaluation precision
+| *Found 2026-10-31:* arm64 evaluates `Float32` arithmetic in double
+  precision while x86-64 uses single precision, so golden images differ
+  between the two.  Needs a Blaise fix; see
+  link:blaise-patches/README.adoc[Blaise patches].
+
 | No fused multiply-add contraction
 | The determinism goal (G2) requires that `a * b + c` is never contracted
   into an FMA on one target but not another.  Blaise does not appear to emit
