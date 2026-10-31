@@ -141,7 +141,13 @@ github.com pages, the Actions API and nightly.link for repositories not
 attached to the session, and attaching `graemeg/blaise` with credentials
 was refused by the session's permission check.  Graeme reports that the CI
 artefact zip can be downloaded without signing in to GitHub, so on a normal
-machine that route works.
+machine that route works.  Graeme then attached a self-contained
+`blaise-v0.16.0-pre-linux-x86_64.tar.gz` bundle (Blaise `master`, reporting
+itself as v0.16.0-SNAPSHOT).  It compiled and ran `hello.pas`, and a probe
+PasBuild project (a library module with a record operator and a
+`blaise.testing` runner) passed `pasbuild test --compiler ~/blaise-pre/blaise`,
+and failed the build when an assertion was broken.  The toolchain is
+therefore ready for M0.
 
 Graeme also asked what UI toolkits Rust desktop applications use, and what
 this project can learn from them; the answer is in the session transcript,

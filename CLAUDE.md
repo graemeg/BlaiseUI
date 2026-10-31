@@ -51,16 +51,23 @@ unit-path=~/blaise-master/stdlib/src/main/pascal
 CFG
 ```
 
+The owner also publishes self-contained bundles,
+`blaise-<version>-linux-x86_64.tar.gz`, holding the binary, `rtl-src/`,
+`stdlib-src/` and a relative `blaise.cfg`; no Blaise checkout is needed with
+one (`scripts/setup-dev-env.sh` installs it with `BLAISE_TARBALL=<path>`). In
+the second cloud session the owner attached `blaise-v0.16.0-pre` this way.
+
 In a cloud session (Linux x86_64 container) use the `blaise-linux-x86_64-<sha>`
-artefact. The owner says the artefact zip downloads without signing in, but
+artefact or the bundle. The owner says the artefact zip downloads without signing in, but
 the cloud session's network proxy blocks github.com and the GitHub API for
 repositories that are not attached to the session, so `graemeg/blaise` must be
 attached (or the owner attaches the binary to the chat). Do not try to work
 around the proxy.
 
 `scripts/setup-dev-env.sh` installs FPC 3.2.2 (only needed to build PasBuild),
-builds and installs PasBuild, clones Blaise `master` to `~/blaise-master` and
-writes `~/blaise-pre/blaise.cfg`. It is idempotent and suits a cloud
+builds and installs PasBuild, and either unpacks a Blaise bundle into
+`~/blaise-pre` or clones Blaise `master` to `~/blaise-master` and writes
+`~/blaise-pre/blaise.cfg` for a bare binary. It is idempotent and suits a cloud
 environment setup script.
 
 Compiling a program:
@@ -121,4 +128,5 @@ not assume FPC behaviour.
   file starts with the header shown in `docs/design-overview.adoc`
   ("Licence").
 - Do not commit or push unless asked. Work on a branch, not `master`, unless
-  told otherwise (the owner allowed direct work on `master` on 2026-10-30).
+  told otherwise (on 2026-10-30 the owner allowed direct work on `master` and
+  commits to it without asking, for that session).

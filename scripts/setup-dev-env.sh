@@ -9,14 +9,17 @@
 # builds and installs PasBuild.  Suitable as a Claude Code cloud environment
 # setup script.  Idempotent: re-running it skips what is already in place.
 #
-# The Blaise compiler itself is NOT installed here.  A current pre-release
-# build comes from the graemeg/blaise CI artefacts (see CLAUDE.md); place it
-# at $BLAISE_HOME/blaise (default ~/blaise-pre) and this script writes its
-# blaise.cfg, pointing at a Blaise master checkout for the RTL and stdlib.
+# The Blaise compiler is not downloaded here (see CLAUDE.md).  Either:
+#   * pass BLAISE_TARBALL=<path to blaise-<ver>-linux-x86_64.tar.gz>, a
+#     self-contained bundle (binary, rtl-src/, stdlib-src/, blaise.cfg) that
+#     is unpacked into $BLAISE_HOME; or
+#   * place a bare CI 'blaise' binary at $BLAISE_HOME/blaise, and this script
+#     writes a blaise.cfg pointing at a Blaise master checkout ($BLAISE_SRC).
 #
 # Environment overrides:
 #   PASBUILD_VERSION  PasBuild tag to build (default v1.9.0)
 #   TOOLS_PREFIX      install prefix for pasbuild (default /usr/local)
+#   BLAISE_TARBALL    Blaise bundle to install (optional)
 #   BLAISE_SRC        Blaise master checkout (default ~/blaise-master)
 #   BLAISE_HOME       directory holding the blaise binary (default ~/blaise-pre)
 
@@ -67,20 +70,30 @@ else
 fi
 pasbuild --version | head -1
 
-# 3. Blaise RTL/stdlib sources and blaise.cfg ---------------------------------
-if [ -d "$BLAISE_SRC/.git" ]; then
-  log "updating Blaise sources in $BLAISE_SRC"
-  git -C "$BLAISE_SRC" pull -q --ff-only || log "warning: could not update $BLAISE_SRC"
-else
-  log "cloning Blaise sources into $BLAISE_SRC"
-  git clone -q --depth 1 https://github.com/graemeg/blaise.git "$BLAISE_SRC"
+# 3. Blaise compiler, RTL and stdlib -------------------------------------------
+if [ -n "${BLAISE_TARBALL:-}" ]; then
+  log "installing Blaise bundle $BLAISE_TARBALL into $BLAISE_HOME"
+  rm -rf "$BLAISE_HOME"
+  mkdir -p "$BLAISE_HOME"
+  tar -xzf "$BLAISE_TARBALL" -C "$BLAISE_HOME" --strip-components=1
 fi
 
-mkdir -p "$BLAISE_HOME"
-cat > "$BLAISE_HOME/blaise.cfg" <<CFG
+if [ -f "$BLAISE_HOME/blaise.cfg" ] && [ -d "$BLAISE_HOME/rtl-src" ]; then
+  log "using the RTL and stdlib bundled in $BLAISE_HOME"
+else
+  if [ -d "$BLAISE_SRC/.git" ]; then
+    log "updating Blaise sources in $BLAISE_SRC"
+    git -C "$BLAISE_SRC" pull -q --ff-only || log "warning: could not update $BLAISE_SRC"
+  else
+    log "cloning Blaise sources into $BLAISE_SRC"
+    git clone -q --depth 1 https://github.com/graemeg/blaise.git "$BLAISE_SRC"
+  fi
+  mkdir -p "$BLAISE_HOME"
+  cat > "$BLAISE_HOME/blaise.cfg" <<CFG
 rtl-src=$BLAISE_SRC/compiler/src/main/pascal
 unit-path=$BLAISE_SRC/stdlib/src/main/pascal
 CFG
+fi
 
 if [ -x "$BLAISE_HOME/blaise" ]; then
   log "Blaise compiler: $("$BLAISE_HOME/blaise" --help 2>&1 | head -1)"
