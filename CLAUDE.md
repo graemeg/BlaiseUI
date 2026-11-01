@@ -27,7 +27,8 @@ cui-widgets` (any host) and `scripts/check-metal-goldens.sh` (macOS).
 To reproduce a Mac-only (arm64) failure on Linux, use
 `scripts/arm64-emu.sh` (`docs/arm64-emulation.adoc`).
 Before trusting a surprising result, check `docs/blaise-patches/README.adoc`
-for known compiler issues (all fixed as of Blaise `8d80636a`).
+for known compiler issues (none open as of Blaise `6332ddb1`), and record
+any new one there.
 
 ## Related repositories
 
@@ -77,11 +78,11 @@ builds and installs PasBuild, and either unpacks a Blaise bundle into
 `~/blaise-pre/blaise.cfg` for a bare binary. It is idempotent and suits a cloud
 environment setup script.
 
-*Minimum compiler.* Use Blaise `master` at `8d80636a` or later (or a
-bundle built from it). Earlier builds miscompile the toolkit: every issue in
-`docs/blaise-patches/README.adoc` is fixed upstream from that commit, and the
-toolkit no longer carries workarounds for them. The `.patch` files there are
-historical; do not apply them to a current checkout.
+*Minimum compiler.* Use Blaise `master` at `6332ddb1` or later (or a
+bundle built from it). Earlier builds miscompile the toolkit or fail to
+build it on Linux: every issue reported in `docs/blaise-patches/README.adoc`
+is fixed upstream from that commit, and the toolkit no longer carries
+workarounds for them.
 
 Compiling a program:
 

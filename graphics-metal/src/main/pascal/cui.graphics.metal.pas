@@ -201,15 +201,10 @@ begin
   Result := True;
 end;
 
-function c_memcpy(ADest, ASrc: Pointer; ACount: UInt): Pointer; external name 'memcpy';
-
-{ memcpy rather than Move: the x86-64 backend cannot pass a dereferenced
-  pointer to Move (docs/blaise-patches/README.adoc), and this unit is also
-  type-checked and compiled on Linux. }
 procedure CopyBytes(ASrc, ADst: Pointer; ACount: Int);
 begin
   if ACount > 0 then
-    c_memcpy(ADst, ASrc, UInt(ACount));
+    Move(PU8(ASrc)^, PU8(ADst)^, ACount);
 end;
 
 function ErrorText(AErr: Id): string;

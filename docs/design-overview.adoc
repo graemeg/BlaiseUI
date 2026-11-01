@@ -425,10 +425,10 @@ Each decision is detailed in the subsystem document named.
 | Not needed: the toolkit provides `InvokeLater`.
 
 | `Float32` evaluation precision
-| *Found 2026-10-31:* arm64 evaluates `Float32` arithmetic in double
-  precision while x86-64 uses single precision, so golden images differ
-  between the two.  Needs a Blaise fix; see
-  link:blaise-patches/README.adoc[Blaise patches].
+| *Found 2026-10-31:* arm64 evaluated `Float32` arithmetic in double
+  precision while x86-64 used single precision, so golden images differed
+  between the two.  Fixed in Blaise `8d80636a`: both targets round each
+  `Float32` operation to single precision.
 
 | No fused multiply-add contraction
 | The determinism goal (G2) requires that `a * b + c` is never contracted
