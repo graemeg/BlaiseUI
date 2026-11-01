@@ -634,7 +634,17 @@ begin
       if It.IsChecked() then
         N.States := N.States + [ssChecked];
       if I = FHighlight then
+      begin
         N.States := N.States + [ssSelected];
+        { The keyboard moves the highlight while the popup keeps focus:
+          the highlighted item is the focused node, which screen readers
+          announce (the active descendant). }
+        if ssFocused in ANode.States then
+        begin
+          ANode.States := ANode.States - [ssFocused];
+          N.States := N.States + [ssFocused];
+        end;
+      end;
     end;
     N.Bounds := RowRect(I).Offset(O.X, O.Y);
     ANode.Children.Add(N);

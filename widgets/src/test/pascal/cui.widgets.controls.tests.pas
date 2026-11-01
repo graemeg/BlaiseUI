@@ -58,6 +58,8 @@ type
     procedure TestMenuHoverSwitchesAndArrowKeys;
     procedure TestSubMenu;
     procedure TestMenuItemsAreSemanticNodes;
+    procedure TestHighlightedMenuItemIsTheFocusedNode;
+    procedure TestHighlightedComboItemIsTheFocusedNode;
     procedure TestModalPopupBlocksInput;
     procedure TestContextMenu;
     procedure TestGoldenControls;
@@ -367,6 +369,66 @@ begin
   AssertTrue('checked state', ssChecked in D.Find(srMenuItem, 'Wrap lines').States);
   D.Perform(srMenuItem, 'Undo', saPress);
   AssertEquals('undo', FWin.Log);
+end;
+
+{ The single node in ANode's tree that has ssFocused: its name, or a
+  description of what is wrong. }
+function FocusedNodeName(ANode: TSemanticNode): string;
+var
+  Names: string;
+  Count: Int;
+
+  procedure Visit(N: TSemanticNode);
+  var
+    I: Int;
+  begin
+    if ssFocused in N.States then
+    begin
+      Count := Count + 1;
+      Names := Names + SemanticRoleName(N.Role) + ' "' + N.Name + '" ';
+    end;
+    for I := 0 to N.Children.Count - 1 do
+      Visit(N.Children[I]);
+  end;
+
+begin
+  Names := '';
+  Count := 0;
+  Visit(ANode);
+  if Count = 1 then
+    Result := Names
+  else
+    Result := IntToStr(Count) + ' focused nodes: ' + Names;
+end;
+
+{ Screen readers announce the focused node, so the keyboard highlight in a
+  menu must be the focused node (VoiceOver was silent on arrow keys). }
+procedure TControlsTests.TestHighlightedMenuItemIsTheFocusedNode;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  D.Perform(srMenuItem, 'File', saPress);
+  AssertEquals('menu-item "New" ', FocusedNodeName(D.Semantics()));
+  D.PressKey(kcDown, []);
+  AssertEquals('menu-item "Save" ', FocusedNodeName(D.Semantics()));
+  D.PressKey(kcDown, []);
+  AssertEquals('menu-item "Open Recent" ', FocusedNodeName(D.Semantics()));
+  D.PressKey(kcEscape, []);
+end;
+
+procedure TControlsTests.TestHighlightedComboItemIsTheFocusedNode;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  D.ClickAt(CentreOf(FWin.Fruit));
+  AssertTrue('list open', FWin.Fruit.IsListOpen());
+  AssertEquals('menu-item "Apple" ', FocusedNodeName(D.Semantics()));
+  D.PressKey(kcDown, []);
+  AssertEquals('menu-item "Banana" ', FocusedNodeName(D.Semantics()));
+  D.PressKey(kcEscape, []);
+  AssertEquals('focus returns to the combo box', 'combo-box "Fruit" ', FocusedNodeName(D.Semantics()));
 end;
 
 procedure TControlsTests.TestModalPopupBlocksInput;

@@ -12,4 +12,9 @@
     <module>../graphics-gpu</module>
     <module>../graphics-metal</module>
   </moduleDependencies>
+
+  <test>
+    <framework>blaise</framework>
+    <testSource>testrunner.pas</testSource>
+  </test>
 </project>

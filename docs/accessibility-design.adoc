@@ -94,6 +94,15 @@ per item.  They supply *virtual nodes* on demand for their visible items,
 plus counts and position-in-set information so screen readers can report
 "item 5 of 2,000" without materialising every item.
 
+When such a widget keeps keyboard focus while a highlight moves over its
+items (menus and the combo box list), the highlighted item's virtual node
+carries `ssFocused` instead of the widget's node: the item is the active
+descendant, and screen readers announce the focused node.  Exactly one node
+in a window is focused.  The NSAccessibility bridge reports the focused
+node inside the focused widget; the AT-SPI bridge reports whichever node is
+focused.  (Before this rule, VoiceOver was silent while arrow keys moved
+through an open menu.)
+
 == Change notification
 
 The toolkit records semantic changes during each frame and delivers them to

@@ -18,7 +18,9 @@
   * Elements are cached by the same stable keys as the AT-SPI bridge, so
     VoiceOver sees one object per widget or virtual node.
   * Focus changes are posted as AXFocusedUIElementChanged from a 100 ms
-    timer on the toolkit loop.
+    timer on the toolkit loop.  The focused element is the focused node
+    inside the focused widget, so a menu or list that keeps focus while
+    its highlight moves reports the highlighted item.
   * Linking the unit chains an ApplicationStarting hook that starts the
     bridge on the Cocoa backend.
 
@@ -61,6 +63,15 @@ type
     procedure CheckFocus();
     property Parents: TDictionary<string, string> read FParents;
   end;
+
+{ The element key of a node: its widget's for a widget node, else derived
+  from its parent's key, role, name and position. }
+function NodeKey(N: TSemanticNode; const AParentKey: string; AIndex: Int): string;
+
+{ The key of the node with ssFocused in ARoot's tree (ARoot has key
+  ARootKey); the last one in document order when several are, '' when
+  none is. }
+function FocusedNodeKey(ARoot: TSemanticNode; const ARootKey: string): string;
 
 { Start the bridge for AApp when it runs on the Cocoa backend. }
 function StartNSAccessibility(AApp: TApplication): TAXBridge;
@@ -121,6 +132,30 @@ begin
   Result := 'w' + IntToStr(Int64(UInt64(Pointer(AObj))));
 end;
 
+function NodeKey(N: TSemanticNode; const AParentKey: string; AIndex: Int): string;
+begin
+  if N.Source <> nil then
+    Result := PointerKey(N.Source)
+  else
+    Result := AParentKey + '/' + IntToStr(Ord(N.Role)) + ':' + N.Name + '#' + IntToStr(AIndex);
+end;
+
+function FocusedNodeKey(ARoot: TSemanticNode; const ARootKey: string): string;
+var
+  I: Int;
+  K: string;
+begin
+  Result := '';
+  if ssFocused in ARoot.States then
+    Result := ARootKey;
+  for I := 0 to ARoot.Children.Count - 1 do
+  begin
+    K := FocusedNodeKey(ARoot.Children[I], NodeKey(ARoot.Children[I], ARootKey, I));
+    if K <> '' then
+      Result := K;
+  end;
+end;
+
 constructor TAXBridge.Create(AApp: TApplication);
 begin
   FApp := AApp;
@@ -139,10 +174,7 @@ var
   I: Int;
   Kids: TList<string>;
 begin
-  if N.Source <> nil then
-    Key := PointerKey(N.Source)
-  else
-    Key := AParentKey + '/' + IntToStr(Ord(N.Role)) + ':' + N.Name + '#' + IntToStr(AIndex);
+  Key := NodeKey(N, AParentKey, AIndex);
   if FNodes.ContainsKey(Key) then
     Exit;
   FNodes.Add(Key, N);
@@ -238,7 +270,14 @@ begin
   begin
     W := FApp.Window(I);
     if W.Focus <> nil then
-      Exit(PointerKey(W.Focus));
+    begin
+      { The focused node inside the focused widget: a menu's highlighted
+        item, not the menu. }
+      Result := FocusedNodeKey(W.Focus.BuildSemantics(), PointerKey(W.Focus));
+      if Result = '' then
+        Result := PointerKey(W.Focus);
+      Exit;
+    end;
   end;
 end;
 
