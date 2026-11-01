@@ -276,6 +276,10 @@ end;
 
 function NSStr(const S: string): Id;
 begin
+  { A never-assigned string has a nil PChar, which stringWithUTF8String:
+    rejects with an exception. }
+  if S = '' then
+    Exit(Send(Cls('NSString'), 'string'));
   Result := MsgIdPChar(Cls('NSString'), Sel('stringWithUTF8String:'), PChar(S));
 end;
 
