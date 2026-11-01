@@ -9,7 +9,7 @@ an issue here when it is found, so that other sessions know about it and
 the Blaise maintainers can reproduce it.
 
 *Open issues:* none.  Every issue reported so far is fixed upstream as of
-Blaise `master` `6332ddb1` (2026-11-01), which is the minimum compiler for
+Blaise `master` `8d7e6454` (2026-11-01), which is the minimum compiler for
 the toolkit, and the toolkit carries no workarounds.  Fixed entries are
 removed from this document; their history is in its git log (for example
 commit `c3a2610` for the last one) and in the fixing Blaise commits.

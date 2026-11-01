@@ -54,6 +54,7 @@ type
     procedure TestSpinEdit;
     procedure TestComboBoxByPointerAndKeyboard;
     procedure TestComboOutsideClickClosesAndIsConsumed;
+    procedure TestComboSelectsByPointerRepeatedly;
     procedure TestMenuBarOpensAndActivates;
     procedure TestMenuHoverSwitchesAndArrowKeys;
     procedure TestSubMenu;
@@ -274,6 +275,29 @@ begin
   D.PressKey(kcEscape, []);
   AssertEquals('escape closes', 0, FWin.PopupCount());
   AssertEquals('Banana', FWin.Fruit.SelectedText());
+end;
+
+{ Open the list and click an item, several times over.  The third
+  opening crashed: each freed list popup released the widget focused
+  before it opened, because Blaise dropped [Weak] from fields of classes
+  read from a cached unit interface (fixed in Blaise 8d7e6454). }
+procedure TControlsTests.TestComboSelectsByPointerRepeatedly;
+const
+  Picks: array[0..3] of string = ('Banana', 'Cherry', 'Apple', 'Cherry');
+var
+  D: TTestDriver;
+  I: Int;
+begin
+  D := NewDriver();
+  for I := 0 to 3 do
+  begin
+    D.ClickAt(CentreOf(FWin.Fruit));
+    AssertTrue('list open ' + IntToStr(I), FWin.Fruit.IsListOpen());
+    D.ClickAt(D.Find(srMenuItem, Picks[I]).Bounds.Center());
+    D.RunFrames(1);
+    AssertFalse('list closed ' + IntToStr(I), FWin.Fruit.IsListOpen());
+    AssertEquals('selected ' + IntToStr(I), Picks[I], FWin.Fruit.SelectedText());
+  end;
 end;
 
 procedure TControlsTests.TestComboOutsideClickClosesAndIsConsumed;

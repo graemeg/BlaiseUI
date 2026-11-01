@@ -30,7 +30,7 @@ https://github.com/graemeg/blaise[Blaise], an Object Pascal compiler.
 
 You need three things:
 
-. *The Blaise compiler*, from `master` at commit `6332ddb1` or later (or a
+. *The Blaise compiler*, from `master` at commit `8d7e6454` or later (or a
   pre-release bundle built from it).  Older compilers miscompile the
   toolkit.  `CLAUDE.md` in the repository root explains where to get one.
 . *PasBuild*, from its `master` branch, which builds Blaise projects made
@@ -160,10 +160,16 @@ dependencies.  First install the modules into PasBuild's local repository
 pasbuild install
 ----
 
-Run it again after updating the toolkit.  Blaise compiles its dependencies
-from source, so each installed module holds its sources (with the compiled
-units as a cache); this needs PasBuild built from `master` after its
-v1.10.0 release.
+Run it again after updating the toolkit.  This needs PasBuild built from
+`master` after its v1.10.0 release.
+
+Each installed module holds its compiled units and its sources.  Blaise
+uses a compiled unit only when the same compiler binary built it and
+nothing it depends on has been rebuilt since; otherwise it recompiles the
+unit from source, into your project's `target/units`.  So after you rebuild
+or upgrade the compiler, your project's next build prints "recompiling from
+source" notes for the toolkit's units and takes longer; builds after that
+reuse the result.
 
 Then list the modules as dependencies, with the version from this
 repository's `project.xml`:
@@ -199,9 +205,10 @@ repository's `project.xml`:
 The modules these depend on (`cui-toolkit`, `cui-text`, `cui-graphics` and
 so on) are found through the installed modules' own metadata, so they need
 no entries of their own.  `pasbuild compile` in your project then builds
-against the installed toolkit.  Installed modules are kept per compiler
-and target (for example `blaise-aarch64-darwin-0.16.0-SNAPSHOT`), so
-install again after changing compiler.
+against the installed toolkit.  Installed modules are kept per compiler,
+target and compiler version (for example
+`blaise-aarch64-darwin-0.16.0-SNAPSHOT`), so install again after moving to
+a new compiler version.
 
 == Core concepts
 

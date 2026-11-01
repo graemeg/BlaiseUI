@@ -214,7 +214,7 @@ Working on `master` without interruption, as asked:
 
 Several Blaise compiler issues were found while writing the toolkit
 (`docs/blaise-patches/README.adoc`).  All were fixed upstream in Blaise
-`master` `6332ddb1` (2026-11-01), and the toolkit's workarounds were
+`master` `8d7e6454` (2026-11-01), and the toolkit's workarounds were
 removed; that commit is the minimum compiler.
 
 == Design documents
