@@ -210,7 +210,8 @@ blaise-canvas-ui/
   widgets/                     cui.widgets.*
   plugins/                     optional, never default: shaper-harfbuzz, ...
   tools/                       code generators (Wayland protocols, Unicode tables)
-  data/                        default fonts, Unicode data, test fonts
+  data/                        Unicode data (the default fonts are in
+                               text/src/main/pascal/fonts)
   examples/
   tests/                       conformance data and golden images
 ----

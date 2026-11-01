@@ -8,9 +8,11 @@
 
 { The embedded default fonts (D21, D27): Noto Sans Regular and Bold, and
   Noto Sans Mono Regular, compiled into the executable with the EMBED
-  directive so an application needs no font files.  Licence: SIL OFL 1.1 (data/fonts).
+  directive so an application needs no font files.  Licence: SIL OFL 1.1
+  (fonts/OFL.txt).  The fonts live beside this unit, inside the module, so
+  an installed copy of its sources still finds them.
 
-  Italic and bold italic are in data/fonts and can be loaded from there or
+  Italic and bold italic are in fonts/ too and can be loaded from there or
   embedded by an application; they are not embedded by default to keep
   executables smaller. }
 
@@ -31,9 +33,9 @@ function DefaultFont(ASize: Float32; AStyle: TDefaultFontStyle = dfRegular): TFo
 implementation
 
 const
-  NotoSansRegular: array of Byte = {$EMBED '../../../../data/fonts/NotoSans-Regular.ttf'};
-  NotoSansBold: array of Byte = {$EMBED '../../../../data/fonts/NotoSans-Bold.ttf'};
-  NotoSansMonoRegular: array of Byte = {$EMBED '../../../../data/fonts/NotoSansMono-Regular.ttf'};
+  NotoSansRegular: array of Byte = {$EMBED 'fonts/NotoSans-Regular.ttf'};
+  NotoSansBold: array of Byte = {$EMBED 'fonts/NotoSans-Bold.ttf'};
+  NotoSansMonoRegular: array of Byte = {$EMBED 'fonts/NotoSansMono-Regular.ttf'};
 
 var
   GFaces: array[TDefaultFontStyle] of TFontFace;
