@@ -125,28 +125,8 @@ begin
 end;
 
 procedure TToolButton.Paint(ACanvas: ICanvas);
-var
-  T: TTheme;
-  R: TRectF;
-  St: TWidgetStates;
-  L: TTextLine;
-  Ink: TColor;
 begin
-  T := Theme();
-  R := LocalRect();
-  St := States();
-  if wsPressed in St then
-    ACanvas.FillRoundRect(R, TCornerRadii.Uniform(4), PaintSolid(T.Color(crControlPressed)))
-  else if wsHover in St then
-    ACanvas.FillRoundRect(R, TCornerRadii.Uniform(4), PaintSolid(T.Color(crControlHover)));
-  if wsFocusVisible in St then
-    T.PaintFocusRing(ACanvas, R, 4);
-  if wsDisabled in St then
-    Ink := T.Color(crTextDisabled)
-  else
-    Ink := T.Color(crText);
-  L := TTextLine.Create(T.Font(tsBody), Text);
-  L.DrawAt(ACanvas, PointF((R.Width - L.Width()) / 2, (R.Height - L.Height()) / 2), PaintSolid(Ink));
+  Theme().PaintToolButton(ACanvas, LocalRect(), States(), Line());
 end;
 
 constructor TToolBar.Create(AParent: TWidget);
@@ -193,12 +173,8 @@ begin
 end;
 
 procedure TToolBar.Paint(ACanvas: ICanvas);
-var
-  T: TTheme;
 begin
-  T := Theme();
-  ACanvas.FillRect(LocalRect(), PaintSolid(T.Color(crSurface)));
-  ACanvas.FillRect(RectF(0, Bounds.Height - 1, Bounds.Width, 1), PaintSolid(T.Color(crBorder)));
+  Theme().PaintBar(ACanvas, LocalRect(), bkToolBar);
 end;
 
 procedure TToolBar.Describe(ANode: TSemanticNode);
@@ -326,24 +302,11 @@ var
 begin
   T := Theme();
   St := States();
-  ACanvas.FillRect(RectF(0, HeaderHeight(), Bounds.Width, Bounds.Height - HeaderHeight()),
-    PaintSolid(T.Color(crSurface)));
-  ACanvas.StrokeRect(RectF(0.5, HeaderHeight() + 0.5, Bounds.Width - 1, Bounds.Height - HeaderHeight() - 1),
-    PaintSolid(T.Color(crBorder)), StrokeStyle(1));
+  T.PaintTabPane(ACanvas, RectF(0, HeaderHeight(), Bounds.Width, Bounds.Height - HeaderHeight()));
   for I := 0 to FPages.Count - 1 do
   begin
     R := TabRect(I);
-    if I = FCurrent then
-    begin
-      ACanvas.FillRect(RectF(R.Left, R.Top, R.Width, R.Height + 1), PaintSolid(T.Color(crSurface)));
-      ACanvas.FillRect(RectF(R.Left, R.Top, R.Width, 2), PaintSolid(T.Color(crAccent)));
-      ACanvas.FillRect(RectF(R.Left, R.Top, 1, R.Height), PaintSolid(T.Color(crBorder)));
-      ACanvas.FillRect(RectF(R.Right() - 1, R.Top, 1, R.Height), PaintSolid(T.Color(crBorder)));
-      if wsFocusVisible in St then
-        T.PaintFocusRing(ACanvas, R.Inflate(-3, -3), 3);
-    end;
-    FLines[I].DrawAt(ACanvas, PointF(R.Left + TabPadding, R.Top + (R.Height - FLines[I].Height()) / 2),
-      PaintSolid(T.Color(crText)));
+    T.PaintTab(ACanvas, R, I = FCurrent, St, FLines[I], TabPadding);
   end;
 end;
 
@@ -504,16 +467,8 @@ begin
   T := Theme();
   St := States();
   H := HandleRect();
-  if (wsHover in St) or FDragging then
-    ACanvas.FillRect(H, PaintSolid(T.Color(crControlHover)))
-  else
-    ACanvas.FillRect(H, PaintSolid(T.Color(crSurface)));
-  if FOrientation = orHorizontal then
-    ACanvas.FillRect(RectF(H.Left + HandleSize / 2, 0, 1, H.Height), PaintSolid(T.Color(crBorder)))
-  else
-    ACanvas.FillRect(RectF(0, H.Top + HandleSize / 2, H.Width, 1), PaintSolid(T.Color(crBorder)));
-  if wsFocusVisible in St then
-    T.PaintFocusRing(ACanvas, H, 2);
+  T.PaintSplitterHandle(ACanvas, H, FOrientation = orHorizontal, (wsHover in St) or FDragging, St,
+    HandleSize);
 end;
 
 function TSplitter.PointerDown(const E: TPointerEvent): Boolean;

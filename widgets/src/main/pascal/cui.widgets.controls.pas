@@ -57,7 +57,7 @@ type
     procedure SetChecked(AValue: Boolean);
     procedure ToggleFromClick();
   protected
-    procedure Paint(ACanvas: ICanvas); override;
+    function PaintStates(): TWidgetStates; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
     Toggled: TSignal<Boolean>;
@@ -188,15 +188,6 @@ type
 
 implementation
 
-procedure StrokeEllipseOn(ACanvas: ICanvas; const R: TRectF; const APaint: TPaint; const AStyle: TStrokeStyle);
-var
-  P: TPath;
-begin
-  P := TPath.Create();
-  P.AddEllipse(R);
-  ACanvas.StrokePath(P, APaint, AStyle);
-end;
-
 { ------------------------------------------------------------------------
   TRadioButton
   ------------------------------------------------------------------------ }
@@ -265,26 +256,12 @@ var
   S: Float32;
   Box: TRectF;
   St: TWidgetStates;
-  C: TPointF;
 begin
   T := Theme();
   St := States();
   S := T.Metric(mtCheckSize);
   Box := RectF(0, (Bounds.Height - S) / 2, S, S);
-  C := Box.Center();
-  if FChecked then
-  begin
-    ACanvas.FillEllipse(Box, PaintSolid(T.ColorFor(crAccent, StyleClass, St)));
-    ACanvas.FillEllipse(RectF(C.X - S / 5, C.Y - S / 5, 2 * S / 5, 2 * S / 5), PaintSolid(T.Color(crOnAccent)));
-  end
-  else
-  begin
-    ACanvas.FillEllipse(Box, PaintSolid(T.ColorFor(crControl, StyleClass, St)));
-    StrokeEllipseOn(ACanvas, Box.Inflate(-0.5, -0.5), PaintSolid(T.ColorFor(crBorderStrong, StyleClass, St)),
-      StrokeStyle(1));
-  end;
-  if wsFocusVisible in St then
-    T.PaintFocusRing(ACanvas, Box, S / 2);
+  T.PaintRadioButton(ACanvas, Box, FChecked, StyleClass, St);
   if FLine = nil then
     FLine := TTextLine.Create(T.Font(tsBody), FText);
   FLine.DrawAt(ACanvas, PointF(S + 8, (Bounds.Height - FLine.Height()) / 2),
@@ -380,26 +357,11 @@ begin
   Toggled.Emit(FChecked);
 end;
 
-procedure TToggleButton.Paint(ACanvas: ICanvas);
-var
-  T: TTheme;
-  R: TRectF;
-  L: TTextLine;
+function TToggleButton.PaintStates(): TWidgetStates;
 begin
-  if not FChecked then
-  begin
-    inherited Paint(ACanvas);
-    Exit;
-  end;
-  T := Theme();
-  R := LocalRect();
-  ACanvas.FillRoundRect(R, TCornerRadii.Uniform(T.Metric(mtCornerRadius)),
-    PaintSolid(T.ColorFor(crAccent, StyleClass, States())));
-  if wsFocusVisible in States() then
-    T.PaintFocusRing(ACanvas, R, T.Metric(mtCornerRadius));
-  L := TTextLine.Create(T.Font(tsBody), Text);
-  L.DrawAt(ACanvas, PointF((R.Width - L.Width()) / 2, (R.Height - L.Height()) / 2),
-    PaintSolid(T.Color(crOnAccent)));
+  Result := States();
+  if FChecked then
+    Result := Result + [wsChecked];
 end;
 
 function TToggleButton.PerformAction(AAction: TSemanticAction): Boolean;
@@ -497,16 +459,8 @@ begin
   St := States();
   R := TrackRect();
   X := ThumbCentre();
-  ACanvas.FillRoundRect(R, TCornerRadii.Uniform(2), PaintSolid(T.Color(crBorder)));
-  ACanvas.FillRoundRect(RectF(R.Left, R.Top, X - R.Left, R.Height), TCornerRadii.Uniform(2),
-    PaintSolid(T.ColorFor(crAccent, StyleClass, St)));
   Thumb := RectF(X - ThumbSize / 2, Bounds.Height / 2 - ThumbSize / 2, ThumbSize, ThumbSize);
-  ACanvas.DrawBoxShadow(Thumb, TCornerRadii.Uniform(ThumbSize / 2), T.Color(crShadow), 3, 0, PointF(0, 1));
-  ACanvas.FillEllipse(Thumb, PaintSolid(T.ColorFor(crSurfaceRaised, StyleClass, St)));
-  StrokeEllipseOn(ACanvas, Thumb.Inflate(-0.5, -0.5), PaintSolid(T.ColorFor(crBorderStrong, StyleClass, St)),
-    StrokeStyle(1));
-  if wsFocusVisible in St then
-    T.PaintFocusRing(ACanvas, Thumb, ThumbSize / 2);
+  T.PaintSlider(ACanvas, R, X, Thumb, StyleClass, St);
 end;
 
 function TSlider.PointerDown(const E: TPointerEvent): Boolean;
@@ -635,33 +589,8 @@ begin
 end;
 
 procedure TProgressBar.Paint(ACanvas: ICanvas);
-var
-  T: TTheme;
-  R: TRectF;
-  W: Float32;
-  I: Int;
 begin
-  T := Theme();
-  R := RectF(0, (Bounds.Height - 6) / 2, Bounds.Width, 6);
-  ACanvas.FillRoundRect(R, TCornerRadii.Uniform(3), PaintSolid(T.Color(crBorder)));
-  if FIndeterminate then
-  begin
-    { Static stripes: the toolkit does not animate it yet. }
-    ACanvas.Save();
-    ACanvas.ClipRect(R);
-    I := 0;
-    while I * 12 < R.Width do
-    begin
-      ACanvas.FillRect(RectF(R.Left + I * 12, R.Top, 6, R.Height), PaintSolid(T.Color(crAccent)));
-      I := I + 1;
-    end;
-    ACanvas.Restore();
-    Exit;
-  end;
-  W := Float32(FValue) * R.Width;
-  if W > 0 then
-    ACanvas.FillRoundRect(RectF(R.Left, R.Top, W, R.Height), TCornerRadii.Uniform(3),
-      PaintSolid(T.Color(crAccent)));
+  Theme().PaintProgressBar(ACanvas, LocalRect(), FValue, FIndeterminate);
 end;
 
 procedure TProgressBar.Describe(ANode: TSemanticNode);
@@ -755,30 +684,9 @@ begin
 end;
 
 procedure TSpinEdit.Paint(ACanvas: ICanvas);
-var
-  T: TTheme;
-  B: TRectF;
-  P: TPath;
-  CX, MidY: Float32;
-  Ink: TPaint;
 begin
   inherited Paint(ACanvas);
-  T := Theme();
-  B := ButtonsRect();
-  ACanvas.FillRect(RectF(B.Left, B.Top, 1, B.Height), PaintSolid(T.Color(crBorder)));
-  CX := B.Left + B.Width / 2 + 0.5;
-  MidY := B.Top + B.Height / 2;
-  Ink := PaintSolid(T.ColorFor(crTextSecondary, StyleClass, States()));
-  P := TPath.Create();
-  P.MoveTo(CX - 4, MidY - 3);
-  P.LineTo(CX + 4, MidY - 3);
-  P.LineTo(CX, MidY - 7);
-  P.Close();
-  P.MoveTo(CX - 4, MidY + 3);
-  P.LineTo(CX, MidY + 7);
-  P.LineTo(CX + 4, MidY + 3);
-  P.Close();
-  ACanvas.FillPath(P, Ink, frNonZero);
+  Theme().PaintSpinButtons(ACanvas, ButtonsRect(), StyleClass, States());
 end;
 
 function TSpinEdit.PointerDown(const E: TPointerEvent): Boolean;
@@ -920,17 +828,8 @@ begin
 end;
 
 procedure TGroupBox.Paint(ACanvas: ICanvas);
-var
-  T: TTheme;
-  R: TRectF;
-  H: Float32;
 begin
-  T := Theme();
-  H := TitleHeight();
-  R := RectF(0.5, H + 2.5, Bounds.Width - 1, Bounds.Height - H - 3);
-  ACanvas.StrokeRoundRect(R, TCornerRadii.Uniform(T.Metric(mtCornerRadius)), PaintSolid(T.Color(crBorder)),
-    StrokeStyle(1));
-  FLine.DrawAt(ACanvas, PointF(2, 0), PaintSolid(T.ColorFor(crText, StyleClass, States())));
+  Theme().PaintGroupBox(ACanvas, LocalRect(), TitleHeight(), FLine, StyleClass, States());
 end;
 
 procedure TGroupBox.Describe(ANode: TSemanticNode);
@@ -963,10 +862,7 @@ end;
 
 procedure TSeparator.Paint(ACanvas: ICanvas);
 begin
-  if FOrientation = orHorizontal then
-    ACanvas.FillRect(RectF(0, FloorI(Bounds.Height / 2), Bounds.Width, 1), PaintSolid(Theme().Color(crBorder)))
-  else
-    ACanvas.FillRect(RectF(FloorI(Bounds.Width / 2), 0, 1, Bounds.Height), PaintSolid(Theme().Color(crBorder)));
+  Theme().PaintSeparator(ACanvas, LocalRect(), FOrientation = orVertical);
 end;
 
 procedure TSeparator.Describe(ANode: TSemanticNode);
@@ -1019,12 +915,8 @@ begin
 end;
 
 procedure TStatusBar.Paint(ACanvas: ICanvas);
-var
-  T: TTheme;
 begin
-  T := Theme();
-  ACanvas.FillRect(LocalRect(), PaintSolid(T.Color(crSurface)));
-  ACanvas.FillRect(RectF(0, 0, Bounds.Width, 1), PaintSolid(T.Color(crBorder)));
+  Theme().PaintBar(ACanvas, LocalRect(), bkStatusBar);
 end;
 
 procedure TStatusBar.Describe(ANode: TSemanticNode);

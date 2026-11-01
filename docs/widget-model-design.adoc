@@ -267,6 +267,93 @@ Widgets report a state set (hover, pressed, focused, focus-visible,
 disabled, checked, selected, invalid).  Painters and token lookups take the
 state set, so state styling lives in the theme.
 
+=== Painters
+
+A *part* is a piece of chrome that more than one look would draw
+differently: a button face, a check box indicator, a tab, a menu row.  Each
+part has one painter, a virtual method of `TTheme`.  A widget computes its
+layout (where the part goes, how large it is, where its label sits) and
+calls the painter with that geometry, its state set and its style class;
+the painter decides every colour, radius, border, shadow and glyph.
+Widgets keep drawing their *content* themselves (text in an editor, cells
+in a table, a video frame, a colour wheel), using colour tokens.
+
+[cols="1,2,2", options="header"]
+|===
+| Painter | Used by | Inputs besides canvas, rectangle and states
+
+| `PaintFocusRing` | every focusable part | corner radius
+| `PaintButton` | `TButton`, `TToggleButton` (latched when `wsChecked`) | style class, label
+| `PaintToolButton` | `TToolButton` | label
+| `PaintCheckBox`, `PaintCheckMark` | `TCheckBox`, checked menu items | checked, style class; mark colour
+| `PaintRadioButton` | `TRadioButton` | checked, style class
+| `PaintSlider` | `TSlider` | track rectangle, thumb centre and size, style class
+| `PaintProgressBar` | `TProgressBar` | value, indeterminate
+| `PaintTextFieldFrame` | `TEdit`, `TMemo`, `TSpinEdit` | style class
+| `PaintSpinButtons` | `TSpinEdit` | style class
+| `PaintComboBox` | `TComboBox` | style class, label
+| `PaintGroupBox` | `TGroupBox` | title, title height, style class
+| `PaintSeparator` | `TSeparator` | orientation
+| `PaintBar` | `TToolBar`, `TMenuBar`, `TStatusBar` | bar kind (decides the border edge)
+| `PaintMenuBarItem` | `TMenuBar` titles | open, label, padding
+| `PaintMenuItem` | `TMenuPopup` rows | text, shortcut, separator, enabled, highlighted, checked, submenu, column widths
+| `PaintPopupFrame` | `TPopup` (menus, combo lists, dialogs) | none
+| `PaintTooltip` | `TTooltipPopup` | label
+| `PaintTabPane`, `PaintTab` | `TTabControl` | selected, label, padding
+| `PaintSplitterHandle` | `TSplitter` | orientation, active, handle size
+| `PaintScrollThumb` | `TScrollArea` overlay bars | active
+| `PaintViewBackground`, `PaintViewBorder`, `PaintViewScrollThumb` | list, tree and table views | none
+| `PaintRowBackground`, `RowTextColor` | list, tree and table rows | selected, view focused, current row with focus visible
+| `PaintDisclosure` | `TTreeView` | expanded, colour
+| `PaintHeaderBackground`, `PaintHeaderCell` | `TTableView` | title, sort state
+|===
+
+A look is a `TTheme` descendant that sets its tokens in its constructor and
+overrides only the painters it draws differently; everything else falls
+back to the default theme's painters.  An application selects a theme with
+`SetCurrentTheme`.  The `Dark` property and style classes work the same way
+in every theme.
+
+==== Decision
+
+Painters are virtual methods of `TTheme`, one per part, with typed
+parameters.
+
+==== Alternatives rejected
+
+* *A painter interface separate from the token object.*  Two objects would
+  have to be kept in step (a high-contrast look changes both colours and
+  painters), and every widget would need both.
+* *A registry of painters keyed by part name.*  Each part's inputs differ,
+  so a generic signature would lose type checking and push casts into every
+  painter.
+* *Closures per part.*  Overriding three parts would mean assigning three
+  fields after construction, and a look could not call the default painter
+  it refines (`inherited`).
+
+==== Rationale
+
+The fpGUI objection (D12, above) was to looks that each re-implement all
+drawing.  Here the default theme is the base class: a look that changes
+one part overrides one method, and the compiler checks that its signature
+matches.  The cost of adding a widget is one painter in the default theme,
+plus overrides only in looks that need them.
+
+=== High contrast
+
+`THighContrastTheme` is the first look besides the default, and the
+toolkit's own proof that the painter set is complete.  It replaces the
+colour tokens (black on white, white on black in its dark variant) and
+overrides the painters whose default look relies on subtle fills, soft
+shadows or translucent colours: control frames gain solid, wider borders,
+indicators are outlined, the focus ring is opaque and offset from the
+control, progress and slider tracks are outlined, and scroll thumbs are
+opaque.  No information is carried by colour alone: the selected tab and
+the highlighted menu row also change shape, not only colour.
+
+Selecting it automatically from the system's high-contrast setting belongs
+with live system integration (below) and is not part of the first version.
+
 === Light, dark and system integration
 
 Each theme provides light and dark variants.  The toolkit follows the

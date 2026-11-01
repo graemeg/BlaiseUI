@@ -145,17 +145,11 @@ end;
 procedure TScrollArea.PaintOverlay(ACanvas: ICanvas);
 var
   R: TRectF;
-  C: TColor;
 begin
   R := ThumbRect();
   if R.IsEmpty() then
     Exit;
-  C := Theme().Color(crTextSecondary);
-  if FDraggingBar or (wfHover in Flags) then
-    C := C.WithAlpha(170)
-  else
-    C := C.WithAlpha(110);
-  ACanvas.FillRoundRect(R, TCornerRadii.Uniform(R.Width / 2), PaintSolid(C));
+  Theme().PaintScrollThumb(ACanvas, R, FDraggingBar or (wfHover in Flags));
 end;
 
 function TScrollArea.Wheel(const E: TWheelEvent): Boolean;

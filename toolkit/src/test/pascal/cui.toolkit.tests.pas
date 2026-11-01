@@ -14,7 +14,7 @@ uses
   blaise.testing, SysUtils,
   cui.core.geometry, cui.core.colour,
   cui.platform.events,
-  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command;
+  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.theme.highcontrast, cui.toolkit.command;
 
 type
   TToolkitTests = class(TTestCase)
@@ -26,6 +26,8 @@ type
     procedure TestConstraints;
     procedure TestSemanticFindAndDump;
     procedure TestThemeStyleClassAndStates;
+    procedure TestStyleColorPerAppearance;
+    procedure TestHighContrastTokens;
   end;
 
 implementation
@@ -118,6 +120,103 @@ begin
   AssertEquals('disabled text', T.Color(crTextDisabled).ToHex(), T.ColorFor(crText, '', [wsDisabled]).ToHex());
   T.Dark := True;
   AssertEquals('#1c1d21ff', T.Color(crWindow).ToHex());
+end;
+
+{ A style-class colour can differ between light and dark; the one-colour
+  form applies to both. }
+procedure TToolkitTests.TestStyleColorPerAppearance;
+var
+  T: TTheme;
+begin
+  T := TTheme.Create();
+  T.SetStyleColor('brand', crControl, TColor.FromHex('#112233'), TColor.FromHex('#445566'));
+  T.SetStyleColor('plain', crControl, TColor.FromHex('#778899'));
+  AssertEquals('light', '#112233ff', T.ColorFor(crControl, 'brand', []).ToHex());
+  AssertEquals('one colour, light', '#778899ff', T.ColorFor(crControl, 'plain', []).ToHex());
+  T.Dark := True;
+  AssertEquals('dark', '#445566ff', T.ColorFor(crControl, 'brand', []).ToHex());
+  AssertEquals('one colour, dark', '#778899ff', T.ColorFor(crControl, 'plain', []).ToHex());
+  T.SetStyleColor('brand', crControl, TColor.FromHex('#000001'));
+  AssertEquals('replacing clears the dark colour', '#000001ff', T.ColorFor(crControl, 'brand', []).ToHex());
+end;
+
+{ X^2.4 for 0 <= X <= 1, from square roots: 2.4 = 2 + 1/4 + 1/8 + 1/64 +
+  1/128 + ... (the omitted terms change the result by under 0.1%). }
+function Pow24(X: Float64): Float64;
+var
+  S2, S4, S8, S16, S32, S64, S128: Float64;
+begin
+  S2 := Sqrt(X);
+  S4 := Sqrt(S2);
+  S8 := Sqrt(S4);
+  S16 := Sqrt(S8);
+  S32 := Sqrt(S16);
+  S64 := Sqrt(S32);
+  S128 := Sqrt(S64);
+  Result := X * X * S4 * S8 * S64 * S128;
+end;
+
+{ An sRGB channel's linear value (WCAG 2 relative luminance). }
+function Channel(AValue: UInt8): Float64;
+var
+  C: Float64;
+begin
+  C := AValue / 255;
+  if C <= 0.03928 then
+    Result := C / 12.92
+  else
+    Result := Pow24((C + 0.055) / 1.055);
+end;
+
+function Luminance(const C: TColor): Float64;
+begin
+  Result := 0.2126 * Channel(C.R) + 0.7152 * Channel(C.G) + 0.0722 * Channel(C.B);
+end;
+
+{ WCAG contrast ratio of two opaque colours. }
+function Contrast(const A, B: TColor): Float64;
+var
+  LA, LB: Float64;
+begin
+  LA := Luminance(A) + 0.05;
+  LB := Luminance(B) + 0.05;
+  if LA > LB then
+    Result := LA / LB
+  else
+    Result := LB / LA;
+end;
+
+{ The high-contrast theme meets WCAG AAA (7:1) for text and for text on the
+  accent, in light and dark; it draws no shadows and wider borders; and its
+  style classes follow the appearance. }
+procedure TToolkitTests.TestHighContrastTokens;
+var
+  T: THighContrastTheme;
+  I: Int;
+  Mode: string;
+begin
+  T := THighContrastTheme.Create();
+  for I := 0 to 1 do
+  begin
+    T.Dark := I = 1;
+    if T.Dark then Mode := 'dark ' else Mode := 'light ';
+    AssertTrue(Mode + 'text on window', Contrast(T.Color(crText), T.Color(crWindow)) >= 7);
+    AssertTrue(Mode + 'text on surface', Contrast(T.Color(crText), T.Color(crSurface)) >= 7);
+    AssertTrue(Mode + 'text on control', Contrast(T.Color(crText), T.Color(crControl)) >= 7);
+    AssertTrue(Mode + 'text on accent', Contrast(T.Color(crOnAccent), T.Color(crAccent)) >= 7);
+    AssertTrue(Mode + 'selection text', Contrast(T.Color(crSelectionText), T.Color(crSelection)) >= 7);
+    AssertTrue(Mode + 'primary label', Contrast(T.ColorFor(crText, 'primary', []),
+      T.ColorFor(crControl, 'primary', [])) >= 7);
+    AssertTrue(Mode + 'danger label', Contrast(T.ColorFor(crText, 'danger', []),
+      T.ColorFor(crControl, 'danger', [])) >= 7);
+    AssertTrue(Mode + 'border against window', Contrast(T.Color(crBorder), T.Color(crWindow)) >= 7);
+    AssertTrue(Mode + 'disabled text still legible',
+      Contrast(T.Color(crTextDisabled), T.Color(crWindow)) >= 4.5);
+    AssertEquals(Mode + 'no shadow', 0, Int(T.Color(crShadow).A));
+  end;
+  AssertTrue('wider borders', T.Metric(mtBorderWidth) >= 2);
+  AssertEquals('same control height as the default theme', TTheme.Create().Metric(mtControlHeight),
+    T.Metric(mtControlHeight), 0);
 end;
 
 initialization

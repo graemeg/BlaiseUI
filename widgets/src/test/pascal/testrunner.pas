@@ -24,6 +24,7 @@ uses
   cui.widgets.codeedit.tests,
   cui.widgets.atspi.tests,
   cui.widgets.media.tests,
+  cui.widgets.theme.tests,
   cui.toolkit.gpu;
 
 begin

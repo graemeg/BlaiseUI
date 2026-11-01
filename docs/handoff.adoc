@@ -187,8 +187,11 @@ Working on `master` without interruption, as asked:
   `text-design.adoc`.
 | M7 | Done: in-window popup layer (D28), value controls, menus and menu
   bar, combo box, tooltips, toolbar, tabs, splitter, list/tree/table
-  views, dialogs, `TCodeEditor`; `examples/ide` (Mini IDE).  Missing:
-  `TImageView`, `TScrollBar`, `TWindowFrame`, macOS global menu bar.
+  views, dialogs, `TCodeEditor`; `examples/ide` (Mini IDE).  Theming
+  (D12) draws every standard part through overridable `TTheme` painters,
+  and `THighContrastTheme` is the first alternative look (2026-11-01).
+  Missing: `TImageView`, `TScrollBar`, `TWindowFrame`, macOS global menu
+  bar.
 | M8 | Done in code: pure-Blaise D-Bus client, AT-SPI2 bridge (tested over a
   real bus, checked with gdbus), NSAccessibility bridge (cross-compiled).
   Not yet tried with Orca or VoiceOver; see "Implementation status" in

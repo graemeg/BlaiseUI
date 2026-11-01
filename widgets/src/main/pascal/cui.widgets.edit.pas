@@ -612,26 +612,8 @@ begin
 end;
 
 procedure TTextEditor.PaintFrame(ACanvas: ICanvas);
-var
-  T: TTheme;
-  R: TRectF;
-  St: TWidgetStates;
-  BW: Float32;
 begin
-  T := Theme();
-  St := States();
-  R := LocalRect();
-  BW := T.Metric(mtBorderWidth);
-  ACanvas.FillRoundRect(R, TCornerRadii.Uniform(T.Metric(mtCornerRadius)),
-    PaintSolid(T.ColorFor(crSurface, StyleClass, St)));
-  if wsFocused in St then
-    ACanvas.StrokeRoundRect(R.Inflate(-BW, -BW), TCornerRadii.Uniform(T.Metric(mtCornerRadius) - BW),
-      PaintSolid(T.Color(crAccent)), StrokeStyle(2 * BW))
-  else
-    ACanvas.StrokeRoundRect(R.Inflate(-BW / 2, -BW / 2), TCornerRadii.Uniform(T.Metric(mtCornerRadius) - BW / 2),
-      PaintSolid(T.ColorFor(crBorderStrong, StyleClass, St)), StrokeStyle(BW));
-  if wsFocusVisible in St then
-    T.PaintFocusRing(ACanvas, R, T.Metric(mtCornerRadius));
+  Theme().PaintTextFieldFrame(ACanvas, LocalRect(), StyleClass, States());
 end;
 
 procedure TTextEditor.PaintText(ACanvas: ICanvas);

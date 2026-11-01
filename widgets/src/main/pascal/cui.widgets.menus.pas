@@ -363,12 +363,8 @@ var
   T: TTheme;
   I: Int;
   It: TMenuItem;
-  R: TRectF;
-  Ink: TColor;
-  L: TTextLine;
-  P: TPath;
+  Row: TMenuRowPaint;
   Mac: Boolean;
-  SC: string;
 begin
   inherited Paint(ACanvas);
   T := Theme();
@@ -376,40 +372,18 @@ begin
   for I := 0 to FMenu.Count() - 1 do
   begin
     It := FMenu.Item(I);
-    R := RowRect(I);
-    if It.IsSeparator then
-    begin
-      ACanvas.FillRect(RectF(R.Left + 4, R.Top + 4, R.Width - 8, 1), PaintSolid(T.Color(crBorder)));
-      Continue;
-    end;
-    if It.IsEnabled() then
-      Ink := T.Color(crText)
-    else
-      Ink := T.Color(crTextDisabled);
-    if (I = FHighlight) and It.IsEnabled() then
-    begin
-      ACanvas.FillRoundRect(R, TCornerRadii.Uniform(4), PaintSolid(T.Color(crAccent)));
-      Ink := T.Color(crOnAccent);
-    end;
-    if It.IsChecked() then
-      T.PaintCheckMark(ACanvas, RectF(R.Left + 4, R.Top + (R.Height - 14) / 2, 14, 14), Ink);
-    L := TTextLine.Create(T.Font(tsBody), It.Text());
-    L.DrawAt(ACanvas, PointF(R.Left + CheckColumn, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
-    SC := It.ShortcutText(Mac);
-    if SC <> '' then
-    begin
-      L := TTextLine.Create(T.Font(tsBody), SC);
-      L.DrawAt(ACanvas, PointF(R.Right() - ArrowColumn - L.Width(), R.Top + (R.Height - L.Height()) / 2),
-        PaintSolid(TColor.Create(Ink.R, Ink.G, Ink.B, 170)));
-    end;
-    if It.SubMenu <> nil then
-    begin
-      P := TPath.Create();
-      P.MoveTo(R.Right() - 12, R.Top + R.Height / 2 - 4);
-      P.LineTo(R.Right() - 8, R.Top + R.Height / 2);
-      P.LineTo(R.Right() - 12, R.Top + R.Height / 2 + 4);
-      ACanvas.StrokePath(P, PaintSolid(Ink), StrokeStyle(1.5));
-    end;
+    Row.IsSeparator := It.IsSeparator;
+    Row.Enabled := It.IsEnabled();
+    Row.Highlighted := I = FHighlight;
+    Row.Checked := It.IsChecked();
+    Row.HasSubMenu := It.SubMenu <> nil;
+    Row.Text := It.Text();
+    Row.Shortcut := '';
+    if not It.IsSeparator then
+      Row.Shortcut := It.ShortcutText(Mac);
+    Row.CheckColumn := CheckColumn;
+    Row.ArrowColumn := ArrowColumn;
+    T.PaintMenuItem(ACanvas, RowRect(I), Row);
   end;
 end;
 
@@ -726,24 +700,11 @@ procedure TMenuBar.Paint(ACanvas: ICanvas);
 var
   T: TTheme;
   I: Int;
-  R: TRectF;
-  Ink: TColor;
 begin
   T := Theme();
-  ACanvas.FillRect(LocalRect(), PaintSolid(T.Color(crSurface)));
-  ACanvas.FillRect(RectF(0, Bounds.Height - 1, Bounds.Width, 1), PaintSolid(T.Color(crBorder)));
+  T.PaintBar(ACanvas, LocalRect(), bkMenuBar);
   for I := 0 to FMenus.Count - 1 do
-  begin
-    R := TitleRect(I);
-    Ink := T.Color(crText);
-    if I = FOpen then
-    begin
-      ACanvas.FillRoundRect(R, TCornerRadii.Uniform(4), PaintSolid(T.Color(crAccent)));
-      Ink := T.Color(crOnAccent);
-    end;
-    FTitles[I].DrawAt(ACanvas, PointF(R.Left + TitlePadding, R.Top + (R.Height - FTitles[I].Height()) / 2),
-      PaintSolid(Ink));
-  end;
+    T.PaintMenuBarItem(ACanvas, TitleRect(I), I = FOpen, FTitles[I], TitlePadding);
 end;
 
 procedure TMenuBar.PopupClosed();
@@ -969,22 +930,9 @@ end;
 procedure TComboBox.Paint(ACanvas: ICanvas);
 var
   T: TTheme;
-  R: TRectF;
-  L: TTextLine;
-  P: TPath;
-  Ink: TColor;
 begin
   T := Theme();
-  R := LocalRect();
-  T.PaintControlFrame(ACanvas, R, StyleClass, States());
-  Ink := T.ColorFor(crText, StyleClass, States());
-  L := TTextLine.Create(T.Font(tsBody), SelectedText());
-  L.DrawAt(ACanvas, PointF(T.Metric(mtPadding) + 2, (R.Height - L.Height()) / 2), PaintSolid(Ink));
-  P := TPath.Create();
-  P.MoveTo(R.Right() - 20, R.Height / 2 - 2);
-  P.LineTo(R.Right() - 16, R.Height / 2 + 2);
-  P.LineTo(R.Right() - 12, R.Height / 2 - 2);
-  ACanvas.StrokePath(P, PaintSolid(Ink), StrokeStyle(1.5));
+  T.PaintComboBox(ACanvas, LocalRect(), StyleClass, States(), TTextLine.Create(T.Font(tsBody), SelectedText()));
 end;
 
 function TComboBox.SelectAction(AIndex: Int): TProc;

@@ -192,7 +192,10 @@ Accessibility is not only screen readers.  The toolkit also guarantees:
 * every control is operable from the keyboard, with a visible focus ring;
 * the system's text-size setting scales the theme's typography;
 * the reduced-motion setting disables non-essential animation;
-* high-contrast mode switches to a high-contrast theme variant;
+* high-contrast mode switches to a high-contrast theme variant
+  (`THighContrastTheme`, light and dark, WCAG AAA contrast; it exists and
+  is selected with `SetCurrentTheme`, but is not yet chosen automatically
+  from the system setting);
 * no information is conveyed by colour alone in the built-in widgets.
 
 == Testing

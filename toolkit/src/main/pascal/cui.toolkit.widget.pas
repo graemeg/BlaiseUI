@@ -882,18 +882,8 @@ begin
 end;
 
 procedure TPopup.Paint(ACanvas: ICanvas);
-var
-  T: TTheme;
-  R: TRectF;
-  Radius: Float32;
 begin
-  T := Theme();
-  R := LocalRect();
-  Radius := T.Metric(mtCornerRadius);
-  ACanvas.DrawBoxShadow(R, TCornerRadii.Uniform(Radius), T.Color(crShadow), 12, 0, PointF(0, 4));
-  ACanvas.FillRoundRect(R, TCornerRadii.Uniform(Radius), PaintSolid(T.Color(crSurfaceRaised)));
-  ACanvas.StrokeRoundRect(R.Inflate(-0.5, -0.5), TCornerRadii.Uniform(Radius - 0.5),
-    PaintSolid(T.Color(crBorder)), StrokeStyle(1));
+  Theme().PaintPopupFrame(ACanvas, LocalRect());
 end;
 
 function TPopup.KeyDown(const E: TKeyEvent): Boolean;
@@ -946,15 +936,8 @@ begin
 end;
 
 procedure TTooltipPopup.Paint(ACanvas: ICanvas);
-var
-  T: TTheme;
-  R: TRectF;
 begin
-  T := Theme();
-  R := LocalRect();
-  ACanvas.DrawBoxShadow(R, TCornerRadii.Uniform(4), T.Color(crShadow), 6, 0, PointF(0, 2));
-  ACanvas.FillRoundRect(R, TCornerRadii.Uniform(4), PaintSolid(T.Color(crText)));
-  FLine.DrawAt(ACanvas, PointF(8, 4), PaintSolid(T.Color(crWindow)));
+  Theme().PaintTooltip(ACanvas, LocalRect(), FLine);
 end;
 
 procedure TTooltipPopup.Describe(ANode: TSemanticNode);

@@ -674,10 +674,7 @@ var
   Ink: TColor;
 begin
   T := Theme();
-  if ASelected and HasFocus() then
-    Ink := T.Color(crOnAccent)
-  else
-    Ink := T.Color(crText);
+  Ink := T.RowTextColor(ASelected, HasFocus());
   L := TTextLine.Create(T.Font(tsBody), RowText(ARow));
   L.DrawAt(ACanvas, PointF(R.Left + 8, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
 end;
@@ -843,7 +840,7 @@ var
   W: Float32;
 begin
   T := Theme();
-  ACanvas.FillRect(LocalRect(), PaintSolid(T.Color(crSurface)));
+  T.PaintViewBackground(ACanvas, LocalRect());
   Body := RectF(0, HeaderHeight(), Bounds.Width, Bounds.Height - HeaderHeight());
   W := MaxF(Bounds.Width, ContentWidth());
   ACanvas.Save();
@@ -858,15 +855,7 @@ begin
     R := RectF(0, HeaderHeight() + I * RowHeight() - FScrollY, W, RowHeight());
     Vis := RectF(FScrollX, R.Top, Bounds.Width, RowHeight());
     Sel := FSelection.IsSelected(I);
-    if Sel then
-    begin
-      if HasFocus() then
-        ACanvas.FillRect(Vis, PaintSolid(T.Color(crAccent)))
-      else
-        ACanvas.FillRect(Vis, PaintSolid(T.Color(crSelection)));
-    end;
-    if (I = FSelection.Current) and (wsFocusVisible in States()) then
-      ACanvas.StrokeRect(Vis.Inflate(-1.5, -1.5), PaintSolid(T.Color(crFocusRing)), StrokeStyle(1));
+    T.PaintRowBackground(ACanvas, Vis, Sel, HasFocus(), (I = FSelection.Current) and (wsFocusVisible in States()));
     PaintRow(ACanvas, I, R, Sel);
   end;
   ACanvas.Restore();
@@ -876,11 +865,11 @@ begin
   ACanvas.Restore();
   Thumb := VThumbRect();
   if Thumb.Height > 0 then
-    ACanvas.FillRoundRect(Thumb, TCornerRadii.Uniform(BarWidth / 2), PaintSolid(T.Color(crBorderStrong)));
+    T.PaintViewScrollThumb(ACanvas, Thumb, BarWidth / 2);
   Thumb := HThumbRect();
   if Thumb.Width > 0 then
-    ACanvas.FillRoundRect(Thumb, TCornerRadii.Uniform(BarWidth / 2), PaintSolid(T.Color(crBorderStrong)));
-  ACanvas.StrokeRect(LocalRect().Inflate(-0.5, -0.5), PaintSolid(T.Color(crBorder)), StrokeStyle(1));
+    T.PaintViewScrollThumb(ACanvas, Thumb, BarWidth / 2);
+  T.PaintViewBorder(ACanvas, LocalRect());
 end;
 
 function TRowView.PointerDown(const E: TPointerEvent): Boolean;
@@ -1242,7 +1231,6 @@ var
   T: TTheme;
   It: TTreeItem;
   X, CY: Float32;
-  P: TPath;
   L: TTextLine;
   Ink: TColor;
 begin
@@ -1250,28 +1238,9 @@ begin
   It := FRows[ARow];
   X := R.Left + 4 + It.Depth() * Indent;
   CY := R.Top + R.Height / 2;
-  if ASelected and HasFocus() then
-    Ink := T.Color(crOnAccent)
-  else
-    Ink := T.Color(crText);
+  Ink := T.RowTextColor(ASelected, HasFocus());
   if It.FChildren.Count > 0 then
-  begin
-    P := TPath.Create();
-    if It.FExpanded then
-    begin
-      P.MoveTo(X + 3, CY - 2);
-      P.LineTo(X + 11, CY - 2);
-      P.LineTo(X + 7, CY + 3);
-    end
-    else
-    begin
-      P.MoveTo(X + 5, CY - 4);
-      P.LineTo(X + 10, CY);
-      P.LineTo(X + 5, CY + 4);
-    end;
-    P.Close();
-    ACanvas.FillPath(P, PaintSolid(Ink), frNonZero);
-  end;
+    T.PaintDisclosure(ACanvas, X, CY, It.FExpanded, Ink);
   L := TTextLine.Create(T.Font(tsBody), It.FText);
   L.DrawAt(ACanvas, PointF(X + 16, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
 end;
@@ -1581,49 +1550,26 @@ procedure TTableView.PaintHeader(ACanvas: ICanvas);
 var
   T: TTheme;
   I: Int;
-  X, AX, CY: Float32;
-  P: TPath;
-  L: TTextLine;
-  Title: string;
+  Sort: TSortIndicator;
 begin
   T := Theme();
   { The header paints in content coordinates; its background covers the
     part on screen. }
-  ACanvas.FillRect(RectF(ScrollX, 0, Bounds.Width, TableHeaderHeight), PaintSolid(T.Color(crWindow)));
-  ACanvas.FillRect(RectF(ScrollX, TableHeaderHeight - 1, Bounds.Width, 1), PaintSolid(T.Color(crBorder)));
+  T.PaintHeaderBackground(ACanvas, RectF(ScrollX, 0, Bounds.Width, TableHeaderHeight));
   if FModel = nil then
     Exit;
   for I := 0 to FModel.ColumnCount() - 1 do
   begin
-    X := ColumnLeft(I);
-    Title := FModel.ColumnTitle(I);
-    L := TTextLine.Create(T.Font(tsBodyStrong), Title);
-    ACanvas.Save();
-    ACanvas.ClipRect(RectF(X, 0, FWidths[I] - 1, TableHeaderHeight));
-    L.DrawAt(ACanvas, PointF(X + 8, (TableHeaderHeight - L.Height()) / 2), PaintSolid(T.Color(crText)));
+    Sort := siNone;
     if I = FSortColumn then
     begin
-      { The sort direction as a small triangle after the title. }
-      P := TPath.Create();
-      AX := X + 8 + L.Width() + 8;
-      CY := TableHeaderHeight / 2;
       if FSortAscending then
-      begin
-        P.MoveTo(AX, CY + 2);
-        P.LineTo(AX + 8, CY + 2);
-        P.LineTo(AX + 4, CY - 3);
-      end
+        Sort := siAscending
       else
-      begin
-        P.MoveTo(AX, CY - 2);
-        P.LineTo(AX + 8, CY - 2);
-        P.LineTo(AX + 4, CY + 3);
-      end;
-      P.Close();
-      ACanvas.FillPath(P, PaintSolid(T.Color(crTextSecondary)), frNonZero);
+        Sort := siDescending;
     end;
-    ACanvas.Restore();
-    ACanvas.FillRect(RectF(X + FWidths[I] - 1, 4, 1, TableHeaderHeight - 8), PaintSolid(T.Color(crBorder)));
+    T.PaintHeaderCell(ACanvas, ColumnLeft(I), FWidths[I], TableHeaderHeight,
+      TTextLine.Create(T.Font(tsBodyStrong), FModel.ColumnTitle(I)), Sort);
   end;
 end;
 
@@ -1636,10 +1582,7 @@ var
   Ink: TColor;
 begin
   T := Theme();
-  if ASelected and HasFocus() then
-    Ink := T.Color(crOnAccent)
-  else
-    Ink := T.Color(crText);
+  Ink := T.RowTextColor(ASelected, HasFocus());
   for I := 0 to FModel.ColumnCount() - 1 do
   begin
     X := ColumnLeft(I);

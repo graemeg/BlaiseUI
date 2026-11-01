@@ -327,7 +327,7 @@ Each decision is detailed in the subsystem document named.
 | D9 | No nested event loops; modal dialogs complete asynchronously. | link:platform-design.adoc[Platform Backends]
 | D10 | Parents own children strongly; every back reference is `[Weak]`; there is no separate owner. | link:widget-model-design.adoc[Widget Model]
 | D11 | Typed signals replace `OnXxx` properties; window teardown disconnects them. | link:widget-model-design.adoc[Widget Model]
-| D12 | Theming is data (tokens) plus painters, not subclassing. | link:widget-model-design.adoc[Widget Model]
+| D12 | Theming is data (tokens) plus one overridable painter per part; a look overrides only the parts it changes. | link:widget-model-design.adoc[Widget Model]
 | D13 | A two-pass measure/arrange layout protocol underlies every layout. | link:layout-design.adoc[Layout]
 | D14 | Every widget contributes to a semantic tree from day one. | link:accessibility-design.adoc[Accessibility]
 | D15 | The headless backend is built first; the software renderer is deterministic across platforms; golden images are compared exactly. | link:testing-design.adoc[Testing]

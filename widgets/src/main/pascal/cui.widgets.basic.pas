@@ -59,6 +59,11 @@ type
     procedure SetCommand(AValue: TCommand);
     procedure CommandChanged();
   protected
+    { The label, laid out in the body font. }
+    function Line(): TTextLine;
+    { The states the theme paints: States(), plus wsChecked for a latched
+      toggle button. }
+    function PaintStates(): TWidgetStates; virtual;
     function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
     procedure Paint(ACanvas: ICanvas); override;
     function PointerDown(const E: TPointerEvent): Boolean; override;
@@ -212,18 +217,21 @@ begin
   Result := SizeF(MaxF(FLine.Width() + 2 * (T.Metric(mtPadding) + 4), 72), T.Metric(mtControlHeight));
 end;
 
-procedure TButton.Paint(ACanvas: ICanvas);
-var
-  T: TTheme;
-  R: TRectF;
+function TButton.Line(): TTextLine;
 begin
-  T := Theme();
-  R := LocalRect();
-  T.PaintControlFrame(ACanvas, R, StyleClass, States());
   if FLine = nil then
-    FLine := TTextLine.Create(T.Font(tsBody), FText);
-  FLine.DrawAt(ACanvas, PointF((R.Width - FLine.Width()) / 2, (R.Height - FLine.Height()) / 2),
-    PaintSolid(T.ColorFor(crText, StyleClass, States())));
+    FLine := TTextLine.Create(Theme().Font(tsBody), FText);
+  Result := FLine;
+end;
+
+function TButton.PaintStates(): TWidgetStates;
+begin
+  Result := States();
+end;
+
+procedure TButton.Paint(ACanvas: ICanvas);
+begin
+  Theme().PaintButton(ACanvas, LocalRect(), StyleClass, PaintStates(), Line());
 end;
 
 function TButton.PointerDown(const E: TPointerEvent): Boolean;
@@ -344,18 +352,7 @@ begin
   St := States();
   S := T.Metric(mtCheckSize);
   Box := RectF(0, (Bounds.Height - S) / 2, S, S);
-  if FChecked then
-    ACanvas.FillRoundRect(Box, TCornerRadii.Uniform(4), PaintSolid(T.ColorFor(crAccent, StyleClass, St)))
-  else
-  begin
-    ACanvas.FillRoundRect(Box, TCornerRadii.Uniform(4), PaintSolid(T.ColorFor(crControl, StyleClass, St)));
-    ACanvas.StrokeRoundRect(Box.Inflate(-0.5, -0.5), TCornerRadii.Uniform(3.5),
-      PaintSolid(T.ColorFor(crBorderStrong, StyleClass, St)), StrokeStyle(1));
-  end;
-  if FChecked then
-    T.PaintCheckMark(ACanvas, Box, T.Color(crOnAccent));
-  if wsFocusVisible in St then
-    T.PaintFocusRing(ACanvas, Box, 4);
+  T.PaintCheckBox(ACanvas, Box, FChecked, StyleClass, St);
   if FLine = nil then
     FLine := TTextLine.Create(T.Font(tsBody), FText);
   FLine.DrawAt(ACanvas, PointF(S + 8, (Bounds.Height - FLine.Height()) / 2),
