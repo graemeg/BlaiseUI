@@ -43,6 +43,9 @@ type
     function StrideBytes(): Int32;
     function SameContent(AOther: TPixelBuffer): Boolean;
     function Clone(): TPixelBuffer;
+    { Copy every pixel, row after row, into ADest from index AOffset (which
+      must have room for Width * Height pixels). }
+    procedure CopyTo(var ADest: array of UInt32; AOffset: Int);
     { Copy ASrc's pixels into this buffer at (AX, AY), clipped. }
     procedure Blit(ASrc: TPixelBuffer; AX, AY: Int32);
     { Copy the rectangle R of ASrc (same coordinates) into this buffer. }
@@ -192,6 +195,12 @@ begin
   for Y := SY0 to SY1 - 1 do
     for X := SX0 to SX1 - 1 do
       FPixels[Int(Y + AY) * FWidth + X + AX] := ASrc.FPixels[Int(Y) * ASrc.FWidth + X];
+end;
+
+procedure TPixelBuffer.CopyTo(var ADest: array of UInt32; AOffset: Int);
+begin
+  if Length(FPixels) > 0 then
+    Move(FPixels[0], ADest[AOffset], Length(FPixels) * 4);
 end;
 
 procedure TPixelBuffer.CopyRow(ASrc: TPixelBuffer; ASrcX, ASrcY, ADstX, ADstY, ACount: Int32);

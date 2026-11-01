@@ -7,12 +7,39 @@ Issues in Blaise v0.16.0-pre (master `4dff597`) found while writing the
 toolkit.  Each entry has a minimal reproduction, its status and the
 toolkit's workaround, if any.
 
-All of them are fixed upstream as of Blaise `master` `8d80636a`
-(2026-10-31), which is the minimum compiler for the toolkit; the
-workarounds have been removed from the toolkit.  The entries are kept as a
-record, and the `.patch` files are historical: do not apply them to a
-current checkout.  The upstream entries are in `BUGS.md` in the Blaise
-repository.
+Except for the open issues listed first, all of them are fixed upstream as
+of Blaise `master` `8d80636a` (2026-10-31), which is the minimum compiler
+for the toolkit; their workarounds have been removed from the toolkit.
+The entries are kept as a record, and the `.patch` files are historical:
+do not apply them to a current checkout.  The upstream entries are in
+`BUGS.md` in the Blaise repository.
+
+== x86-64: `Move` with a dereferenced pointer argument
+
+*Status:* open (found 2026-11-01 with `8d80636a`); worked around.
+
+The x86-64 backend cannot pass a dereferenced pointer to `Move` (or, it
+seems, take the address of any dereference for an untyped parameter); the
+arm64 backend compiles it, so the code builds on macOS and fails on Linux:
+
+[source,pascal]
+----
+type
+  PU8 = ^UInt8;
+var
+  P, Q: Pointer;
+begin
+  Move(PU8(P)^, PU8(Q)^, 4);
+  { Code generation error: native backend: unsupported TAddrOfExpr form (TDerefExpr) }
+end.
+----
+
+*Workaround:* `Move` between array elements (`Move(A[I], B[J], N)`), which
+works on both targets.  `TPixelBuffer.CopyTo` copies a buffer's pixels into
+a `var` open array that way (used by `cui.graphics.gpu.frame`), and
+`cui.graphics.metal` copies raw bytes with the C library's `memcpy`.
+Pointer indexing (`P[0]`) and untyped `var` parameters, which would also
+avoid the dereference, are not part of the language.
 
 == Float32 arithmetic precision differs between x86-64 and arm64
 

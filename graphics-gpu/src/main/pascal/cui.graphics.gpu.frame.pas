@@ -220,7 +220,7 @@ begin
     SetLength(FPixels, Cap);
   end;
   if N > 0 then
-    Move(APixels.Data()^, FPixels[FPixelCount], N * 4);
+    APixels.CopyTo(FPixels, FPixelCount);
   FPixelCount := Need;
   FImages.Add(Pointer(APixels), Result);
   FKeep.Add(APixels);
