@@ -108,6 +108,8 @@ type
     constructor Create(AParent: TWidget);
     procedure AddChild(AChild: TWidget);
     procedure RemoveChild(AChild: TWidget);
+    { True when AWidget is this widget or inside it. }
+    function IsSelfOrAncestorOf(AWidget: TWidget): Boolean;
     procedure ClearChildren();
     function ChildCount(): Int;
     function Child(AIndex: Int): TWidget;
@@ -394,10 +396,37 @@ begin
     Exit;
   W := Window();
   if W <> nil then
+  begin
     W.InvalidateRect(AChild.InkBounds());
+    { Focus, pointer capture and hover must not stay on a widget that is
+      leaving the window. }
+    if AChild.IsSelfOrAncestorOf(W.FFocus) then
+      W.FocusWidget(nil, False);
+    if AChild.IsSelfOrAncestorOf(W.FCapture) then
+      W.FCapture := nil;
+    if AChild.IsSelfOrAncestorOf(W.FHover) then
+    begin
+      W.HideTooltip();
+      W.FHover := nil;
+    end;
+  end;
   AChild.FParent := nil;
   FChildren.Delete(I);
   RequestLayout();
+end;
+
+function TWidget.IsSelfOrAncestorOf(AWidget: TWidget): Boolean;
+var
+  X: TWidget;
+begin
+  X := AWidget;
+  while X <> nil do
+  begin
+    if X = Self then
+      Exit(True);
+    X := X.FParent;
+  end;
+  Result := False;
 end;
 
 procedure TWidget.ClearChildren();

@@ -68,6 +68,11 @@ type
     constructor Create(AParent: TWidget);
     { Add APage (created with a nil parent) under a new tab. }
     procedure AddTab(const ATitle: string; APage: TWidget);
+    { Remove tab AIndex and detach its page.  When it was current, the tab
+      now at its position (or the new last one) becomes current; with no
+      tabs left Current is -1.  Focus inside the page moves to the tab
+      control. }
+    procedure RemoveTab(AIndex: Int);
     function TabCount(): Int;
     function Page(AIndex: Int): TWidget;
     property Current: Int read FCurrent write SetCurrent;
@@ -212,6 +217,51 @@ begin
     FCurrent := 0;
   RequestLayout();
   Invalidate();
+end;
+
+procedure TTabControl.RemoveTab(AIndex: Int);
+var
+  Page, F: TWidget;
+  W: TWindow;
+  HadFocus: Boolean;
+  I, Old: Int;
+begin
+  if (AIndex < 0) or (AIndex >= FPages.Count) then
+    Exit;
+  Page := FPages[AIndex];
+  HadFocus := False;
+  W := Window();
+  if W <> nil then
+  begin
+    F := W.Focus;
+    while (F <> nil) and not HadFocus do
+    begin
+      HadFocus := F = Page;
+      F := F.Parent;
+    end;
+  end;
+  if HadFocus then
+    SetFocus();
+  RemoveChild(Page);
+  FTitles.Delete(AIndex);
+  FPages.Delete(AIndex);
+  FLines.Delete(AIndex);
+  Old := FCurrent;
+  if FPages.Count = 0 then
+    FCurrent := -1
+  else if AIndex < FCurrent then
+    FCurrent := FCurrent - 1
+  else if AIndex = FCurrent then
+  begin
+    if FCurrent >= FPages.Count then
+      FCurrent := FPages.Count - 1;
+    for I := 0 to FPages.Count - 1 do
+      FPages[I].Visible := I = FCurrent;
+  end;
+  RequestLayout();
+  Invalidate();
+  if (FCurrent <> Old) or (AIndex = Old) then
+    CurrentChanged.Emit(FCurrent);
 end;
 
 function TTabControl.TabCount(): Int;

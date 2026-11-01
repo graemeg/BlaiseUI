@@ -46,8 +46,10 @@ type
     FStatus: TStatusBar;
     FPaths: TList<string>;
     FEditors: TList<TCodeEditor>;
+    { Per tab: edited since it was opened or last saved. }
+    FModified: TList<Boolean>;
     FNewCount: Int;
-    CmdNew, CmdOpen, CmdSave, CmdSaveAs, CmdQuit, CmdUndo, CmdRedo, CmdFind, CmdRun,
+    CmdNew, CmdOpen, CmdSave, CmdSaveAs, CmdClose, CmdQuit, CmdUndo, CmdRedo, CmdFind, CmdRun,
       CmdDark, CmdAbout, CmdFont, CmdColour: TCommand;
     procedure BuildTree(AItem: TTreeItem; const ADir: string; ADepth: Int);
     procedure TreeActivated(ARow: Int);
@@ -59,6 +61,11 @@ type
     procedure DoOpen();
     procedure DoSave();
     procedure DoSaveAs();
+    procedure DoClose();
+    procedure AddEditor(E: TCodeEditor; const APath, ATitle: string);
+    procedure EditorChanged();
+    procedure SaveThenClose(E: TCodeEditor);
+    procedure CloseEditor(E: TCodeEditor);
     procedure DoUndo();
     procedure DoRedo();
     procedure DoFind();
@@ -104,11 +111,13 @@ begin
   FRoot := ExpandFileName(ARoot);
   FPaths := TList<string>.Create();
   FEditors := TList<TCodeEditor>.Create();
+  FModified := TList<Boolean>.Create();
 
   CmdNew := Cmd('&New', TShortcut.Char('n'), @DoNew);
   CmdOpen := Cmd('&Open…', TShortcut.Char('o'), @DoOpen);
   CmdSave := Cmd('&Save', TShortcut.Char('s'), @DoSave);
   CmdSaveAs := Cmd('Save &As…', TShortcut.Char('s', True, True), @DoSaveAs);
+  CmdClose := Cmd('&Close', TShortcut.Char('w'), @DoClose);
   CmdQuit := Cmd('&Quit', TShortcut.Char('q'), @Close);
   CmdUndo := Cmd('&Undo', TShortcut.None(), @DoUndo);
   CmdRedo := Cmd('&Redo', TShortcut.None(), @DoRedo);
@@ -129,6 +138,7 @@ begin
   M.AddCommand(CmdSave);
   M.AddCommand(CmdSaveAs);
   M.AddSeparator();
+  M.AddCommand(CmdClose);
   M.AddCommand(CmdQuit);
   M := Bar.AddMenu('&Edit');
   M.AddCommand(CmdUndo);
@@ -314,11 +324,7 @@ begin
   if EndsWith(APath, '.pas') or EndsWith(APath, '.pp') or EndsWith(APath, '.inc') then
     E.Highlighter := TPascalHighlighter.Create();
   E.Text := StringOfBytes(ReadFileBytes(APath));
-  E.CaretMoved.ConnectMethod(Self, @UpdateStatus);
-  FEditors.Add(E);
-  FPaths.Add(APath);
-  FTabs.AddTab(BaseName(APath), E);
-  FTabs.Current := FEditors.Count - 1;
+  AddEditor(E, APath, BaseName(APath));
   E.SetFocus();
   Log('Opened ' + APath + ' (' + IntToStr(E.LineCount()) + ' lines)');
   UpdateStatus();
@@ -333,12 +339,110 @@ begin
   E.AccessibleName := 'Untitled ' + IntToStr(FNewCount);
   E.Highlighter := TPascalHighlighter.Create();
   E.Text := 'program Untitled;' + #10 + #10 + 'begin' + #10 + '  WriteLn(''Hello from Blaise'');' + #10 + 'end.';
-  E.CaretMoved.ConnectMethod(Self, @UpdateStatus);
-  FEditors.Add(E);
-  FPaths.Add('');
-  FTabs.AddTab('Untitled ' + IntToStr(FNewCount), E);
-  FTabs.Current := FEditors.Count - 1;
+  AddEditor(E, '', 'Untitled ' + IntToStr(FNewCount));
   UpdateStatus();
+end;
+
+{ A new tab for E (its text already loaded), made current. }
+procedure TIdeWindow.AddEditor(E: TCodeEditor; const APath, ATitle: string);
+begin
+  E.CaretMoved.ConnectMethod(Self, @UpdateStatus);
+  E.TextChanged.ConnectMethod(Self, @EditorChanged);
+  FEditors.Add(E);
+  FPaths.Add(APath);
+  FModified.Add(False);
+  FTabs.AddTab(ATitle, E);
+  FTabs.Current := FEditors.Count - 1;
+end;
+
+{ Only the current editor takes input, so an edit is always to it. }
+procedure TIdeWindow.EditorChanged();
+begin
+  if Current() <> nil then
+    FModified[FTabs.Current] := True;
+end;
+
+{ Close the current file, offering to save it first when it has unsaved
+  changes. }
+procedure TIdeWindow.DoClose();
+var
+  E: TCodeEditor;
+begin
+  E := Current();
+  if E = nil then
+    Exit;
+  if not FModified[FTabs.Current] then
+  begin
+    CloseEditor(E);
+    Exit;
+  end;
+  ShowMessage(Self, 'Close', 'Save changes to ' + E.AccessibleName + ' before closing?',
+    [dbYes, dbNo, dbCancel], procedure [Weak Self] (AResult: TDialogResult)
+    begin
+      if Self = nil then
+        Exit;
+      if AResult = drYes then
+        Self.SaveThenClose(E)
+      else if AResult = drNo then
+        Self.CloseEditor(E);
+    end);
+end;
+
+procedure TIdeWindow.SaveThenClose(E: TCodeEditor);
+var
+  Index: Int;
+begin
+  Index := FEditors.IndexOf(E);
+  if Index < 0 then
+    Exit;
+  if FPaths[Index] <> '' then
+  begin
+    SaveTo(Index, FPaths[Index]);
+    CloseEditor(E);
+    Exit;
+  end;
+  ShowFileDialog(Self, fdSave, 'Save as', FRoot, '*', procedure [Weak Self] (AOk: Boolean; const APath: string)
+    var
+      I: Int;
+    begin
+      if (Self = nil) or not AOk then
+        Exit;
+      I := Self.FEditors.IndexOf(E);
+      if I < 0 then
+        Exit;
+      Self.SaveTo(I, APath);
+      Self.CloseEditor(E);
+    end);
+end;
+
+procedure TIdeWindow.CloseEditor(E: TCodeEditor);
+var
+  Index: Int;
+  Name: string;
+begin
+  Index := FEditors.IndexOf(E);
+  if Index < 0 then
+    Exit;
+  Name := FPaths[Index];
+  if Name = '' then
+    Name := E.AccessibleName;
+  { The lists first: removing the tab reports the new current tab, whose
+    status is read from them. }
+  FEditors.Delete(Index);
+  FPaths.Delete(Index);
+  FModified.Delete(Index);
+  FTabs.RemoveTab(Index);
+  Log('Closed ' + Name);
+  if Current() <> nil then
+  begin
+    Current().SetFocus();
+    UpdateStatus();
+  end
+  else
+  begin
+    FStatus.SetField(0, FRoot);
+    FStatus.SetField(1, '');
+  end;
 end;
 
 procedure TIdeWindow.DoOpen();
@@ -354,6 +458,7 @@ procedure TIdeWindow.SaveTo(AIndex: Int; const APath: string);
 begin
   WriteFileBytes(APath, BytesOfString(FEditors[AIndex].Text));
   FPaths[AIndex] := APath;
+  FModified[AIndex] := False;
   Log('Saved ' + APath);
   UpdateStatus();
 end;

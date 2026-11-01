@@ -50,6 +50,8 @@ type
     procedure TestTooltipAppearsAfterDelay;
     procedure TestTooltipDoesNotEatClicks;
     procedure TestTabsSwitchPages;
+    procedure TestRemoveTab;
+    procedure TestRemovingTheFocusedPageKeepsFocusInTheWindow;
     procedure TestSplitterDragAndKeys;
     procedure TestListSelectionAndScrolling;
     procedure TestListMultiSelection;
@@ -282,6 +284,59 @@ begin
   D.Focus(srTable, 'Files table');
   D.PressKey(kcTab, [mdControl]);
   AssertEquals('Ctrl+Tab from inside a page', 0, FWin.Tabs.Current);
+end;
+
+{ Removing a tab detaches its page and keeps a sensible current tab: the
+  same position when the current one goes (or the new last), shifted when
+  an earlier one goes, none when the last goes. }
+procedure TViewsTests.TestRemoveTab;
+var
+  D: TTestDriver;
+  Extra: TLabel;
+  Seen: string;
+begin
+  D := NewDriver();
+  Extra := TLabel.Create(nil, 'Extra page');
+  FWin.Tabs.AddTab('Extra', Extra);
+  FWin.Tabs.Current := 2;
+  Seen := '';
+  FWin.Tabs.CurrentChanged.Connect(procedure (AIndex: Int)
+    begin
+      Seen := Seen + IntToStr(AIndex) + ';';
+    end);
+  FWin.Tabs.RemoveTab(0);
+  AssertEquals('count', 2, FWin.Tabs.TabCount());
+  AssertEquals('earlier tab removed: same page, index shifts', 1, FWin.Tabs.Current);
+  AssertTrue('extra still shown', Extra.Visible);
+  AssertNull('list detached', FWin.List.Parent);
+  AssertFalse('no List tab', D.Exists(srTab, 'List'));
+  FWin.Tabs.RemoveTab(1);
+  AssertEquals('last tab removed: the new last is current', 0, FWin.Tabs.Current);
+  AssertTrue('table shown', FWin.Table.Visible);
+  FWin.Tabs.RemoveTab(0);
+  AssertEquals('none left', 0, FWin.Tabs.TabCount());
+  AssertEquals('no current tab', -1, FWin.Tabs.Current);
+  AssertEquals('changes reported', '1;0;-1;', Seen);
+  FWin.Tabs.RemoveTab(0);
+  AssertEquals('removing from an empty control is harmless', -1, FWin.Tabs.Current);
+  D.RunFrames(1);
+end;
+
+{ Closing the page that holds keyboard focus moves focus to the tab
+  control, so the keyboard keeps working, instead of leaving it on a
+  widget that is no longer in the window. }
+procedure TViewsTests.TestRemovingTheFocusedPageKeepsFocusInTheWindow;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  D.Perform(srTab, 'Table', saPress);
+  D.Focus(srTable, 'Files table');
+  AssertTrue('table focused', FWin.Focus = FWin.Table);
+  FWin.Tabs.RemoveTab(1);
+  AssertTrue('focus on the tab control', FWin.Focus = FWin.Tabs);
+  D.PressKey(kcTab, [mdControl]);
+  D.RunFrames(1);
 end;
 
 procedure TViewsTests.TestSplitterDragAndKeys;
