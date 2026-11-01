@@ -30,7 +30,7 @@ https://github.com/graemeg/blaise[Blaise], an Object Pascal compiler.
 
 You need three things:
 
-. *The Blaise compiler*, from `master` at commit `8d80636a` or later (or a
+. *The Blaise compiler*, from `master` at commit `6332ddb1` or later (or a
   pre-release bundle built from it).  Older compilers miscompile the
   toolkit.  `CLAUDE.md` in the repository root explains where to get one.
 . *PasBuild*, from its `master` branch, which builds Blaise projects made
@@ -136,8 +136,9 @@ tests.  Lower layers never depend on higher ones.
 |===
 
 An application depends on `widgets` and `platform-default` (and on
-`toolkit-cocoa`, for the macOS accessibility bridge).  Its `project.xml`
-lists them:
+`toolkit-cocoa`, for the macOS accessibility bridge).  Inside this
+repository, as the examples and tutorial steps are, its `project.xml`
+lists them as modules:
 
 [source,xml]
 ----
@@ -147,6 +148,60 @@ lists them:
   <module>../../toolkit-cocoa</module>
 </moduleDependencies>
 ----
+
+=== Using the toolkit in your own project
+
+A project outside this repository uses the toolkit as installed
+dependencies.  First install the modules into PasBuild's local repository
+(`~/.pasbuild/repository`), from this repository's root:
+
+[source,sh]
+----
+pasbuild install
+----
+
+Run it again after updating the toolkit.  Blaise compiles its dependencies
+from source, so each installed module holds its sources (with the compiled
+units as a cache); this needs PasBuild built from `master` after its
+v1.10.0 release.
+
+Then list the modules as dependencies, with the version from this
+repository's `project.xml`:
+
+[source,xml]
+----
+<project>
+  <name>pocket-ledger</name>
+  <version>0.1.0</version>
+
+  <build>
+    <mainSource>PocketLedger.pas</mainSource>
+    <executableName>pocket-ledger</executableName>
+  </build>
+
+  <dependencies>
+    <dependency>
+      <name>cui-widgets</name>
+      <version>0.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>cui-platform-default</name>
+      <version>0.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <name>cui-toolkit-cocoa</name>
+      <version>0.1.0-SNAPSHOT</version>
+    </dependency>
+  </dependencies>
+</project>
+----
+
+The modules these depend on (`cui-toolkit`, `cui-text`, `cui-graphics` and
+so on) are found through the installed modules' own metadata, so they need
+no entries of their own.  `pasbuild compile` in your project then builds
+against the installed toolkit.  Installed modules are kept per compiler
+and target (for example `blaise-aarch64-darwin-0.16.0-SNAPSHOT`), so
+install again after changing compiler.
 
 == Core concepts
 
