@@ -420,6 +420,22 @@ begin
   FillPathMask(P, FState.Matrix, APaint, frNonZero);
 end;
 
+const
+  { Device-pixel corner radius below which a rounded rectangle is
+    rasterised rather than shaded analytically. }
+  SmallCornerRadius = 3;
+
+function IsSmallRadius(ARadius, AScale: Float32): Boolean;
+begin
+  Result := (ARadius > 0) and (ARadius * AScale < SmallCornerRadius);
+end;
+
+function HasSmallCorner(const ARadii: TCornerRadii; AScale: Float32): Boolean;
+begin
+  Result := IsSmallRadius(ARadii.TopLeft, AScale) or IsSmallRadius(ARadii.TopRight, AScale) or
+    IsSmallRadius(ARadii.BottomRight, AScale) or IsSmallRadius(ARadii.BottomLeft, AScale);
+end;
+
 procedure TGpuCanvas.FillRoundRect(const R: TRectF; const ARadii: TCornerRadii; const APaint: TPaint);
 var
   P: TPath;
@@ -432,7 +448,11 @@ begin
     FillRect(R, APaint);
     Exit;
   end;
-  if UniformScale() then
+  { Analytic coverage samples the corner's distance once per pixel, which is
+    close enough for larger radii but overestimates a corner only a few
+    pixels across; those go through the rasteriser, as on the software
+    canvas. }
+  if UniformScale() and not HasSmallCorner(C, FState.Matrix.A) then
   begin
     S := FState.Matrix.A;
     FillAnalytic(FState.Matrix.TransformRect(R),

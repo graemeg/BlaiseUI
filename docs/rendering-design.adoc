@@ -866,6 +866,13 @@ Where the code realises the decisions differently:
 * *Rectangles have exact straight edges.*  Analytic coverage is the exact
   area on straight edges and a signed distance only inside the corner
   squares of rounded rectangles and circles.
+* *Small corners are rasterised (2026-11-01).*  One distance sample per
+  pixel overestimates the coverage of a corner only a few pixels across
+  (by a fifth at a radius of 2 px, 15/255 on a slider groove's rounded
+  end drawn twice).  A rounded rectangle with any corner radius below
+  3 device pixels therefore goes through a mask, as on the software canvas
+  (`SmallCornerRadius` in `cui.graphics.gpu.canvas`); radii from 2.5 px
+  measured within the edge tolerance.
 
 Deferred:
 

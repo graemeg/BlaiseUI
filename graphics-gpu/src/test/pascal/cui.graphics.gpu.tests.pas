@@ -38,6 +38,11 @@ type
     procedure TestLayerSlotsAreReused;
     procedure TestRepeatedMaskIsStoredOnce;
     procedure TestPixelAlignedSolidRectIsExact;
+    { A corner radius of a few pixels (a slider groove's rounded ends,
+      drawn twice over each other) stays within the edge tolerance of the
+      rasteriser: a single distance sample overestimated such a corner's
+      coverage by a fifth. }
+    procedure TestSmallRadiusCornersMatchRasteriser;
     procedure TestShapesScene;
     procedure TestShapesSceneAt125;
     procedure TestShapesSceneAt2;
@@ -219,6 +224,40 @@ begin
   F := C.Frame();
   AssertEquals('the clip mask is stored once', Int64(Size), Int64(F.CoverageSize()));
   AssertEquals(F.Instance(0).ClipOffset, F.Instance(1).ClipOffset);
+end;
+
+procedure PaintSmallRadii(C: ICanvas);
+var
+  I: Int32;
+begin
+  C.Clear(TColor.FromHex('#f4f4f6'));
+  for I := 0 to 3 do
+  begin
+    C.FillRoundRect(RectF(4, 4 + I * 10, 40, 4 + I), TCornerRadii.Uniform(1.5 + I * 0.5),
+      PaintSolid(TColor.FromHex('#d3d6dc')));
+    C.FillRoundRect(RectF(4, 4 + I * 10, 20, 4 + I), TCornerRadii.Uniform(1.5 + I * 0.5),
+      PaintSolid(TColor.FromHex('#2f6fde')));
+  end;
+end;
+
+procedure TGpuCanvasTests.TestSmallRadiusCornersMatchRasteriser;
+var
+  C: TGpuCanvas;
+  B, Soft: TPixelBuffer;
+  X, Y, Worst: Int32;
+begin
+  C := TGpuCanvas.Create(48, 48);
+  PaintSmallRadii(C);
+  B := TPixelBuffer.Create(48, 48);
+  TReferenceExecutor.Create().Execute(C.Frame(), B);
+  Soft := TPixelBuffer.Create(48, 48);
+  PaintSmallRadii(TSoftwareCanvas.Create(Soft));
+  Worst := 0;
+  for Y := 0 to 47 do
+    for X := 0 to 47 do
+      if PixelDiff(B.GetPixel(X, Y), Soft.GetPixel(X, Y)) > Worst then
+        Worst := PixelDiff(B.GetPixel(X, Y), Soft.GetPixel(X, Y));
+  AssertTrue('worst difference ' + IntToStr(Worst), Worst <= EdgeTolerance);
 end;
 
 procedure TGpuCanvasTests.TestPixelAlignedSolidRectIsExact;
