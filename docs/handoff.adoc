@@ -179,11 +179,12 @@ Working on `master` without interruption, as asked:
   input unverified) and X11 (tested against Xvfb with XTEST input and
   pixel read-back); `cui.platform.native` picks the backend.  Gaps are
   listed in `platform-wayland.adoc` and `platform-x11.adoc`.
-| M6 | Done except X11 input methods: Unicode 15.1 tables, grapheme and
+| M6 | Done: Unicode 15.1 tables, grapheme and
   line segmentation and bidi (all Unicode conformance tests pass),
   paragraph layout, CFF outlines, GSUB/GPOS basics, `TMemo`, undo/redo,
-  compositions (Cocoa and Wayland bindings unverified).  See "Implementation
-  status" in `text-design.adoc`.
+  compositions (Cocoa and Wayland bindings unverified; X11 through IBus over
+  D-Bus, added 2026-11-01).  See "Implementation status" in
+  `text-design.adoc`.
 | M7 | Done: in-window popup layer (D28), value controls, menus and menu
   bar, combo box, tooltips, toolbar, tabs, splitter, list/tree/table
   views, dialogs, `TCodeEditor`; `examples/ide` (Mini IDE).  Missing:
@@ -270,7 +271,8 @@ owner's machines or an upstream Blaise release:
   checklists in `platform-cocoa.adoc` (input methods, VoiceOver).
 . On a Linux desktop: Orca with the AT-SPI bridge
   (`CUI_ATSPI=1` if accessibility is not already on), Wayland
-  text-input-v3 with IBus or Fcitx.
+  text-input-v3 with IBus or Fcitx, and the X11 IBus path with a Chinese
+  or Japanese engine (Fcitx 5 too).
 . When Blaise generates Windows code: `scripts/check-win32.sh`, then the
   checklist in `platform-win32.adoc`, then UI Automation.
 . The GPU renderer: Metal is implemented; the deferred items are listed
@@ -278,8 +280,8 @@ owner's machines or an upstream Blaise release:
   flight, keeping glyphs on the GPU, clip-sized layers, analytic strokes).
   Vulkan or OpenGL on Linux reuses `graphics-gpu` and the shader's
   arithmetic.
-. X11 input methods, the macOS global menu
-  bar, client-side decorations (`TWindowFrame`), `TImageView`.
+. The macOS global menu bar, client-side decorations (`TWindowFrame`),
+  `TImageView`.
 
 == Earlier next steps (2026-10-30)
 

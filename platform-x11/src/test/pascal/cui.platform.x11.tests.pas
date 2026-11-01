@@ -19,7 +19,8 @@ interface
 uses
   blaise.testing, SysUtils,
   cui.core.geometry, cui.core.colour, cui.core.pixels,
-  cui.platform, cui.platform.events, cui.platform.posix,
+  cui.platform, cui.platform.events, cui.platform.posix, cui.platform.dbus,
+  cui.platform.ibus, cui.platform.ibus.testing,
   cui.platform.x11.wire, cui.platform.x11;
 
 type
@@ -60,6 +61,7 @@ type
     procedure TestWindowMapsAndPixelsReachTheScreen;
     procedure TestPointerInputThroughXTest;
     procedure TestKeyboardInputThroughXTest;
+    procedure TestInputMethodThroughIBus;
     procedure TestResizeIsReported;
   end;
 
@@ -87,7 +89,13 @@ end;
 
 procedure TRecSink.TextInput(const E: TTextInputEvent);
 begin
-  Text := Text + E.Text;
+  if E.Kind = tiCommit then
+  begin
+    Text := Text + E.Text;
+    Log := Log + 'commit:' + E.Text + ';';
+  end
+  else
+    Log := Log + 'compose:' + E.Text + '@' + IntToStr(E.CompositionCaret) + ';';
 end;
 
 procedure TRecSink.Resized(const ASize: TSizeF);
@@ -312,6 +320,68 @@ begin
   AssertEquals('typed text, shift applied', 'aA', S.Text);
   AssertContains('key:Charactera;', S.Log);
   AssertContains('key:Enter;', S.Log);
+end;
+
+procedure TX11Tests.TestInputMethodThroughIBus;
+var
+  W: TX11Window;
+  S: TRecSink;
+  Service: TFakeIBus;
+  State: TTextInputState;
+  Word: string;
+  I: Int;
+  K: UInt32;
+begin
+  if not Available() then Exit;
+  if XTestOpcode() = 0 then
+  begin
+    Ignore('no XTEST extension');
+    Exit;
+  end;
+  if SessionBusAddress() = '' then
+  begin
+    Ignore('no session bus for the fake IBus');
+    Exit;
+  end;
+  Service := TFakeIBus.Create(SessionBusAddress());
+  Service.Start();
+  IBusAddressOverride := SessionBusAddress();
+  try
+    W := OpenWindow(S);
+    { What the toolkit does when a text field takes focus. }
+    State.Enabled := True;
+    State.CaretRect := RectF(30, 40, 2, 18);
+    W.SetTextInputState(State);
+    AssertTrue('IBus found', (FPlatform.IBus <> nil) and FPlatform.IBus.Active);
+    AssertTrue('capability reported', pcTextInput in FPlatform.Capabilities());
+    Fake(6, 0, 60, 60);
+    Word := 'nihon1';
+    for I := 0 to Length(Word) - 1 do
+    begin
+      if I = 5 then
+      begin
+        K := KeycodeOf($FF0D);   { Enter, before the 1 }
+        Fake(2, K, 0, 0);
+        Fake(3, K, 0, 0);
+      end;
+      K := KeycodeOf(Word[I]);
+      Fake(2, K, 0, 0);
+      Fake(3, K, 0, 0);
+    end;
+    StepUntil(() -> Pos('commit:1;', S.Log) >= 0, 200);
+  finally
+    IBusAddressOverride := '';
+    Service.Stop();
+  end;
+  { The letters went to the input method, not the window. }
+  AssertFalse('no key events for composed letters', Pos('key:Charactern', S.Log) >= 0);
+  AssertContains('compose:n@1;compose:ni@2;compose:nih@3;compose:niho@4;compose:nihon@5;', S.Log);
+  AssertContains('the commit replaces the composition', 'compose:@0;commit:日本;', S.Log);
+  { The 1 was not taken, so it reached the window as usual. }
+  AssertContains('key:Character1;commit:1;', S.Log);
+  AssertEquals('日本1', S.Text);
+  AssertContains('FocusIn;cursor:', Service.Log);
+  AssertContains('caret size in device pixels', ',2,18;', Service.Log);
 end;
 
 procedure TX11Tests.TestResizeIsReported;

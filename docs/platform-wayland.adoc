@@ -61,5 +61,7 @@ XDG_RUNTIME_DIR=... WAYLAND_DISPLAY=wayland-test pasbuild test -m cui-platform-w
   planned.
 * System clipboard (`wl_data_device`) and primary selection: the backend
   keeps an in-process clipboard for now.
-* `text-input-v3` (IME), `wp_fractional_scale_v1`, `xdg_activation_v1`.
+* `text-input-v3` (input methods) is written but untested: headless weston
+  does not offer it, so it needs a desktop compositor with IBus or Fcitx.
+* `wp_fractional_scale_v1`, `xdg_activation_v1`.
 * Settings (dark mode, accent) from the desktop portal over D-Bus.

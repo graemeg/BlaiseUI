@@ -23,9 +23,16 @@
     the timeout from the timer queue; frames are paced to at most one per
     16 ms per window.
 
+  * Input methods: IBus over D-Bus (cui.platform.ibus), connected when a
+    text field first takes focus.  While a field has focus, each key goes
+    to IBus first and reaches the window only if IBus does not take it;
+    pre-edit and commit text arrive as TTextInputEvents, and the caret
+    rectangle is sent in screen pixels for the candidate window.  XIM is
+    not implemented.
+
   Gaps (docs/platform-x11.adoc): MIT-SHM, the CLIPBOARD and PRIMARY
   selections (an in-process clipboard stands in), cursors, XInput 2
-  precise scrolling, input methods. }
+  precise scrolling, XIM. }
 
 unit cui.platform.x11;
 
@@ -35,7 +42,7 @@ uses
   SysUtils, Generics.Collections,
   cui.core.geometry, cui.core.pixels, cui.core.bytes,
   cui.platform, cui.platform.events, cui.platform.loop, cui.platform.posix,
-  cui.platform.keysyms, cui.platform.x11.wire;
+  cui.platform.keysyms, cui.platform.x11.wire, cui.platform.ibus;
 
 type
   TX11Platform = class;
@@ -85,6 +92,7 @@ type
     FBack: TPixelBuffer;
     FFront: TPixelBuffer;
     FPresented: Int;
+    FTextInput: TTextInputState;
     procedure PutRect(ASource: TPixelBuffer; const R: TRectI);
     procedure SetProperty8(AProperty, AType: UInt32; const AValue: string);
   public
@@ -139,6 +147,13 @@ type
     FKeySyms: array of UInt32;
     FSymsPerCode: Int;
     FButtons: TMouseButtons;
+    { Input methods: the IBus input context (nil until a text field takes
+      focus, and when there is no IBus), the window it is focused on, and
+      whether a composition is showing there. }
+    FIBus: TIBusInputContext;
+    FIBusTried: Boolean;
+    [Weak] FIBusWindow: TX11Window;
+    FComposing: Boolean;
     AtomWmProtocols, AtomWmDelete, AtomNetWmName, AtomUtf8String: UInt32;
     procedure LoadKeyboardMapping();
     procedure LoadScale();
@@ -146,6 +161,17 @@ type
     function ModifiersOf(AState: UInt32): TModifiers;
     procedure Dispatch(P: TX11Packet);
     procedure HandleKey(W: TX11Window; P: TX11Packet; APressed: Boolean);
+    procedure DeliverKey(W: TX11Window; ACode, AState: UInt32; APressed: Boolean);
+    function KeySymOf(ACode, AState: UInt32; out ABaseSym: UInt32): UInt32;
+    procedure EnsureIBus();
+    procedure IBusFocus(W: TX11Window);
+    procedure IBusUnfocus(W: TX11Window);
+    procedure SendCursorLocation(W: TX11Window);
+    procedure TextInputChanged(W: TX11Window);
+    procedure SendTextInput(W: TX11Window; AKind: TTextInputKind; const AText: string; ACaret: Int32);
+    procedure IBusCommit(const AText: string);
+    procedure IBusPreedit(const AText: string; ACaret: Int32; AVisible: Boolean);
+    procedure IBusForwardKey(AKeySym, AKeycode, AState: UInt32);
   public
     constructor Create(const ADisplay: string = '');
     function Name(): string;
@@ -166,6 +192,9 @@ type
     procedure OpenUrl(const AUrl: string);
     procedure Step(ATimeoutMs: Int32);
     function Connection(): TX11Connection;
+    { The IBus input context, once a text field has had focus; nil when
+      there is no IBus. }
+    property IBus: TIBusInputContext read FIBus;
   end;
 
 function CreateX11Platform(const ADisplay: string = ''): TX11Platform;
@@ -182,6 +211,7 @@ const
   X_ConfigureWindow = 12;
   X_ChangeProperty = 18;
   X_GetProperty = 20;
+  X_TranslateCoordinates = 40;
   X_CreateGC = 55;
   X_PutImage = 72;
   X_GetKeyboardMapping = 101;
@@ -501,6 +531,8 @@ end;
 
 procedure TX11Window.SetTextInputState(const AState: TTextInputState);
 begin
+  FTextInput := AState;
+  FPlatform.TextInputChanged(Self);
 end;
 
 function TX11Window.NativeHandle(): Pointer;
@@ -520,6 +552,7 @@ begin
     Exit;
   FClosed := True;
   FVisible := False;
+  FPlatform.IBusUnfocus(Self);
   R := TX11Request.Create(X_DestroyWindow, 0);
   R.L(FId);
   FPlatform.FConn.Send(R);
@@ -651,58 +684,217 @@ begin
   if (AState and 16) <> 0 then Result := Result + [mdNumLock];
 end;
 
+{ The keysym for a keycode under AState (shift and caps lock applied), and
+  the unshifted one in ABaseSym. }
+function TX11Platform.KeySymOf(ACode, AState: UInt32; out ABaseSym: UInt32): UInt32;
+var
+  Idx: Int;
+  Sym1: UInt32;
+  Mods: TModifiers;
+  IsLetter: Boolean;
+begin
+  Mods := ModifiersOf(AState);
+  Idx := (Int(ACode) - Int(FConn.MinKeycode)) * FSymsPerCode;
+  ABaseSym := 0;
+  Sym1 := 0;
+  if (Idx >= 0) and (Idx < Length(FKeySyms)) then
+  begin
+    ABaseSym := FKeySyms[Idx];
+    if FSymsPerCode > 1 then
+      Sym1 := FKeySyms[Idx + 1];
+  end;
+  if Sym1 = 0 then
+    Sym1 := ABaseSym;
+  IsLetter := (ABaseSym >= Ord('a')) and (ABaseSym <= Ord('z'));
+  if (mdShift in Mods) <> ((mdCapsLock in Mods) and IsLetter) then
+    Result := Sym1
+  else
+    Result := ABaseSym;
+end;
+
 procedure TX11Platform.HandleKey(W: TX11Window; P: TX11Packet; APressed: Boolean);
 var
-  Code, State, Sym0, Sym1, Sym: UInt32;
-  Idx: Int;
-  E: TKeyEvent;
-  KeyText, Text: string;
-  Mods: TModifiers;
-  T: TTextInputEvent;
-  IsLetter: Boolean;
+  Code, State, Sym, Base: UInt32;
 begin
   if W.FSink = nil then
     Exit;
   Code := P.U8(1);
   State := P.U16(28);
-  Mods := ModifiersOf(State);
-  Idx := (Int(Code) - Int(FConn.MinKeycode)) * FSymsPerCode;
-  Sym0 := 0;
-  Sym1 := 0;
-  if (Idx >= 0) and (Idx < Length(FKeySyms)) then
+  { While a text field has focus, the input method sees the key first. }
+  if W.FTextInput.Enabled and (FIBus <> nil) and FIBus.Active then
   begin
-    Sym0 := FKeySyms[Idx];
-    if FSymsPerCode > 1 then
-      Sym1 := FKeySyms[Idx + 1];
+    IBusFocus(W);
+    Sym := KeySymOf(Code, State, Base);
+    if FIBus.ProcessKey(Sym, Code, State, APressed) then
+      Exit;
   end;
-  if Sym1 = 0 then
-    Sym1 := Sym0;
-  IsLetter := (Sym0 >= Ord('a')) and (Sym0 <= Ord('z'));
-  if (mdShift in Mods) <> ((mdCapsLock in Mods) and IsLetter) then
-    Sym := Sym1
-  else
-    Sym := Sym0;
+  DeliverKey(W, Code, State, APressed);
+end;
+
+procedure TX11Platform.DeliverKey(W: TX11Window; ACode, AState: UInt32; APressed: Boolean);
+var
+  Sym0, Sym: UInt32;
+  E: TKeyEvent;
+  KeyText, Text: string;
+  Mods: TModifiers;
+begin
+  if W.FSink = nil then
+    Exit;
+  Mods := ModifiersOf(AState);
+  Sym := KeySymOf(ACode, AState, Sym0);
   if APressed then
     E := KeyEventMod(kpDown, KeyCodeOfKeySym(Sym0, KeyText), '', Mods)
   else
     E := KeyEventMod(kpUp, KeyCodeOfKeySym(Sym0, KeyText), '', Mods);
   E.KeyText := KeyText;
-  E.PhysicalKey := Code;
+  E.PhysicalKey := ACode;
   E.TimestampNs := NowNs();
   W.FSink.Key(E);
   if APressed and not (mdControl in Mods) and not (mdAlt in Mods) and not (mdSuper in Mods) then
   begin
     Text := KeySymToUtf8(Sym);
     if (Length(Text) > 0) and (Text[0] >= 32) then
-    begin
-      T.Kind := tiCommit;
-      T.Text := Text;
-      T.CompositionCaret := 0;
-      T.CompositionSelStart := 0;
-      T.CompositionSelLength := 0;
-      W.FSink.TextInput(T);
-    end;
+      SendTextInput(W, tiCommit, Text, 0);
   end;
+end;
+
+procedure TX11Platform.SendTextInput(W: TX11Window; AKind: TTextInputKind; const AText: string;
+  ACaret: Int32);
+var
+  T: TTextInputEvent;
+begin
+  if (W = nil) or (W.FSink = nil) then
+    Exit;
+  T.Kind := AKind;
+  T.Text := AText;
+  T.CompositionCaret := ACaret;
+  T.CompositionSelStart := 0;
+  T.CompositionSelLength := 0;
+  W.FSink.TextInput(T);
+end;
+
+{ ------------------------------------------------------------------------
+  Input methods (IBus)
+  ------------------------------------------------------------------------ }
+
+procedure TX11Platform.EnsureIBus();
+begin
+  if FIBusTried then
+    Exit;
+  FIBusTried := True;
+  FIBus := ConnectIBus('blaise-canvas-ui');
+  if FIBus = nil then
+    Exit;
+  FIBus.OnCommit := procedure [Weak Self] (const AText: string)
+    begin
+      if Self <> nil then
+        Self.IBusCommit(AText);
+    end;
+  FIBus.OnPreedit := procedure [Weak Self] (const AText: string; ACaret: Int32; AVisible: Boolean)
+    begin
+      if Self <> nil then
+        Self.IBusPreedit(AText, ACaret, AVisible);
+    end;
+  FIBus.OnForwardKey := procedure [Weak Self] (AKeySym, AKeycode, AState: UInt32)
+    begin
+      if Self <> nil then
+        Self.IBusForwardKey(AKeySym, AKeycode, AState);
+    end;
+end;
+
+procedure TX11Platform.IBusFocus(W: TX11Window);
+begin
+  if (FIBus = nil) or not FIBus.Active or (FIBusWindow = W) then
+    Exit;
+  if FIBusWindow <> nil then
+    IBusUnfocus(FIBusWindow);
+  FIBusWindow := W;
+  FIBus.FocusIn();
+  SendCursorLocation(W);
+end;
+
+procedure TX11Platform.IBusUnfocus(W: TX11Window);
+begin
+  if (FIBus = nil) or (FIBusWindow <> W) then
+    Exit;
+  { A composition left showing would never be finished: end it. }
+  if FComposing then
+  begin
+    SendTextInput(FIBusWindow, tiComposition, '', 0);
+    FComposing := False;
+  end;
+  FIBus.Reset();
+  FIBus.FocusOut();
+  FIBusWindow := nil;
+end;
+
+{ The caret rectangle, from logical window coordinates to screen pixels. }
+procedure TX11Platform.SendCursorLocation(W: TX11Window);
+var
+  R: TRectF;
+  Req: TX11Request;
+  P: TX11Packet;
+  X, Y: Int32;
+begin
+  if (FIBus = nil) or not FIBus.Active then
+    Exit;
+  R := W.FTextInput.CaretRect;
+  Req := TX11Request.Create(X_TranslateCoordinates, 0);
+  Req.L(W.FId);
+  Req.L(FConn.Root);
+  Req.W(UInt32(FloorI(R.Left * FScale) and $FFFF));
+  Req.W(UInt32(FloorI(R.Top * FScale) and $FFFF));
+  P := FConn.WaitReply(FConn.Send(Req));
+  X := P.I16(12);
+  Y := P.I16(14);
+  FIBus.SetCursorLocation(X, Y, CeilI(R.Width * FScale), CeilI(R.Height * FScale));
+end;
+
+procedure TX11Platform.TextInputChanged(W: TX11Window);
+begin
+  if W.FTextInput.Enabled then
+  begin
+    EnsureIBus();
+    if FIBusWindow = W then
+      SendCursorLocation(W);
+  end
+  else
+    IBusUnfocus(W);
+end;
+
+procedure TX11Platform.IBusCommit(const AText: string);
+begin
+  if FComposing then
+  begin
+    { The commit replaces the composition. }
+    SendTextInput(FIBusWindow, tiComposition, '', 0);
+    FComposing := False;
+  end;
+  if AText <> '' then
+    SendTextInput(FIBusWindow, tiCommit, AText, 0);
+end;
+
+procedure TX11Platform.IBusPreedit(const AText: string; ACaret: Int32; AVisible: Boolean);
+begin
+  if AVisible then
+  begin
+    SendTextInput(FIBusWindow, tiComposition, AText, ACaret);
+    FComposing := True;
+  end
+  else if FComposing then
+  begin
+    SendTextInput(FIBusWindow, tiComposition, '', 0);
+    FComposing := False;
+  end;
+end;
+
+{ A key the input method hands back: deliver it as if IBus had not seen
+  it. }
+procedure TX11Platform.IBusForwardKey(AKeySym, AKeycode, AState: UInt32);
+begin
+  if FIBusWindow <> nil then
+    DeliverKey(FIBusWindow, AKeycode, AState and not UInt32(IBusReleaseMask),
+      (AState and IBusReleaseMask) = 0);
 end;
 
 procedure TX11Platform.Dispatch(P: TX11Packet);
@@ -804,7 +996,13 @@ begin
       begin
         W := WindowOf(P.U32(4));
         if (W <> nil) and (W.FSink <> nil) then
+        begin
           W.FSink.FocusChanged(Code = FocusIn);
+          if (Code = FocusIn) and W.FTextInput.Enabled then
+            IBusFocus(W)
+          else if Code = FocusOut then
+            IBusUnfocus(W);
+        end;
       end;
     Expose:
       begin
@@ -907,6 +1105,8 @@ end;
 function TX11Platform.Capabilities(): TPlatformCapabilities;
 begin
   Result := [pcWindowPosition, pcServerDecorations, pcPrimarySelection, pcFractionalScale];
+  if (FIBus <> nil) and FIBus.Active then
+    Result := Result + [pcTextInput];
 end;
 
 function TX11Platform.WakeChannel(): IWakeChannel;
@@ -937,7 +1137,7 @@ end;
 
 procedure TX11Platform.Step(ATimeoutMs: Int32);
 var
-  PF: array[0..1] of TPollFd;
+  PF: array[0..2] of TPollFd;
   Next: Int64;
   Timeout: Int32;
   I: Int;
@@ -971,8 +1171,17 @@ begin
   PF[1].Fd := FWake.Fd;
   PF[1].Events := POLLIN;
   PF[1].REvents := 0;
+  { The input method's socket: signals that arrive outside a key press
+    (a candidate chosen with the mouse).  -1 is ignored by poll. }
+  PF[2].Fd := -1;
+  if FIBus <> nil then
+    PF[2].Fd := FIBus.Fd();
+  PF[2].Events := POLLIN;
+  PF[2].REvents := 0;
   if PollFds(PF, Timeout) > 0 then
   begin
+    if (PF[2].REvents and (POLLIN or POLLERR or POLLHUP)) <> 0 then
+      FIBus.Pump();
     if (PF[0].REvents and POLLIN) <> 0 then
       FConn.Pump();
     if (PF[0].REvents and (POLLERR or POLLHUP)) <> 0 then

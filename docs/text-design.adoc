@@ -311,8 +311,8 @@ special case.
 
 | Cocoa | `NSTextInputClient` implemented on the toolkit's view class.
 | Wayland | `zwp_text_input_v3`.
-| X11 | XIM over the wire protocol is complex and fragile.  Preferred: the
-  IBus D-Bus interface directly, with XIM as a fallback.  See the risk below.
+| X11 | The IBus D-Bus interface directly (`cui.platform.ibus`), which
+  Fcitx 5 also offers.  XIM is not implemented (see `platform-x11.adoc`).
 | Win32 | IMM32 first; Text Services Framework later if needed.
 |===
 
@@ -346,15 +346,16 @@ special case.
   undo/redo, compositions.  Arrow keys move logically.
 | Input methods | Contract and toolkit done and tested headless.  Cocoa:
   `NSTextInputClient` (cross-compiled, to be verified on a Mac).  Wayland:
-  `zwp_text_input_v3` (written; the test compositor lacks it).  X11: none
-  yet (XIM or IBus over D-Bus, see Risks).
+  `zwp_text_input_v3` (written; the test compositor lacks it).  X11: IBus
+  over D-Bus, tested against a fake IBus and checked by hand against
+  ibus-daemon with the Hangul engine.
 |===
 
 == Risks
 
-* *X11 input methods.*  Implementing XIM without Xlib is the least certain
-  piece of the X11 backend.  If IBus over D-Bus covers the common
-  configurations, XIM may not be needed at all.
+* *X11 input methods.*  IBus over D-Bus covers IBus and Fcitx 5.  A desktop
+  running only an XIM-only input method would have none; none of the common
+  ones is XIM-only today.
 * *CFF.*  Many system fonts on macOS and Linux use CFF outlines; M6 reads
   them (CFF, not yet CFF2 variable fonts).
 * *Complex scripts* depend on a plug-in shaper until the basic shaper grows.
