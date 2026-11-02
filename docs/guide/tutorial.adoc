@@ -162,8 +162,53 @@ An expense has a description, a category and an amount.  Let's lay out a
 form for them, with a grid: captions in the first row, fields in the
 second.
 
+The window keeps the three fields, so later steps can read them, and
+builds the form in a method of its own.  The edit field comes from
+`cui.widgets.edit` and the combo box from `cui.widgets.menus`, so add both
+units to the `uses` clause:
+
 [source,pascal]
 ----
+uses
+  cui.core.geometry,
+  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.widget, cui.toolkit.layouts,
+  cui.widgets.basic, cui.widgets.edit, cui.widgets.menus;
+
+type
+  TLedgerWindow = class(TWindow)
+  private
+    FDescription: TEdit;
+    FCategory: TComboBox;
+    FAmount: TEdit;
+    function BuildForm(AParent: TWidget): TWidget;
+  public
+    constructor Create(AApp: TApplication);
+  end;
+----
+
+The constructor replaces step 1's hint label with the form:
+
+[source,pascal]
+----
+  Heading := TLabel.Create(Root, 'Pocket Ledger');
+  Heading.TextStyle := tsHeading1;
+  Heading.Layout.HAlign := alStart;
+
+  BuildForm(Root);
+  SetRoot(Root);
+  FDescription.SetFocus();
+----
+
+`BuildForm` lays out the grid:
+
+[source,pascal]
+----
+function TLedgerWindow.BuildForm(AParent: TWidget): TWidget;
+var
+  Form: TGrid;
+  I: Int;
+  AddButton: TButton;
+begin
   { Two rows (captions, then fields) and four columns: the description
     column takes the spare width (a star track), the others size to their
     content (auto tracks) or have a fixed width. }
@@ -192,6 +237,11 @@ second.
   FCategory.ItemIndex := 0;
   FCategory.AccessibleName := 'Category';
   Form.Place(FCategory, 1, 1);
+
+  FAmount := TEdit.Create(Form);
+  FAmount.Placeholder := '0.00';
+  FAmount.AccessibleName := 'Amount';
+  Form.Place(FAmount, 1, 2);
 ----
 
 The grid's columns show the three kinds of track.  *Star* tracks share the
@@ -222,10 +272,12 @@ The button is drawn in the accent colour because of its style class:
   AddButton := TButton.Create(Form, 'Add Expense');
   AddButton.StyleClass := 'primary';
   Form.Place(AddButton, 1, 3);
+  Result := Form;
+end;
 ----
 
-Finally the constructor calls `FDescription.SetFocus()`, so the user can
-start typing straight away.  Tab moves between the fields.
+The constructor's call to `FDescription.SetFocus()` lets the user start
+typing straight away.  Tab moves between the fields.
 
 image::images/step02.png[Step 2: the entry form]
 
