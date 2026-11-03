@@ -50,6 +50,9 @@ type
     function IsEnabled(): Boolean;
     function IsChecked(): Boolean;
     function ShortcutText(AMacStyle: Boolean): string;
+    { Show AText as the item's shortcut (an application keymap's binding);
+      a command's own shortcut still wins. }
+    procedure SetShortcutText(const AText: string);
     { Run the item's action and command. }
     procedure Activate();
     property Command: TCommand read FCommand write FCommand;
@@ -221,6 +224,11 @@ begin
   Result := FShortcutText;
   if (FCommand <> nil) and not FCommand.Shortcut.IsNone() then
     Result := FCommand.Shortcut.ToText(AMacStyle);
+end;
+
+procedure TMenuItem.SetShortcutText(const AText: string);
+begin
+  FShortcutText := AText;
 end;
 
 procedure TMenuItem.Activate();

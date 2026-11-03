@@ -59,6 +59,7 @@ type
     procedure TestMenuHoverSwitchesAndArrowKeys;
     procedure TestSubMenu;
     procedure TestMenuItemsAreSemanticNodes;
+    procedure TestMenuItemShortcutText;
     procedure TestHighlightedMenuItemIsTheFocusedNode;
     procedure TestHighlightedComboItemIsTheFocusedNode;
     procedure TestModalPopupBlocksInput;
@@ -377,6 +378,22 @@ begin
   D.PressKey(kcEnter, []);
   AssertEquals('alpha', FWin.Log);
   AssertEquals('everything closed', 0, FWin.PopupCount());
+end;
+
+{ An application with its own keymap shows that keymap's binding. }
+procedure TControlsTests.TestMenuItemShortcutText;
+var
+  M: TMenu;
+  It: TMenuItem;
+begin
+  M := TMenu.Create('Navigate');
+  It := M.Add('File...');
+  AssertEquals('none yet', '', It.ShortcutText(False));
+  It.SetShortcutText('Ctrl+Shift+N');
+  AssertEquals('Ctrl+Shift+N', It.ShortcutText(False));
+  It := M.AddCommand(TCommand.Create('Save', TShortcut.Char('s')));
+  It.SetShortcutText('ignored');
+  AssertEquals('a command''s shortcut wins', 'Ctrl+S', It.ShortcutText(False));
 end;
 
 procedure TControlsTests.TestMenuItemsAreSemanticNodes;
