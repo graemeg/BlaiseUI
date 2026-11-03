@@ -46,6 +46,7 @@ type
     procedure TestCheckBoxToggles;
     procedure TestTabMovesFocusAndShowsRing;
     procedure TestShortcutRunsCommand;
+    procedure TestKeyPreviewSeesKeysFirst;
     procedure TestEditCaretAndSelection;
     procedure TestEditWordMovementAndDelete;
     procedure TestEditClipboard;
@@ -227,6 +228,37 @@ begin
   D.PressKey(kcEnter, [mdControl]);
   AssertEquals('disabled command does not run', 1, Int64(G.Greets));
   AssertFalse('button follows the command', G.GreetButton.Enabled);
+end;
+
+{ An application keymap (chords, double-tapped modifiers) sees every key
+  event before commands and the focused widget, and may consume it. }
+procedure TWidgetTests.TestKeyPreviewSeesKeysFirst;
+var
+  D: TTestDriver;
+  G: TGreeterWindow;
+  Log: string;
+begin
+  D := NewGreeter();
+  G := TGreeterWindow(D.Window);
+  D.Click(srTextField, 'Your name');
+  Log := '';
+  G.KeyPreview := function (const E: TKeyEvent): Boolean
+    begin
+      if E.Phase = kpDown then
+        Log := Log + 'down:' + KeyCodeName(E.Key) + E.KeyText + ';'
+      else
+        Log := Log + 'up:' + KeyCodeName(E.Key) + E.KeyText + ';';
+      Result := (E.Key = kcCharacter) and (E.KeyText = 'k') and (mdControl in E.Modifiers);
+    end;
+  D.PressKey(kcShift, [mdShift]);
+  AssertEquals('modifier keys too', 'down:Shift;up:Shift;', Log);
+  D.PressKey(kcEnter, [mdControl]);
+  AssertEquals('not consumed: the command runs', 1, Int64(G.Greets));
+  D.PressChar('k', [mdControl]);
+  AssertTrue('seen', Pos('down:Characterk', Log) >= 0);
+  G.KeyPreview := nil;
+  D.PressKey(kcEnter, [mdControl]);
+  AssertEquals('cleared', 2, Int64(G.Greets));
 end;
 
 procedure TWidgetTests.TestEditCaretAndSelection;

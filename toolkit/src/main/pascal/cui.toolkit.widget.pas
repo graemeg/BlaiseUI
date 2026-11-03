@@ -210,8 +210,13 @@ type
   { Creates a GPU renderer for a platform window, or nil when it cannot. }
   TGpuRendererFactory = reference to function(AWindow: IPlatformWindow): IWindowGpuRenderer;
 
+  { Sees a key event before commands and the focused widget; True consumes
+    it.  For application keymaps (chords, double-tapped modifiers). }
+  TKeyPreview = reference to function(const E: TKeyEvent): Boolean;
+
   TWindow = class(IPlatformWindowSink)
   private
+    FKeyPreview: TKeyPreview;
     [Weak] FApp: TApplication;
     FPlatformWindow: IPlatformWindow;
     FRoot: TWidget;
@@ -308,6 +313,9 @@ type
     property IsClosed: Boolean read FClosed;
     property FrameCount: Int read FFrameCount;
     property Background: TColorRole read FBackground write FBackground;
+    { Every key event, presses and releases of modifier keys included, goes
+      here first (see TKeyPreview). }
+    property KeyPreview: TKeyPreview read FKeyPreview write FKeyPreview;
     { Threads for large repaints: 0 picks the processor count (up to 4);
       1 renders on the UI thread only.  The pixels are identical either way. }
     property RenderThreads: Int read FRenderThreads write FRenderThreads;
@@ -1550,6 +1558,12 @@ var
   W: TWidget;
   I: Int;
 begin
+  if (FKeyPreview <> nil) and FKeyPreview(E) then
+  begin
+    if E.Phase = kpDown then
+      HideTooltip();
+    Exit;
+  end;
   if E.Phase = kpDown then
   begin
     HideTooltip();
