@@ -37,6 +37,8 @@ type
     procedure TestCentreCaret;
     procedure TestCentreCaretBeforeLayout;
     procedure TestSetSelection;
+    procedure TestMarks;
+    procedure TestGoldenCodeEditorMarks;
     procedure TestGoldenCodeEditor;
     procedure TestScrollBarDrag;
     procedure TestScrollBarHiddenWhenTextFits;
@@ -285,6 +287,46 @@ begin
   AssertEquals('Foo', FEd.SelectedText());
   AssertTrue(FEd.Caret = CodePos(0, 13));
   AssertTrue(FEd.Anchor = CodePos(0, 10));
+end;
+
+procedure TCodeEditTests.TestMarks;
+var
+  D: TTestDriver;
+  M: TCodeMarks;
+begin
+  D := NewDriver();
+  FEd.Text := 'a b a' + #10 + 'a';
+  AssertEquals(0, FEd.MarkCount());
+  SetLength(M, 3);
+  M[0] := CodeMark(1, 0, 1);
+  M[1] := CodeMark(0, 0, 1);
+  M[2] := CodeMark(0, 4, 1);
+  FEd.SetMarks(M);
+  AssertEquals(3, FEd.MarkCount());
+  { Kept in document order whatever order they arrive in. }
+  AssertEquals(0, FEd.Mark(0).Line);
+  AssertEquals(4, FEd.Mark(1).Col);
+  AssertEquals(1, FEd.Mark(2).Line);
+  FEd.ClearMarks();
+  AssertEquals(0, FEd.MarkCount());
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorMarks;
+var
+  D: TTestDriver;
+  M: TCodeMarks;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(M, 2);
+  M[0] := CodeMark(0, 5, 4);
+  M[1] := CodeMark(4, 10, 5);
+  FEd.SetMarks(M);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-marks', Msg);
+  AssertTrue(Msg, Ok);
 end;
 
 procedure TCodeEditTests.TestGoldenCodeEditor;

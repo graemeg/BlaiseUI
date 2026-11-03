@@ -60,6 +60,13 @@ type
     class operator LessThan(const A, B: TCodePos): Boolean;
   end;
 
+  { A highlighted range on one line, such as a search match. }
+  TCodeMark = record
+    Line, Col, Length: Int;
+  end;
+
+  TCodeMarks = array of TCodeMark;
+
   TCodeEditor = class(TWidget)
   private
     FLines: TList<string>;
@@ -89,6 +96,8 @@ type
     FGutterDigits: Int;
     FGutterWidth: Float32;
     FCentrePending: Boolean;
+    FMarks: TCodeMarks;
+    function FirstMarkOn(ALine: Int): Int;
     function LineHeight(): Float32;
     function GutterWidth(): Float32;
     function TextLeft(): Float32;
@@ -156,6 +165,13 @@ type
     { Scroll so the caret's line is in the middle of the view; before the
       first layout, as soon as the editor has a size. }
     procedure CentreCaret();
+    { Highlight AMarks (any order; kept sorted by position) behind the
+      text, replacing the current marks.  Marks are positions, not anchors:
+      the owner sets them again after an edit. }
+    procedure SetMarks(const AMarks: TCodeMarks);
+    procedure ClearMarks();
+    function MarkCount(): Int;
+    function Mark(AIndex: Int): TCodeMark;
     procedure SelectAll();
     function SelectedText(): string;
     procedure InsertText(const AText: string);
@@ -172,6 +188,7 @@ type
   end;
 
 function CodePos(ALine, ACol: Int): TCodePos;
+function CodeMark(ALine, ACol, ALength: Int): TCodeMark;
 function TokenColour(AKind: TTokenKind; ADark: Boolean): TColor;
 
 implementation
@@ -186,6 +203,18 @@ function CodePos(ALine, ACol: Int): TCodePos;
 begin
   Result.Line := ALine;
   Result.Col := ACol;
+end;
+
+function CodeMark(ALine, ACol, ALength: Int): TCodeMark;
+begin
+  Result.Line := ALine;
+  Result.Col := ACol;
+  Result.Length := ALength;
+end;
+
+function MarkBefore(const A, B: TCodeMark): Boolean;
+begin
+  Result := (A.Line < B.Line) or ((A.Line = B.Line) and (A.Col < B.Col));
 end;
 
 class operator TCodePos.Equal(const A, B: TCodePos): Boolean;
@@ -778,6 +807,63 @@ begin
   MoveCaret(Clamp(ACaret), True);
 end;
 
+procedure TCodeEditor.SetMarks(const AMarks: TCodeMarks);
+var
+  I, J: Int;
+  M: TCodeMark;
+begin
+  SetLength(FMarks, Length(AMarks));
+  for I := 0 to Length(AMarks) - 1 do
+    FMarks[I] := AMarks[I];
+  { Insertion sort: marks usually arrive in order already. }
+  for I := 1 to Length(FMarks) - 1 do
+  begin
+    M := FMarks[I];
+    J := I - 1;
+    while (J >= 0) and MarkBefore(M, FMarks[J]) do
+    begin
+      FMarks[J + 1] := FMarks[J];
+      J := J - 1;
+    end;
+    FMarks[J + 1] := M;
+  end;
+  Invalidate();
+end;
+
+procedure TCodeEditor.ClearMarks();
+begin
+  SetLength(FMarks, 0);
+  Invalidate();
+end;
+
+function TCodeEditor.MarkCount(): Int;
+begin
+  Result := Length(FMarks);
+end;
+
+function TCodeEditor.Mark(AIndex: Int): TCodeMark;
+begin
+  Result := FMarks[AIndex];
+end;
+
+{ The index of the first mark on ALine or after it. }
+function TCodeEditor.FirstMarkOn(ALine: Int): Int;
+var
+  Lo, Hi, Mid: Int;
+begin
+  Lo := 0;
+  Hi := Length(FMarks);
+  while Lo < Hi do
+  begin
+    Mid := (Lo + Hi) div 2;
+    if FMarks[Mid].Line < ALine then
+      Lo := Mid + 1
+    else
+      Hi := Mid;
+  end;
+  Result := Lo;
+end;
+
 procedure TCodeEditor.CentreCaret();
 begin
   if Bounds.Height <= 0 then
@@ -982,9 +1068,11 @@ begin
 end;
 
 procedure TCodeEditor.Paint(ACanvas: ICanvas);
+const
+  MarkAlpha = 80;
 var
   T: TTheme;
-  First, Last, I, K: Int;
+  First, Last, I, K, M: Int;
   Y, GW, X0, X1, Base: Float32;
   L: TTextLine;
   Num: TTextLine;
@@ -1020,6 +1108,16 @@ begin
       Num.DrawAt(ACanvas, PointF(GW - GutterPadding - Num.Width(), Base), PaintSolid(T.Color(crTextSecondary)));
     ACanvas.Save();
     ACanvas.ClipRect(Body);
+    { Marks, under the selection. }
+    M := FirstMarkOn(I);
+    while (M < Length(FMarks)) and (FMarks[M].Line = I) do
+    begin
+      X0 := L.CaretX(MinI(Int32(FMarks[M].Col), Int32(Length(FLines[I]))));
+      X1 := L.CaretX(MinI(Int32(FMarks[M].Col + FMarks[M].Length), Int32(Length(FLines[I]))));
+      ACanvas.FillRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()),
+        PaintSolid(T.Color(crWarning).WithAlpha(MarkAlpha)));
+      M := M + 1;
+    end;
     { Selection. }
     if HasSelection() and (I >= A.Line) and (I <= B.Line) then
     begin
