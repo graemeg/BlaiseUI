@@ -524,7 +524,11 @@ link:platform-design.adoc[Platform Backends]).
 
 Implementation status (2026-10-31): everything in the M4–M7 rows exists
 except `TImageView`, a standalone `TScrollBar` and `TWindowFrame`.
-`TCodeEditor` arrived with M7 rather than M6.  Context menus are
+`TCodeEditor` arrived with M7 rather than M6; since 2026-11-03 it is a
+view over a `TTextDocument` (lines, versioned edits with change ranges,
+operation-based undo with typing merged and explicit groups), and several
+editors may show one document, each keeping its caret on its text through
+the others' edits.  Context menus are
 `ShowContextMenu` with a `TMenu`; tooltips are shown by the window for
 any widget with a `Tooltip`.  The tree view uses a concrete item tree
 (`TTreeItem`) rather than an `ITreeModel` interface, and sorting is done

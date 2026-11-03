@@ -91,9 +91,89 @@ type
 
   TCodeProblems = array of TCodeProblem;
 
-  TCodeEditor = class(TWidget)
+  { One edit to a document, as it changed the document's text. }
+  TTextChange = record
+    { Where the edit began; the end of the text it replaced, and the end of
+      the text that replaced it (both measured in the document as it was
+      before, and after, the edit). }
+    Start, OldEnd, NewEnd: TCodePos;
+    Version: Int64;
+    { The whole text was replaced (Text assigned); positions do not carry
+      over. }
+    Reset: Boolean;
+  end;
+
+  TTextEdit = record
+    Start: TCodePos;
+    Removed, Inserted: string;
+  end;
+
+  { One undo step: the edits in order, and the carets around them. }
+  TEditStep = class
+  public
+    Edits: TList<TTextEdit>;
+    CaretBefore, CaretAfter: TCodePos;
+    Mergeable: Boolean;
+    constructor Create();
+  end;
+
+  { The text of a code editor, apart from any view of it: lines (LF line
+    breaks; a CR before an LF is dropped on the way in), edits with version
+    numbers, operation-based undo with grouping, and a change signal giving
+    each edit's range so views keep their carets, caches and decorations in
+    step.  Several TCodeEditor views can show one document.  Lines are kept
+    as a list; the storage is private, so a piece table can replace it when
+    large files need one. }
+  TTextDocument = class
   private
     FLines: TList<string>;
+    FUndo, FRedo: TList<TEditStep>;
+    FVersion: Int64;
+    FGroupDepth: Int;
+    FGroup: TEditStep;
+    FMergeOpen: Boolean;
+    function GetText(): string;
+    procedure SetText(const AValue: string);
+    function Apply(const A, B: TCodePos; const AText: string): TCodePos;
+    function EndOf(const AStart: TCodePos; const AText: string): TCodePos;
+    procedure Record_(const AEdit: TTextEdit; const ACaretBefore, ACaretAfter: TCodePos; AMerge: Boolean);
+  public
+    Changed: TSignal<TTextChange>;
+    constructor Create();
+    function LineCount(): Int;
+    function Line(AIndex: Int): string;
+    function TextRange(const A, B: TCodePos): string;
+    { P moved into the text: a line that exists, a column within it. }
+    function Clamp(const P: TCodePos): TCodePos;
+    { Replace the text from A to B (A <= B) with AText, as one undoable
+      edit (or part of the open group); the end of the inserted text is
+      returned.  ACaretBefore is where undo puts the caret back.  With
+      AMerge, an edit joins the previous one when that was merged too, as
+      typing does, until BreakMerge or an unmerged edit. }
+    function Replace(const A, B: TCodePos; const AText: string; const ACaretBefore: TCodePos;
+      AMerge: Boolean): TCodePos;
+    function CanUndo(): Boolean;
+    function CanRedo(): Boolean;
+    { Undo the last step; ACaret gets the caret from before it. }
+    function Undo(out ACaret: TCodePos): Boolean;
+    { Redo the last undone step; ACaret gets the caret from after it. }
+    function Redo(out ACaret: TCodePos): Boolean;
+    procedure BreakMerge();
+    { Edits between BeginGroup and EndGroup undo as one step (nestable). }
+    procedure BeginGroup();
+    procedure EndGroup();
+    { The whole text; assigning it clears the undo history. }
+    property Text: string read GetText write SetText;
+    { Increases with every change. }
+    property Version: Int64 read FVersion;
+  end;
+
+  TCodeEditor = class(TWidget)
+  private
+    FDoc: TTextDocument;
+    FDocLink: TConnection;
+    FSelfEdit: Boolean;            { this view is editing: no caret shifting }
+    FMergeNext: Boolean;           { the next edit joins the typing step }
     FCache: TList<TTextLine>;      { nil entries are rebuilt on demand }
     FStates: TList<Int32>;         { highlighter state at the start of each line }
     FStatesValid: Int;             { FStates[0..FStatesValid-1] are current }
@@ -113,8 +193,6 @@ type
     FWidest: Float32;              { width of the longest line, by code points }
     FWidestValid: Boolean;
     FReadOnly: Boolean;
-    FUndo, FRedo: TList<string>;
-    FUndoCarets, FRedoCarets: TList<TCodePos>;
     FTyping: Boolean;
     FAccessibleName: string;
     FGutterDigits: Int;
@@ -140,10 +218,9 @@ type
     function HasSelection(): Boolean;
     function GetText(): string;
     procedure SetText(const AValue: string);
-    procedure LoadText(const AValue: string);
     function TextRange(const A, B: TCodePos): string;
-    procedure DeleteRange(const A, B: TCodePos);
-    function InsertAt(const P: TCodePos; const AText: string): TCodePos;
+    procedure DocChanged(const AChange: TTextChange);
+    procedure SetDocument(ADoc: TTextDocument);
     procedure Snapshot(ATyping: Boolean);
     procedure MoveCaret(const P: TCodePos; AExtend: Boolean; AKeepX: Boolean = False);
     procedure EnsureCaretVisible();
@@ -224,6 +301,9 @@ type
     procedure Redo();
     function CanUndo(): Boolean;
     property Text: string read GetText write SetText;
+    { The text this view shows and edits; several views may share one.
+      Assigning another document shows it with the caret at the start. }
+    property Document: TTextDocument read FDoc write SetDocument;
     property Highlighter: IHighlighter read FHighlighter write FHighlighter;
     property Caret: TCodePos read FCaret;
     property Anchor: TCodePos read FAnchor;
@@ -239,6 +319,9 @@ function CodeProblem(ALine, ACol, ALength: Int; const AColor: TColor; const AMes
 function TokenColour(AKind: TTokenKind; ADark: Boolean): TColor;
 
 implementation
+
+uses
+  StrUtils;
 
 const
   GutterPadding = 12;
@@ -500,14 +583,299 @@ begin
 end;
 
 { ------------------------------------------------------------------------
+  TTextDocument
+  ------------------------------------------------------------------------ }
+
+constructor TEditStep.Create();
+begin
+  Edits := TList<TTextEdit>.Create();
+end;
+
+constructor TTextDocument.Create();
+begin
+  FLines := TList<string>.Create();
+  FLines.Add('');
+  FUndo := TList<TEditStep>.Create();
+  FRedo := TList<TEditStep>.Create();
+  Changed := TSignal<TTextChange>.Create();
+end;
+
+function TTextDocument.LineCount(): Int;
+begin
+  Result := FLines.Count;
+end;
+
+function TTextDocument.Line(AIndex: Int): string;
+begin
+  Result := FLines[AIndex];
+end;
+
+function TTextDocument.GetText(): string;
+var
+  I: Int;
+begin
+  Result := FLines[0];
+  for I := 1 to FLines.Count - 1 do
+    Result := Result + #10 + FLines[I];
+end;
+
+{ AText without the CR of each CR LF, and without a final CR. }
+function DropCRs(const AText: string): string;
+var
+  I: Int;
+  SB: TStringBuilder;
+begin
+  if Pos(#13, AText) < 0 then
+    Exit(AText);
+  SB := TStringBuilder.Create();
+  for I := 0 to Length(AText) - 1 do
+    if not ((AText[I] = 13) and ((I + 1 = Length(AText)) or (AText[I + 1] = 10))) then
+      SB.AppendByte(AText[I]);
+  Result := SB.ToString();
+end;
+
+procedure TTextDocument.SetText(const AValue: string);
+var
+  C: TTextChange;
+  T: string;
+  I, Start: Int;
+begin
+  C.Start := CodePos(0, 0);
+  C.OldEnd := CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1]));
+  T := DropCRs(AValue);
+  FLines.Clear();
+  Start := 0;
+  for I := 0 to Length(T) do
+    if (I = Length(T)) or (T[I] = 10) then
+    begin
+      FLines.Add(Copy(T, Start, I - Start));
+      Start := I + 1;
+    end;
+  FUndo.Clear();
+  FRedo.Clear();
+  FMergeOpen := False;
+  FVersion := FVersion + 1;
+  C.NewEnd := CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1]));
+  C.Version := FVersion;
+  C.Reset := True;
+  Changed.Emit(C);
+end;
+
+function TTextDocument.TextRange(const A, B: TCodePos): string;
+var
+  I: Int;
+begin
+  if A.Line = B.Line then
+    Exit(Copy(FLines[A.Line], A.Col, B.Col - A.Col));
+  Result := Copy(FLines[A.Line], A.Col, Length(FLines[A.Line]) - A.Col);
+  for I := A.Line + 1 to B.Line - 1 do
+    Result := Result + #10 + FLines[I];
+  Result := Result + #10 + Copy(FLines[B.Line], 0, B.Col);
+end;
+
+function TTextDocument.Clamp(const P: TCodePos): TCodePos;
+begin
+  Result := P;
+  if Result.Line < 0 then Result := CodePos(0, 0);
+  if Result.Line >= FLines.Count then
+    Result := CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1]));
+  if Result.Col < 0 then Result.Col := 0;
+  if Result.Col > Length(FLines[Result.Line]) then Result.Col := Length(FLines[Result.Line]);
+end;
+
+function TTextDocument.EndOf(const AStart: TCodePos; const AText: string): TCodePos;
+var
+  I, Breaks, Last: Int;
+begin
+  Breaks := 0;
+  Last := -1;
+  for I := 0 to Length(AText) - 1 do
+    if AText[I] = 10 then
+    begin
+      Breaks := Breaks + 1;
+      Last := I;
+    end;
+  if Breaks = 0 then
+    Result := CodePos(AStart.Line, AStart.Col + Length(AText))
+  else
+    Result := CodePos(AStart.Line + Breaks, Length(AText) - Last - 1);
+end;
+
+{ The edit itself: replace A..B with AText (already without CRs), and tell
+  the views. }
+function TTextDocument.Apply(const A, B: TCodePos; const AText: string): TCodePos;
+var
+  Head, Tail: string;
+  Segs: TList<string>;
+  I, Start: Int;
+  C: TTextChange;
+begin
+  Head := Copy(FLines[A.Line], 0, A.Col);
+  Tail := Copy(FLines[B.Line], B.Col, Length(FLines[B.Line]) - B.Col);
+  Segs := TList<string>.Create();
+  Start := 0;
+  for I := 0 to Length(AText) do
+    if (I = Length(AText)) or (AText[I] = 10) then
+    begin
+      Segs.Add(Copy(AText, Start, I - Start));
+      Start := I + 1;
+    end;
+  for I := B.Line downto A.Line + 1 do
+    FLines.Delete(I);
+  if Segs.Count = 1 then
+  begin
+    FLines[A.Line] := Head + Segs[0] + Tail;
+    Result := CodePos(A.Line, Length(Head) + Length(Segs[0]));
+  end
+  else
+  begin
+    FLines[A.Line] := Head + Segs[0];
+    for I := 1 to Segs.Count - 2 do
+      FLines.Insert(A.Line + I, Segs[I]);
+    FLines.Insert(A.Line + Segs.Count - 1, Segs[Segs.Count - 1] + Tail);
+    Result := CodePos(A.Line + Segs.Count - 1, Length(Segs[Segs.Count - 1]));
+  end;
+  FVersion := FVersion + 1;
+  C.Start := A;
+  C.OldEnd := B;
+  C.NewEnd := Result;
+  C.Version := FVersion;
+  C.Reset := False;
+  Changed.Emit(C);
+end;
+
+procedure TTextDocument.Record_(const AEdit: TTextEdit; const ACaretBefore, ACaretAfter: TCodePos; AMerge: Boolean);
+var
+  Step: TEditStep;
+begin
+  FRedo.Clear();
+  if FGroupDepth > 0 then
+  begin
+    if FGroup.Edits.Count = 0 then
+      FGroup.CaretBefore := ACaretBefore;
+    FGroup.Edits.Add(AEdit);
+    FGroup.CaretAfter := ACaretAfter;
+    Exit;
+  end;
+  if AMerge and FMergeOpen and (FUndo.Count > 0) and FUndo[FUndo.Count - 1].Mergeable then
+  begin
+    Step := FUndo[FUndo.Count - 1];
+    Step.Edits.Add(AEdit);
+    Step.CaretAfter := ACaretAfter;
+  end
+  else
+  begin
+    Step := TEditStep.Create();
+    Step.Edits.Add(AEdit);
+    Step.CaretBefore := ACaretBefore;
+    Step.CaretAfter := ACaretAfter;
+    Step.Mergeable := AMerge;
+    FUndo.Add(Step);
+    if FUndo.Count > UndoLimit then
+      FUndo.Delete(0);
+  end;
+  FMergeOpen := AMerge;
+end;
+
+function TTextDocument.Replace(const A, B: TCodePos; const AText: string; const ACaretBefore: TCodePos;
+  AMerge: Boolean): TCodePos;
+var
+  E: TTextEdit;
+begin
+  E.Start := A;
+  E.Removed := TextRange(A, B);
+  E.Inserted := DropCRs(AText);
+  Result := Apply(A, B, E.Inserted);
+  Record_(E, ACaretBefore, Result, AMerge);
+end;
+
+function TTextDocument.CanUndo(): Boolean;
+begin
+  Result := FUndo.Count > 0;
+end;
+
+function TTextDocument.CanRedo(): Boolean;
+begin
+  Result := FRedo.Count > 0;
+end;
+
+function TTextDocument.Undo(out ACaret: TCodePos): Boolean;
+var
+  Step: TEditStep;
+  I: Int;
+  E: TTextEdit;
+begin
+  FMergeOpen := False;
+  if FUndo.Count = 0 then
+    Exit(False);
+  Step := FUndo[FUndo.Count - 1];
+  FUndo.Delete(FUndo.Count - 1);
+  for I := Step.Edits.Count - 1 downto 0 do
+  begin
+    E := Step.Edits[I];
+    Apply(E.Start, EndOf(E.Start, E.Inserted), E.Removed);
+  end;
+  FRedo.Add(Step);
+  ACaret := Step.CaretBefore;
+  Result := True;
+end;
+
+function TTextDocument.Redo(out ACaret: TCodePos): Boolean;
+var
+  Step: TEditStep;
+  I: Int;
+  E: TTextEdit;
+begin
+  FMergeOpen := False;
+  if FRedo.Count = 0 then
+    Exit(False);
+  Step := FRedo[FRedo.Count - 1];
+  FRedo.Delete(FRedo.Count - 1);
+  for I := 0 to Step.Edits.Count - 1 do
+  begin
+    E := Step.Edits[I];
+    Apply(E.Start, EndOf(E.Start, E.Removed), E.Inserted);
+  end;
+  FUndo.Add(Step);
+  ACaret := Step.CaretAfter;
+  Result := True;
+end;
+
+procedure TTextDocument.BreakMerge();
+begin
+  FMergeOpen := False;
+end;
+
+procedure TTextDocument.BeginGroup();
+begin
+  if FGroupDepth = 0 then
+    FGroup := TEditStep.Create();
+  FGroupDepth := FGroupDepth + 1;
+end;
+
+procedure TTextDocument.EndGroup();
+begin
+  if FGroupDepth = 0 then
+    Exit;
+  FGroupDepth := FGroupDepth - 1;
+  if (FGroupDepth = 0) and (FGroup.Edits.Count > 0) then
+  begin
+    FUndo.Add(FGroup);
+    if FUndo.Count > UndoLimit then
+      FUndo.Delete(0);
+    FMergeOpen := False;
+  end;
+  if FGroupDepth = 0 then
+    FGroup := nil;
+end;
+
+{ ------------------------------------------------------------------------
   TCodeEditor
   ------------------------------------------------------------------------ }
 
 constructor TCodeEditor.Create(AParent: TWidget);
 begin
   inherited Create(AParent);
-  FLines := TList<string>.Create();
-  FLines.Add('');
   FCache := TList<TTextLine>.Create();
   FCache.Add(nil);
   FStates := TList<Int32>.Create();
@@ -515,10 +883,6 @@ begin
   FSpans.Add(nil);
   FSpanStates := TList<Int32>.Create();
   FSpanStates.Add(-1);
-  FUndo := TList<string>.Create();
-  FRedo := TList<string>.Create();
-  FUndoCarets := TList<TCodePos>.Create();
-  FRedoCarets := TList<TCodePos>.Create();
   FPreferredX := -1;
   TextChanged := TNotifySignal.Create();
   CaretMoved := TNotifySignal.Create();
@@ -528,16 +892,83 @@ begin
   Layout.HAlign := alStretch;
   Layout.VAlign := alStretch;
   Layout.Stretch := 1;
+  SetDocument(TTextDocument.Create());
+end;
+
+procedure TCodeEditor.SetDocument(ADoc: TTextDocument);
+begin
+  if (ADoc = nil) or (ADoc = FDoc) then
+    Exit;
+  if FDoc <> nil then
+    FDoc.Changed.Disconnect(FDocLink);
+  FDoc := ADoc;
+  FDocLink := FDoc.Changed.Connect(procedure [Weak Self] (C: TTextChange)
+    begin
+      if Self <> nil then
+        Self.DocChanged(C);
+    end);
+  FCache.Clear();
+  FStatesValid := 0;
+  LinesChanged(0);
+  FCaret := CodePos(0, 0);
+  FAnchor := FCaret;
+  FScroll := PointF(0, 0);
+  FTyping := False;
+  Changed();
+end;
+
+{ Where P ends up after AChange, for a view whose caret it did not move. }
+function ShiftPos(const P: TCodePos; const AChange: TTextChange): TCodePos;
+begin
+  if P < AChange.Start then
+    Exit(P);
+  if P < AChange.OldEnd then
+    Exit(AChange.Start);
+  if P.Line = AChange.OldEnd.Line then
+    Result := CodePos(AChange.NewEnd.Line, AChange.NewEnd.Col + P.Col - AChange.OldEnd.Col)
+  else
+    Result := CodePos(P.Line + AChange.NewEnd.Line - AChange.OldEnd.Line, P.Col);
+end;
+
+procedure TCodeEditor.DocChanged(const AChange: TTextChange);
+begin
+  if AChange.Reset then
+  begin
+    FCache.Clear();
+    FStatesValid := 0;
+    LinesChanged(0);
+  end
+  else
+    LinesChanged(AChange.Start.Line);
+  if FSelfEdit then
+    Exit;
+  { Another view (or the document's owner) edited: keep this view's caret
+    and selection on their text. }
+  if AChange.Reset then
+  begin
+    FCaret := Clamp(FCaret);
+    FAnchor := Clamp(FAnchor);
+  end
+  else
+  begin
+    FCaret := ShiftPos(FCaret, AChange);
+    FAnchor := ShiftPos(FAnchor, AChange);
+  end;
+  FTyping := False;
+  ClampScroll();
+  Invalidate();
+  TextChanged.Emit();
+  CaretMoved.Emit();
 end;
 
 function TCodeEditor.LineCount(): Int;
 begin
-  Result := FLines.Count;
+  Result := FDoc.LineCount();
 end;
 
 function TCodeEditor.Line(AIndex: Int): string;
 begin
-  Result := FLines[AIndex];
+  Result := FDoc.Line(AIndex);
 end;
 
 function TCodeEditor.LineHeight(): Float32;
@@ -550,11 +981,11 @@ var
   Digits: Int;
 begin
   { Measured once per number of digits, not per call. }
-  Digits := Length(IntToStr(MaxI(1000, Int32(FLines.Count))));
+  Digits := Length(IntToStr(MaxI(1000, Int32(FDoc.LineCount()))));
   if Digits <> FGutterDigits then
   begin
     FGutterDigits := Digits;
-    FGutterWidth := CeilI(TTextLine.Create(Theme().Font(tsMonospace), IntToStr(MaxI(1000, Int32(FLines.Count)))).Width()
+    FGutterWidth := CeilI(TTextLine.Create(Theme().Font(tsMonospace), IntToStr(MaxI(1000, Int32(FDoc.LineCount())))).Width()
       + 2 * GutterPadding);
   end;
   Result := FGutterWidth;
@@ -570,7 +1001,7 @@ begin
   Result := FCache[AIndex];
   if Result = nil then
   begin
-    Result := TTextLine.Create(Theme().Font(tsMonospace), FLines[AIndex]);
+    Result := TTextLine.Create(Theme().Font(tsMonospace), FDoc.Line(AIndex));
     FCache[AIndex] := Result;
   end;
 end;
@@ -582,7 +1013,7 @@ var
 begin
   if FHighlighter = nil then
     Exit(0);
-  while FStates.Count < FLines.Count do
+  while FStates.Count < FDoc.LineCount() do
     FStates.Add(0);
   if FStatesValid = 0 then
   begin
@@ -592,7 +1023,7 @@ begin
   for I := FStatesValid to ALine do
   begin
     S := FStates[I - 1];
-    FHighlighter.Highlight(FLines[I - 1], S, E);
+    FHighlighter.Highlight(FDoc.Line(I - 1), S, E);
     FStates[I] := E;
     FStatesValid := I + 1;
   end;
@@ -603,25 +1034,25 @@ procedure TCodeEditor.LinesChanged(AFirst: Int);
 var
   I: Int;
 begin
-  while FCache.Count < FLines.Count do
+  while FCache.Count < FDoc.LineCount() do
     FCache.Add(nil);
-  while FCache.Count > FLines.Count do
+  while FCache.Count > FDoc.LineCount() do
     FCache.Delete(FCache.Count - 1);
   for I := AFirst to FCache.Count - 1 do
     FCache[I] := nil;
-  while FSpans.Count < FLines.Count do
+  while FSpans.Count < FDoc.LineCount() do
   begin
     FSpans.Add(nil);
     FSpanStates.Add(-1);
   end;
-  while FSpans.Count > FLines.Count do
+  while FSpans.Count > FDoc.LineCount() do
   begin
     FSpans.Delete(FSpans.Count - 1);
     FSpanStates.Delete(FSpanStates.Count - 1);
   end;
   for I := AFirst to FSpans.Count - 1 do
     FSpanStates[I] := -1;
-  while FStates.Count > FLines.Count do
+  while FStates.Count > FDoc.LineCount() do
     FStates.Delete(FStates.Count - 1);
   if AFirst + 1 < FStatesValid then
     FStatesValid := AFirst + 1;
@@ -629,56 +1060,28 @@ begin
 end;
 
 function TCodeEditor.GetText(): string;
-var
-  I: Int;
 begin
-  Result := FLines[0];
-  for I := 1 to FLines.Count - 1 do
-    Result := Result + #10 + FLines[I];
+  Result := FDoc.Text;
 end;
 
 procedure TCodeEditor.SetText(const AValue: string);
 begin
-  FUndo.Clear();
-  FRedo.Clear();
-  FUndoCarets.Clear();
-  FRedoCarets.Clear();
-  LoadText(AValue);
-end;
-
-{ Replace the text, keeping the undo history. }
-procedure TCodeEditor.LoadText(const AValue: string);
-var
-  I, Start: Int;
-begin
-  FLines.Clear();
-  Start := 0;
-  for I := 0 to Length(AValue) do
-    if (I = Length(AValue)) or (AValue[I] = 10) then
-    begin
-      if (I > Start) and (AValue[I - 1] = 13) then
-        FLines.Add(Copy(AValue, Start, I - Start - 1))
-      else
-        FLines.Add(Copy(AValue, Start, I - Start));
-      Start := I + 1;
-    end;
-  FCache.Clear();
-  FStatesValid := 0;
-  LinesChanged(0);
+  FSelfEdit := True;
+  try
+    FDoc.Text := AValue;
+  finally
+    FSelfEdit := False;
+  end;
   FCaret := CodePos(0, 0);
   FAnchor := FCaret;
   FScroll := PointF(0, 0);
+  FTyping := False;
   Changed();
 end;
 
 function TCodeEditor.Clamp(const P: TCodePos): TCodePos;
 begin
-  Result := P;
-  if Result.Line < 0 then Result := CodePos(0, 0);
-  if Result.Line >= FLines.Count then
-    Result := CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1]));
-  if Result.Col < 0 then Result.Col := 0;
-  if Result.Col > Length(FLines[Result.Line]) then Result.Col := Length(FLines[Result.Line]);
+  Result := FDoc.Clamp(P);
 end;
 
 function TCodeEditor.SelStart(): TCodePos;
@@ -697,15 +1100,8 @@ begin
 end;
 
 function TCodeEditor.TextRange(const A, B: TCodePos): string;
-var
-  I: Int;
 begin
-  if A.Line = B.Line then
-    Exit(Copy(FLines[A.Line], A.Col, B.Col - A.Col));
-  Result := Copy(FLines[A.Line], A.Col, Length(FLines[A.Line]) - A.Col);
-  for I := A.Line + 1 to B.Line - 1 do
-    Result := Result + #10 + FLines[I];
-  Result := Result + #10 + Copy(FLines[B.Line], 0, B.Col);
+  Result := FDoc.TextRange(A, B);
 end;
 
 function TCodeEditor.SelectedText(): string;
@@ -715,108 +1111,54 @@ begin
   Result := TextRange(SelStart(), SelEnd());
 end;
 
-procedure TCodeEditor.DeleteRange(const A, B: TCodePos);
-var
-  Head, Tail: string;
-  I: Int;
-begin
-  Head := Copy(FLines[A.Line], 0, A.Col);
-  Tail := Copy(FLines[B.Line], B.Col, Length(FLines[B.Line]) - B.Col);
-  for I := B.Line downto A.Line + 1 do
-    FLines.Delete(I);
-  FLines[A.Line] := Head + Tail;
-  LinesChanged(A.Line);
-end;
-
-function TCodeEditor.InsertAt(const P: TCodePos; const AText: string): TCodePos;
-var
-  Head, Tail, Seg: string;
-  I, Start, L: Int;
-begin
-  Head := Copy(FLines[P.Line], 0, P.Col);
-  Tail := Copy(FLines[P.Line], P.Col, Length(FLines[P.Line]) - P.Col);
-  L := P.Line;
-  Start := 0;
-  Seg := '';
-  for I := 0 to Length(AText) do
-    if (I = Length(AText)) or (AText[I] = 10) then
-    begin
-      Seg := Copy(AText, Start, I - Start);
-      if (Length(Seg) > 0) and (Seg[Length(Seg) - 1] = 13) then
-        Seg := Copy(Seg, 0, Length(Seg) - 1);
-      if Start = 0 then
-        FLines[L] := Head + Seg
-      else
-      begin
-        L := L + 1;
-        FLines.Add('');
-        { Shift the following lines down by one. }
-        for Start := FLines.Count - 1 downto L + 1 do
-          FLines[Start] := FLines[Start - 1];
-        FLines[L] := Seg;
-      end;
-      Start := I + 1;
-    end;
-  Result := CodePos(L, Length(FLines[L]));
-  FLines[L] := FLines[L] + Tail;
-  LinesChanged(P.Line);
-end;
-
+{ Before an edit: ATyping lets it join the typing step that is open. }
 procedure TCodeEditor.Snapshot(ATyping: Boolean);
 begin
-  if ATyping and FTyping then
-    Exit;
-  FUndo.Add(GetText());
-  FUndoCarets.Add(FCaret);
-  if FUndo.Count > UndoLimit then
-  begin
-    FUndo.Delete(0);
-    FUndoCarets.Delete(0);
-  end;
-  FRedo.Clear();
-  FRedoCarets.Clear();
-  FTyping := ATyping;
+  FMergeNext := ATyping;
+  { Typing after anything else (a move, another edit) starts a new step. }
+  if not (ATyping and FTyping) then
+    FDoc.BreakMerge();
 end;
 
 function TCodeEditor.CanUndo(): Boolean;
 begin
-  Result := FUndo.Count > 0;
+  Result := FDoc.CanUndo();
 end;
 
 procedure TCodeEditor.Undo();
 var
-  T: string;
   C: TCodePos;
+  Ok: Boolean;
 begin
-  if FUndo.Count = 0 then
+  FSelfEdit := True;
+  try
+    Ok := FDoc.Undo(C);
+  finally
+    FSelfEdit := False;
+  end;
+  if not Ok then
     Exit;
-  FRedo.Add(GetText());
-  FRedoCarets.Add(FCaret);
-  T := FUndo[FUndo.Count - 1];
-  C := FUndoCarets[FUndoCarets.Count - 1];
-  FUndo.Delete(FUndo.Count - 1);
-  FUndoCarets.Delete(FUndoCarets.Count - 1);
-  LoadText(T);
-  MoveCaret(Clamp(C), False);
   FTyping := False;
+  MoveCaret(Clamp(C), False);
+  Changed();
 end;
 
 procedure TCodeEditor.Redo();
 var
-  T: string;
   C: TCodePos;
+  Ok: Boolean;
 begin
-  if FRedo.Count = 0 then
+  FSelfEdit := True;
+  try
+    Ok := FDoc.Redo(C);
+  finally
+    FSelfEdit := False;
+  end;
+  if not Ok then
     Exit;
-  FUndo.Add(GetText());
-  FUndoCarets.Add(FCaret);
-  T := FRedo[FRedo.Count - 1];
-  C := FRedoCarets[FRedoCarets.Count - 1];
-  FRedo.Delete(FRedo.Count - 1);
-  FRedoCarets.Delete(FRedoCarets.Count - 1);
-  LoadText(T);
-  MoveCaret(Clamp(C), False);
   FTyping := False;
+  MoveCaret(Clamp(C), False);
+  Changed();
 end;
 
 procedure TCodeEditor.Changed();
@@ -843,9 +1185,13 @@ begin
   if FReadOnly then
     Exit;
   At := SelStart();
-  if HasSelection() then
-    DeleteRange(At, SelEnd());
-  FCaret := InsertAt(At, AText);
+  FSelfEdit := True;
+  try
+    FCaret := FDoc.Replace(At, SelEnd(), AText, FCaret, FMergeNext);
+  finally
+    FSelfEdit := False;
+  end;
+  FMergeNext := False;
   FAnchor := FCaret;
   FPreferredX := -1;
   RestartBlink();
@@ -864,8 +1210,8 @@ begin
   L := FloorI((APoint.Y + FScroll.Y) / LineHeight());
   if L < 0 then
     Exit(CodePos(0, 0));
-  if L >= FLines.Count then
-    Exit(CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1])));
+  if L >= FDoc.LineCount() then
+    Exit(CodePos(FDoc.LineCount() - 1, Length(FDoc.Line(FDoc.LineCount() - 1))));
   Result := CodePos(L, LineLayout(L).HitTest(APoint.X - TextLeft()));
 end;
 
@@ -1113,7 +1459,7 @@ end;
 procedure TCodeEditor.SelectAll();
 begin
   FAnchor := CodePos(0, 0);
-  FCaret := CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1]));
+  FCaret := CodePos(FDoc.LineCount() - 1, Length(FDoc.Line(FDoc.LineCount() - 1)));
   Invalidate();
   CaretMoved.Emit();
 end;
@@ -1156,7 +1502,7 @@ function TCodeEditor.MaxScrollY(): Float32;
 begin
   { One spare line below the last, so the end of the text is not flush
     with the bottom edge. }
-  Result := MaxF(0, FLines.Count * LineHeight() - Bounds.Height + LineHeight());
+  Result := MaxF(0, FDoc.LineCount() * LineHeight() - Bounds.Height + LineHeight());
 end;
 
 { The width the text area shows, as EnsureCaretVisible keeps the caret
@@ -1179,9 +1525,9 @@ begin
   begin
     Best := 0;
     BestN := -1;
-    for I := 0 to FLines.Count - 1 do
+    for I := 0 to FDoc.LineCount() - 1 do
     begin
-      S := FLines[I];
+      S := FDoc.Line(I);
       if Length(S) <= BestN then
         Continue;
       N := 0;
@@ -1322,7 +1668,7 @@ begin
   ACanvas.FillRect(RectF(0, 0, GW, Bounds.Height), PaintSolid(T.Color(crWindow)));
   ACanvas.FillRect(RectF(GW - 1, 0, 1, Bounds.Height), PaintSolid(T.Color(crBorder)));
   First := FloorI(FScroll.Y / LineHeight());
-  Last := MinI(Int32(FLines.Count - 1), Int32(First + FloorI(Bounds.Height / LineHeight()) + 1));
+  Last := MinI(Int32(FDoc.LineCount() - 1), Int32(First + FloorI(Bounds.Height / LineHeight()) + 1));
   A := SelStart();
   B := SelEnd();
   Body := RectF(GW, 0, Bounds.Width - GW, Bounds.Height);
@@ -1354,8 +1700,8 @@ begin
     M := FirstMarkOn(I);
     while (M < Length(FMarks)) and (FMarks[M].Line = I) do
     begin
-      X0 := L.CaretX(MinI(Int32(FMarks[M].Col), Int32(Length(FLines[I]))));
-      X1 := L.CaretX(MinI(Int32(FMarks[M].Col + FMarks[M].Length), Int32(Length(FLines[I]))));
+      X0 := L.CaretX(MinI(Int32(FMarks[M].Col), Int32(Length(FDoc.Line(I)))));
+      X1 := L.CaretX(MinI(Int32(FMarks[M].Col + FMarks[M].Length), Int32(Length(FDoc.Line(I)))));
       ACanvas.FillRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()),
         PaintSolid(T.Color(crWarning).WithAlpha(MarkAlpha)));
       M := M + 1;
@@ -1377,7 +1723,7 @@ begin
         start in change. }
       if FSpanStates[I] <> S then
       begin
-        FSpans[I] := FHighlighter.Highlight(FLines[I], S, E);
+        FSpans[I] := FHighlighter.Highlight(FDoc.Line(I), S, E);
         FSpanStates[I] := S;
       end;
       Spans := FSpans[I];
@@ -1389,8 +1735,8 @@ begin
     for K := 0 to Length(FProblems) - 1 do
       if FProblems[K].Line = I then
       begin
-        X0 := L.CaretX(MinI(Int32(FProblems[K].Col), Int32(Length(FLines[I]))));
-        X1 := L.CaretX(MinI(Int32(FProblems[K].Col + FProblems[K].Length), Int32(Length(FLines[I]))));
+        X0 := L.CaretX(MinI(Int32(FProblems[K].Col), Int32(Length(FDoc.Line(I)))));
+        X1 := L.CaretX(MinI(Int32(FProblems[K].Col + FProblems[K].Length), Int32(Length(FDoc.Line(I)))));
         PaintSquiggle(ACanvas, TextLeft() + X0, TextLeft() + X1, Y + LineHeight() - 2, FProblems[K].Color);
       end;
     { Caret. }
@@ -1411,13 +1757,13 @@ end;
 
 function TCodeEditor.NextPos(const P: TCodePos): TCodePos;
 begin
-  if P.Col >= Length(FLines[P.Line]) then
+  if P.Col >= Length(FDoc.Line(P.Line)) then
   begin
-    if P.Line + 1 < FLines.Count then
+    if P.Line + 1 < FDoc.LineCount() then
       Exit(CodePos(P.Line + 1, 0));
     Exit(P);
   end;
-  Result := CodePos(P.Line, NextGraphemeOffset(FLines[P.Line], P.Col));
+  Result := CodePos(P.Line, NextGraphemeOffset(FDoc.Line(P.Line), P.Col));
 end;
 
 function TCodeEditor.PrevPos(const P: TCodePos): TCodePos;
@@ -1425,10 +1771,10 @@ begin
   if P.Col = 0 then
   begin
     if P.Line > 0 then
-      Exit(CodePos(P.Line - 1, Length(FLines[P.Line - 1])));
+      Exit(CodePos(P.Line - 1, Length(FDoc.Line(P.Line - 1))));
     Exit(P);
   end;
-  Result := CodePos(P.Line, PrevGraphemeOffset(FLines[P.Line], P.Col));
+  Result := CodePos(P.Line, PrevGraphemeOffset(FDoc.Line(P.Line), P.Col));
 end;
 
 function IsWordChar(B: UInt32): Boolean;
@@ -1442,7 +1788,7 @@ var
 begin
   if P.Col = 0 then
     Exit(PrevPos(P));
-  S := FLines[P.Line];
+  S := FDoc.Line(P.Line);
   Result := P;
   while (Result.Col > 0) and not IsWordChar(S[Result.Col - 1]) do
     Result.Col := Result.Col - 1;
@@ -1454,7 +1800,7 @@ function TCodeEditor.WordRight(const P: TCodePos): TCodePos;
 var
   S: string;
 begin
-  S := FLines[P.Line];
+  S := FDoc.Line(P.Line);
   if P.Col >= Length(S) then
     Exit(NextPos(P));
   Result := P;
@@ -1506,11 +1852,11 @@ begin
   if E.ClickCount >= 3 then
   begin
     FAnchor := CodePos(P.Line, 0);
-    MoveCaret(CodePos(P.Line, Length(FLines[P.Line])), True);
+    MoveCaret(CodePos(P.Line, Length(FDoc.Line(P.Line))), True);
   end
   else if E.ClickCount = 2 then
   begin
-    FAnchor := WordLeft(CodePos(P.Line, MinI(Int32(Length(FLines[P.Line])), Int32(P.Col + 1))));
+    FAnchor := WordLeft(CodePos(P.Line, MinI(Int32(Length(FDoc.Line(P.Line))), Int32(P.Col + 1))));
     MoveCaret(WordRight(P), True);
   end
   else
@@ -1685,8 +2031,8 @@ begin
         P.Line := FCaret.Line + Page;
         if P.Line < 0 then
           P := CodePos(0, 0)
-        else if P.Line >= FLines.Count then
-          P := CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1]))
+        else if P.Line >= FDoc.LineCount() then
+          P := CodePos(FDoc.LineCount() - 1, Length(FDoc.Line(FDoc.LineCount() - 1)))
         else
           P.Col := LineLayout(P.Line).HitTest(FPreferredX);
         MoveCaret(P, Shift, True);
@@ -1697,21 +2043,21 @@ begin
       else
       begin
         { Smart Home: the first non-blank, then column 0. }
-        P := CodePos(FCaret.Line, Length(LeadingSpace(FLines[FCaret.Line])));
+        P := CodePos(FCaret.Line, Length(LeadingSpace(FDoc.Line(FCaret.Line))));
         if P.Col = FCaret.Col then
           P.Col := 0;
         MoveCaret(P, Shift);
       end;
     kcEnd:
       if mdControl in E.Modifiers then
-        MoveCaret(CodePos(FLines.Count - 1, Length(FLines[FLines.Count - 1])), Shift)
+        MoveCaret(CodePos(FDoc.LineCount() - 1, Length(FDoc.Line(FDoc.LineCount() - 1))), Shift)
       else
-        MoveCaret(CodePos(FCaret.Line, Length(FLines[FCaret.Line])), Shift);
+        MoveCaret(CodePos(FCaret.Line, Length(FDoc.Line(FCaret.Line))), Shift);
     kcEnter:
       if not FReadOnly then
       begin
         Snapshot(False);
-        Indent := LeadingSpace(Copy(FLines[FCaret.Line], 0, FCaret.Col));
+        Indent := LeadingSpace(Copy(FDoc.Line(FCaret.Line), 0, FCaret.Col));
         InsertText(#10 + Indent);
       end;
     kcTab:

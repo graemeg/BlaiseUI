@@ -50,6 +50,22 @@ type
     procedure TestScrollBarHiddenWhenTextFits;
     procedure TestHorizontalScrollBarDrag;
     procedure TestGoldenCodeEditorScrollBar;
+    procedure TestTwoViewsShareADocument;
+    procedure TestOtherViewsCaretFollowsEdits;
+    procedure TestUndoInEitherView;
+  end;
+
+  TTextDocumentTests = class(TTestCase)
+  private
+    FChanges: string;
+  published
+    procedure TestLinesAndRanges;
+    procedure TestReplaceReturnsTheEnd;
+    procedure TestUndoRedoAndVersions;
+    procedure TestMergedTyping;
+    procedure TestGroup;
+    procedure TestChangeRanges;
+    procedure TestSetTextClearsHistory;
   end;
 
 implementation
@@ -557,8 +573,187 @@ begin
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-scrollbar', Msg);
   AssertTrue(Msg, Ok);
 end;
+procedure TCodeEditTests.TestTwoViewsShareADocument;
+var
+  D: TTestDriver;
+  Other: TCodeEditor;
+  Changes: Int;
+begin
+  D := NewDriver();
+  FEd.Text := 'one' + #10 + 'two';
+  Other := TCodeEditor.Create(nil);
+  Changes := 0;
+  Other.TextChanged.Connect(procedure () begin Changes := Changes + 1; end);
+  Other.Document := FEd.Document;
+  AssertEquals('one' + #10 + 'two', Other.Text);
+  FEd.SetCaret(1, 3);
+  D.TypeText('!');
+  AssertEquals('two!', Other.Line(1));
+  AssertTrue('the other view hears of it', Changes > 0);
+end;
+
+procedure TCodeEditTests.TestOtherViewsCaretFollowsEdits;
+var
+  D: TTestDriver;
+  Other: TCodeEditor;
+begin
+  D := NewDriver();
+  FEd.Text := 'alpha' + #10 + 'beta' + #10 + 'gamma';
+  Other := TCodeEditor.Create(nil);
+  Other.Document := FEd.Document;
+  Other.SetCaret(2, 3);
+  { Two lines inserted above: the other caret moves down with its text. }
+  FEd.SetCaret(0, 0);
+  FEd.InsertText('x' + #10 + 'y' + #10);
+  AssertTrue('moved with the text', Other.Caret = CodePos(4, 3));
+  { Text inserted before it on its own line shifts its column. }
+  FEd.SetCaret(4, 0);
+  FEd.InsertText('>>');
+  AssertTrue(Other.Caret = CodePos(4, 5));
+  { Its line deleted around it: it lands where the deletion was. }
+  FEd.SetSelection(CodePos(3, 4), CodePos(4, 7));
+  FEd.ReplaceSelection('');
+  AssertTrue(Other.Caret = CodePos(3, 4));
+end;
+
+procedure TCodeEditTests.TestUndoInEitherView;
+var
+  D: TTestDriver;
+  Other: TCodeEditor;
+begin
+  D := NewDriver();
+  FEd.Text := 'abc';
+  Other := TCodeEditor.Create(nil);
+  Other.Document := FEd.Document;
+  FEd.SetCaret(0, 3);
+  FEd.ReplaceSelection('d');
+  Other.Undo();
+  AssertEquals('one history, shared', 'abc', FEd.Text);
+  FEd.Redo();
+  AssertEquals('abcd', Other.Text);
+end;
+
+{ TTextDocumentTests }
+
+procedure TTextDocumentTests.TestLinesAndRanges;
+var
+  Doc: TTextDocument;
+begin
+  Doc := TTextDocument.Create();
+  AssertEquals('an empty document has one empty line', 1, Doc.LineCount());
+  Doc.Text := 'one' + #13#10 + 'two' + #10 + 'three';
+  AssertEquals(3, Doc.LineCount());
+  AssertEquals('two', Doc.Line(1));
+  AssertEquals('line breaks are LF', 'one' + #10 + 'two' + #10 + 'three', Doc.Text);
+  AssertEquals('ne' + #10 + 'tw', Doc.TextRange(CodePos(0, 1), CodePos(1, 2)));
+  AssertEquals('wo', Doc.TextRange(CodePos(1, 1), CodePos(1, 3)));
+end;
+
+procedure TTextDocumentTests.TestReplaceReturnsTheEnd;
+var
+  Doc: TTextDocument;
+  E: TCodePos;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Text := 'abc' + #10 + 'def';
+  E := Doc.Replace(CodePos(0, 1), CodePos(1, 1), 'X' + #13#10 + 'Y', CodePos(0, 1), False);
+  AssertEquals('aX' + #10 + 'Yef', Doc.Text);
+  AssertTrue('after the inserted text', E = CodePos(1, 1));
+  E := Doc.Replace(CodePos(1, 3), CodePos(1, 3), '!', CodePos(1, 3), False);
+  AssertTrue(E = CodePos(1, 4));
+end;
+
+procedure TTextDocumentTests.TestUndoRedoAndVersions;
+var
+  Doc: TTextDocument;
+  C: TCodePos;
+  V: Int64;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Text := 'one two';
+  V := Doc.Version;
+  Doc.Replace(CodePos(0, 4), CodePos(0, 7), 'three', CodePos(0, 7), False);
+  AssertTrue('an edit is a new version', Doc.Version > V);
+  AssertTrue(Doc.CanUndo());
+  AssertTrue(Doc.Undo(C));
+  AssertEquals('one two', Doc.Text);
+  AssertTrue('the caret before the edit', C = CodePos(0, 7));
+  AssertTrue(Doc.CanRedo());
+  AssertTrue(Doc.Redo(C));
+  AssertEquals('one three', Doc.Text);
+  AssertTrue('the caret after it', C = CodePos(0, 9));
+  AssertFalse(Doc.Redo(C));
+  Doc.Undo(C);
+  Doc.Replace(CodePos(0, 0), CodePos(0, 0), '>', CodePos(0, 0), False);
+  AssertFalse('a new edit ends the redo history', Doc.CanRedo());
+end;
+
+procedure TTextDocumentTests.TestMergedTyping;
+var
+  Doc: TTextDocument;
+  C: TCodePos;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Replace(CodePos(0, 0), CodePos(0, 0), 'a', CodePos(0, 0), True);
+  Doc.Replace(CodePos(0, 1), CodePos(0, 1), 'b', CodePos(0, 1), True);
+  Doc.Replace(CodePos(0, 2), CodePos(0, 2), 'c', CodePos(0, 2), True);
+  Doc.Undo(C);
+  AssertEquals('typing undoes at once', '', Doc.Text);
+  Doc.Redo(C);
+  Doc.Replace(CodePos(0, 3), CodePos(0, 3), 'd', CodePos(0, 3), True);
+  Doc.BreakMerge();
+  Doc.Replace(CodePos(0, 4), CodePos(0, 4), 'e', CodePos(0, 4), True);
+  Doc.Undo(C);
+  AssertEquals('a break starts a new step', 'abcd', Doc.Text);
+end;
+
+procedure TTextDocumentTests.TestGroup;
+var
+  Doc: TTextDocument;
+  C: TCodePos;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Text := 'a b a';
+  Doc.BeginGroup();
+  Doc.Replace(CodePos(0, 4), CodePos(0, 5), 'x', CodePos(0, 0), False);
+  Doc.Replace(CodePos(0, 0), CodePos(0, 1), 'x', CodePos(0, 0), False);
+  Doc.EndGroup();
+  AssertEquals('x b x', Doc.Text);
+  Doc.Undo(C);
+  AssertEquals('one step', 'a b a', Doc.Text);
+end;
+
+procedure TTextDocumentTests.TestChangeRanges;
+var
+  Doc: TTextDocument;
+  Log: string;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Text := 'one' + #10 + 'two' + #10 + 'three';
+  Log := '';
+  Doc.Changed.Connect(procedure (C: TTextChange)
+    begin
+      Log := Log + IntToStr(C.Start.Line) + ':' + IntToStr(C.Start.Col) + '-' +
+        IntToStr(C.OldEnd.Line) + ':' + IntToStr(C.OldEnd.Col) + '>' +
+        IntToStr(C.NewEnd.Line) + ':' + IntToStr(C.NewEnd.Col) + ';';
+    end);
+  Doc.Replace(CodePos(1, 1), CodePos(2, 2), 'X' + #10 + 'Y' + #10 + 'Z', CodePos(0, 0), False);
+  AssertEquals('1:1-2:2>3:1;', Log);
+end;
+
+procedure TTextDocumentTests.TestSetTextClearsHistory;
+var
+  Doc: TTextDocument;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Replace(CodePos(0, 0), CodePos(0, 0), 'a', CodePos(0, 0), False);
+  Doc.Text := 'b';
+  AssertFalse(Doc.CanUndo());
+end;
+
 
 initialization
   RegisterTest(TCodeEditTests);
+  RegisterTest(TTextDocumentTests);
 
 end.
