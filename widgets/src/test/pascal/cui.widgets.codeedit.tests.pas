@@ -34,6 +34,9 @@ type
     procedure TestSelectionCopyPaste;
     procedure TestUndoRedo;
     procedure TestLargeFileScrolls;
+    procedure TestCentreCaret;
+    procedure TestCentreCaretBeforeLayout;
+    procedure TestSetSelection;
     procedure TestGoldenCodeEditor;
     procedure TestScrollBarDrag;
     procedure TestScrollBarHiddenWhenTextFits;
@@ -219,6 +222,69 @@ begin
   AssertEquals(Float64(0), Float64(FEd.ScrollOffset.Y), 0);
   D.RunFrames(1);
   AssertTrue('description has the caret', Pos('line 5001', D.Find(srMultiLineText, 'Source').Description) >= 0);
+end;
+
+function Lines(N: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 1 to N do
+    Result := Result + 'line ' + IntToStr(I) + #10;
+end;
+
+{ Jumping to a search hit or a declaration puts its line in the middle of
+  the view, as IntelliJ does. }
+procedure TCodeEditTests.TestCentreCaret;
+var
+  D: TTestDriver;
+  T1, T2, LH, H: Float32;
+begin
+  D := NewDriver();
+  FEd.Text := Lines(1000);
+  FEd.SetCaret(501, 0);
+  FEd.CentreCaret();
+  T2 := FEd.ScrollOffset.Y;
+  FEd.SetCaret(500, 0);
+  FEd.CentreCaret();
+  T1 := FEd.ScrollOffset.Y;
+  LH := T2 - T1;
+  H := FEd.Bounds.Height;
+  AssertTrue('one line apart', LH > 5);
+  AssertTrue('line 500 in the middle', Abs(T1 + H / 2 - (500 * LH + LH / 2)) <= LH);
+end;
+
+{ An editor opened at a line has no size yet; the centring waits for the
+  first layout. }
+procedure TCodeEditTests.TestCentreCaretBeforeLayout;
+var
+  E: TCodeEditor;
+  W: TWindow;
+  D: TTestDriver;
+begin
+  NewDriver();
+  W := TWindow.Create(FApp, 'Late', 400, 300);
+  E := TCodeEditor.Create(nil);
+  E.Text := Lines(1000);
+  E.SetCaret(700, 0);
+  E.CentreCaret();
+  W.SetRoot(E);
+  D := TTestDriver.Create(W, FPlatform);
+  D.Show();
+  D.RunFrames(1);
+  AssertTrue('scrolled after layout', E.ScrollOffset.Y > 600 * 15);
+end;
+
+procedure TCodeEditTests.TestSetSelection;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'procedure Foo;' + #10 + 'begin end;';
+  FEd.SetSelection(CodePos(0, 10), CodePos(0, 13));
+  AssertEquals('Foo', FEd.SelectedText());
+  AssertTrue(FEd.Caret = CodePos(0, 13));
+  AssertTrue(FEd.Anchor = CodePos(0, 10));
 end;
 
 procedure TCodeEditTests.TestGoldenCodeEditor;

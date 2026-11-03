@@ -88,6 +88,7 @@ type
     FAccessibleName: string;
     FGutterDigits: Int;
     FGutterWidth: Float32;
+    FCentrePending: Boolean;
     function LineHeight(): Float32;
     function GutterWidth(): Float32;
     function TextLeft(): Float32;
@@ -150,6 +151,11 @@ type
     function LineCount(): Int;
     function Line(AIndex: Int): string;
     procedure SetCaret(ALine, ACol: Int);
+    { Select from AAnchor to ACaret (the caret's end). }
+    procedure SetSelection(const AAnchor, ACaret: TCodePos);
+    { Scroll so the caret's line is in the middle of the view; before the
+      first layout, as soon as the editor has a size. }
+    procedure CentreCaret();
     procedure SelectAll();
     function SelectedText(): string;
     procedure InsertText(const AText: string);
@@ -766,6 +772,25 @@ begin
   MoveCaret(Clamp(CodePos(ALine, ACol)), False);
 end;
 
+procedure TCodeEditor.SetSelection(const AAnchor, ACaret: TCodePos);
+begin
+  MoveCaret(Clamp(AAnchor), False);
+  MoveCaret(Clamp(ACaret), True);
+end;
+
+procedure TCodeEditor.CentreCaret();
+begin
+  if Bounds.Height <= 0 then
+  begin
+    FCentrePending := True;
+    Exit;
+  end;
+  FCentrePending := False;
+  FScroll.Y := FCaret.Line * LineHeight() - (Bounds.Height - LineHeight()) / 2;
+  ClampScroll();
+  Invalidate();
+end;
+
 procedure TCodeEditor.SelectAll();
 begin
   FAnchor := CodePos(0, 0);
@@ -945,7 +970,10 @@ end;
 procedure TCodeEditor.ArrangeContent(const ABounds: TRectF);
 begin
   inherited ArrangeContent(ABounds);
-  EnsureCaretVisible();
+  if FCentrePending and (Bounds.Height > 0) then
+    CentreCaret()
+  else
+    EnsureCaretVisible();
 end;
 
 function TCodeEditor.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
