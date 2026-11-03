@@ -37,7 +37,7 @@ interface
 uses
   SysUtils, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.pixels,
-  cui.platform, cui.platform.events, cui.platform.loop, cui.platform.posix, cui.platform.cocoa.objc;
+  cui.platform, cui.platform.events, cui.platform.loop, cui.platform.posix, cui.platform.cocoa.objc, cui.platform.cocoa.keys;
 
 type
   TCocoaPlatform = class;
@@ -80,6 +80,7 @@ type
     FFrameRequested: Boolean;
     FBuffer: TPixelBuffer;
     FButtons: TMouseButtons;
+    FHeldModifiers: UInt32;
     FTextInputState: TTextInputState;
     FMarked: Boolean;
     function DeviceWidth(): Int32;
@@ -113,6 +114,7 @@ type
     procedure HandleMouse(AEvent: Id; APhase: TPointerPhase; AButton: TMouseButton);
     procedure HandleScroll(AEvent: Id);
     procedure HandleKey(AEvent: Id; APhase: TKeyPhase);
+    procedure HandleFlagsChanged(AEvent: Id);
     { NSTextInputClient, forwarded from CUIView. }
     procedure HandleInsertText(AString: Id);
     procedure HandleSetMarkedText(AString: Id; ASelLocation: UInt64);
@@ -390,6 +392,14 @@ var
 begin
   W := ViewWindow(ASelf);
   if W <> nil then W.HandleKey(AEvent, kpUp);
+end;
+
+procedure View_FlagsChanged(ASelf: Id; ASel: TSel; AEvent: Id); cdecl;
+var
+  W: TCocoaWindow;
+begin
+  W := ViewWindow(ASelf);
+  if W <> nil then W.HandleFlagsChanged(AEvent);
 end;
 
 procedure View_DidChangeBacking(ASelf: Id; ASel: TSel); cdecl;
@@ -989,6 +999,33 @@ begin
   end;
 end;
 
+{ Modifier keys pressed or released alone (for double-tap shortcuts such
+  as double Shift); see cui.platform.cocoa.keys. }
+procedure TCocoaWindow.HandleFlagsChanged(AEvent: Id);
+var
+  E: TKeyEvent;
+  Code: UInt16;
+  Key: TKeyCode;
+  Phase: TKeyPhase;
+begin
+  if FSink = nil then
+    Exit;
+  Code := MsgUInt16(AEvent, Sel('keyCode'));
+  if not ModifierKeyChange(Code, UInt64(MsgInt(AEvent, Sel('modifierFlags'))), FHeldModifiers,
+    Key, Phase) then
+    Exit;
+  E := KeyEvent(Phase, Key);
+  E.Modifiers := ModifiersOf(AEvent);
+  E.PhysicalKey := Code;
+  E.TimestampNs := FPlatform.NowNs();
+  FSink.Key(E);
+  if Key = kcCapsLock then
+  begin
+    E.Phase := kpUp;
+    FSink.Key(E);
+  end;
+end;
+
 procedure TCocoaWindow.HandleResize();
 begin
   UpdateSizeFromView();
@@ -1097,6 +1134,7 @@ begin
   AddMethod(ViewCls, 'scrollWheel:', Pointer(@View_ScrollWheel), 'v@:@');
   AddMethod(ViewCls, 'keyDown:', Pointer(@View_KeyDown), 'v@:@');
   AddMethod(ViewCls, 'keyUp:', Pointer(@View_KeyUp), 'v@:@');
+  AddMethod(ViewCls, 'flagsChanged:', Pointer(@View_FlagsChanged), 'v@:@');
   AddMethod(ViewCls, 'insertText:replacementRange:', Pointer(@View_InsertText), 'v@:@{_NSRange=QQ}');
   AddMethod(ViewCls, 'setMarkedText:selectedRange:replacementRange:', Pointer(@View_SetMarkedText),
     'v@:@{_NSRange=QQ}{_NSRange=QQ}');
