@@ -51,6 +51,7 @@ type
     procedure TestHorizontalScrollBarDrag;
     procedure TestGoldenCodeEditorScrollBar;
     procedure TestTwoViewsShareADocument;
+    procedure TestPairMarks;
     procedure TestOtherViewsCaretFollowsEdits;
     procedure TestUndoInEitherView;
   end;
@@ -631,6 +632,25 @@ begin
   AssertEquals('one history, shared', 'abc', FEd.Text);
   FEd.Redo();
   AssertEquals('abcd', Other.Text);
+end;
+
+procedure TCodeEditTests.TestPairMarks;
+var
+  D: TTestDriver;
+  M: TCodeMarks;
+begin
+  D := NewDriver();
+  FEd.Text := 'begin' + #10 + '  X;' + #10 + 'end;';
+  SetLength(M, 2);
+  M[0] := CodeMark(2, 0, 3);
+  M[1] := CodeMark(0, 0, 5);
+  FEd.SetPairMarks(M);
+  AssertEquals(2, FEd.PairMarkCount());
+  AssertEquals('kept in order', 0, FEd.PairMark(0).Line);
+  AssertEquals('apart from the search marks', 0, FEd.MarkCount());
+  D.RunFrames(1);
+  FEd.SetPairMarks(nil);
+  AssertEquals(0, FEd.PairMarkCount());
 end;
 
 { TTextDocumentTests }

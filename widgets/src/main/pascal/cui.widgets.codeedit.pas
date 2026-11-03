@@ -199,6 +199,7 @@ type
     FGutterWidth: Float32;
     FCentrePending: Boolean;
     FMarks: TCodeMarks;
+    FPairMarks: TCodeMarks;
     FDecorations: TLineDecorations;
     FProblems: TCodeProblems;
     procedure PaintSquiggle(ACanvas: ICanvas; AX0, AX1, AY: Float32; const AColor: TColor);
@@ -279,6 +280,11 @@ type
     procedure ClearMarks();
     function MarkCount(): Int;
     function Mark(AIndex: Int): TCodeMark;
+    { Highlight a matching pair (begin and its end, a bracket and its
+      partner): drawn in the accent colour, separate from the marks. }
+    procedure SetPairMarks(const AMarks: TCodeMarks);
+    function PairMarkCount(): Int;
+    function PairMark(AIndex: Int): TCodeMark;
     { Replace the problems (any order; kept by position). }
     procedure SetProblems(const AProblems: TCodeProblems);
     procedure ClearProblems();
@@ -1415,6 +1421,39 @@ begin
   Invalidate();
 end;
 
+procedure TCodeEditor.SetPairMarks(const AMarks: TCodeMarks);
+var
+  I, J: Int;
+  M: TCodeMark;
+begin
+  SetLength(FPairMarks, Length(AMarks));
+  for I := 0 to Length(AMarks) - 1 do
+    FPairMarks[I] := AMarks[I];
+  for I := 1 to Length(FPairMarks) - 1 do
+  begin
+    M := FPairMarks[I];
+    J := I - 1;
+    while (J >= 0) and ((FPairMarks[J].Line > M.Line) or ((FPairMarks[J].Line = M.Line) and
+      (FPairMarks[J].Col > M.Col))) do
+    begin
+      FPairMarks[J + 1] := FPairMarks[J];
+      J := J - 1;
+    end;
+    FPairMarks[J + 1] := M;
+  end;
+  Invalidate();
+end;
+
+function TCodeEditor.PairMarkCount(): Int;
+begin
+  Result := Length(FPairMarks);
+end;
+
+function TCodeEditor.PairMark(AIndex: Int): TCodeMark;
+begin
+  Result := FPairMarks[AIndex];
+end;
+
 function TCodeEditor.MarkCount(): Int;
 begin
   Result := Length(FMarks);
@@ -1649,6 +1688,7 @@ end;
 procedure TCodeEditor.Paint(ACanvas: ICanvas);
 const
   MarkAlpha = 80;
+  PairAlpha = 56;
 var
   T: TTheme;
   First, Last, I, K, M: Int;
@@ -1706,6 +1746,15 @@ begin
         PaintSolid(T.Color(crWarning).WithAlpha(MarkAlpha)));
       M := M + 1;
     end;
+    { A matching pair. }
+    for M := 0 to Length(FPairMarks) - 1 do
+      if FPairMarks[M].Line = I then
+      begin
+        X0 := L.CaretX(MinI(Int32(FPairMarks[M].Col), Int32(Length(FDoc.Line(I)))));
+        X1 := L.CaretX(MinI(Int32(FPairMarks[M].Col + FPairMarks[M].Length), Int32(Length(FDoc.Line(I)))));
+        ACanvas.FillRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()),
+          PaintSolid(T.Color(crAccent).WithAlpha(PairAlpha)));
+      end;
     { Selection. }
     if HasSelection() and (I >= A.Line) and (I <= B.Line) then
     begin
