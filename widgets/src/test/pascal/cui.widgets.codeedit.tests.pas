@@ -42,6 +42,8 @@ type
     procedure TestDecorations;
     procedure TestGutterClick;
     procedure TestGoldenCodeEditorDecorations;
+    procedure TestProblems;
+    procedure TestGoldenCodeEditorProblems;
     procedure TestGoldenCodeEditorMarks;
     procedure TestGoldenCodeEditor;
     procedure TestScrollBarDrag;
@@ -386,6 +388,45 @@ begin
   FEd.SetDecorations(A);
   D.RunFrames(1);
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-decorations', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+procedure TCodeEditTests.TestProblems;
+var
+  D: TTestDriver;
+  P: TCodeProblems;
+  Msg: string;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(P, 2);
+  P[0] := CodeProblem(6, 2, 7, TColor.FromHex('#db3b4b'), 'Undeclared identifier ''WriteLn''');
+  P[1] := CodeProblem(0, 5, 4, TColor.FromHex('#e66d17'), 'unit name differs');
+  FEd.SetProblems(P);
+  AssertEquals(2, FEd.ProblemCount());
+  AssertEquals('kept in order', 0, FEd.Problem(0).Line);
+  AssertTrue(FEd.ProblemAt(CodePos(6, 4), Msg));
+  AssertEquals('Undeclared identifier ''WriteLn''', Msg);
+  AssertFalse('past its end', FEd.ProblemAt(CodePos(6, 10), Msg));
+  FEd.ClearProblems();
+  AssertEquals(0, FEd.ProblemCount());
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorProblems;
+var
+  D: TTestDriver;
+  P: TCodeProblems;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(P, 2);
+  P[0] := CodeProblem(6, 2, 7, TColor.FromHex('#db3b4b'), 'error');
+  P[1] := CodeProblem(4, 10, 5, TColor.FromHex('#e66d17'), 'warning');
+  FEd.SetProblems(P);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-problems', Msg);
   AssertTrue(Msg, Ok);
 end;
 

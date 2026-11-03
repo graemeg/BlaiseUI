@@ -81,6 +81,16 @@ type
 
   TLineDecorations = array of TLineDecoration;
 
+  { A problem in a range of one line (a compiler error or warning), shown
+    with a wavy underline in its colour. }
+  TCodeProblem = record
+    Line, Col, Length: Int;
+    Color: TColor;
+    Message: string;
+  end;
+
+  TCodeProblems = array of TCodeProblem;
+
   TCodeEditor = class(TWidget)
   private
     FLines: TList<string>;
@@ -112,6 +122,8 @@ type
     FCentrePending: Boolean;
     FMarks: TCodeMarks;
     FDecorations: TLineDecorations;
+    FProblems: TCodeProblems;
+    procedure PaintSquiggle(ACanvas: ICanvas; AX0, AX1, AY: Float32; const AColor: TColor);
     function FirstMarkOn(ALine: Int): Int;
     function FirstDecorationOn(ALine: Int): Int;
     procedure PaintGlyph(ACanvas: ICanvas; const D: TLineDecoration; AY: Float32);
@@ -190,6 +202,13 @@ type
     procedure ClearMarks();
     function MarkCount(): Int;
     function Mark(AIndex: Int): TCodeMark;
+    { Replace the problems (any order; kept by position). }
+    procedure SetProblems(const AProblems: TCodeProblems);
+    procedure ClearProblems();
+    function ProblemCount(): Int;
+    function Problem(AIndex: Int): TCodeProblem;
+    { The message of a problem covering APos (for a tooltip). }
+    function ProblemAt(const APos: TCodePos; out AMessage: string): Boolean;
     { Replace the line decorations (any order; kept by line). }
     procedure SetDecorations(const ADecorations: TLineDecorations);
     procedure ClearDecorations();
@@ -216,6 +235,7 @@ type
 function CodePos(ALine, ACol: Int): TCodePos;
 function CodeMark(ALine, ACol, ALength: Int): TCodeMark;
 function LineDecoration(ALine: Int; AGlyph: TGutterGlyph; const AColor, ABackground: TColor): TLineDecoration;
+function CodeProblem(ALine, ACol, ALength: Int; const AColor: TColor; const AMessage: string): TCodeProblem;
 function TokenColour(AKind: TTokenKind; ADark: Boolean): TColor;
 
 implementation
@@ -245,6 +265,15 @@ begin
   Result.Glyph := AGlyph;
   Result.Color := AColor;
   Result.Background := ABackground;
+end;
+
+function CodeProblem(ALine, ACol, ALength: Int; const AColor: TColor; const AMessage: string): TCodeProblem;
+begin
+  Result.Line := ALine;
+  Result.Col := ACol;
+  Result.Length := ALength;
+  Result.Color := AColor;
+  Result.Message := AMessage;
 end;
 
 function MarkBefore(const A, B: TCodeMark): Boolean;
@@ -953,6 +982,87 @@ begin
   end;
 end;
 
+procedure TCodeEditor.SetProblems(const AProblems: TCodeProblems);
+var
+  I, J: Int;
+  P: TCodeProblem;
+begin
+  SetLength(FProblems, Length(AProblems));
+  for I := 0 to Length(AProblems) - 1 do
+    FProblems[I] := AProblems[I];
+  for I := 1 to Length(FProblems) - 1 do
+  begin
+    P := FProblems[I];
+    J := I - 1;
+    while (J >= 0) and ((FProblems[J].Line > P.Line) or
+      ((FProblems[J].Line = P.Line) and (FProblems[J].Col > P.Col))) do
+    begin
+      FProblems[J + 1] := FProblems[J];
+      J := J - 1;
+    end;
+    FProblems[J + 1] := P;
+  end;
+  Invalidate();
+end;
+
+procedure TCodeEditor.ClearProblems();
+begin
+  SetLength(FProblems, 0);
+  Invalidate();
+end;
+
+function TCodeEditor.ProblemCount(): Int;
+begin
+  Result := Length(FProblems);
+end;
+
+function TCodeEditor.Problem(AIndex: Int): TCodeProblem;
+begin
+  Result := FProblems[AIndex];
+end;
+
+function TCodeEditor.ProblemAt(const APos: TCodePos; out AMessage: string): Boolean;
+var
+  I: Int;
+begin
+  AMessage := '';
+  for I := 0 to Length(FProblems) - 1 do
+    if (FProblems[I].Line = APos.Line) and (APos.Col >= FProblems[I].Col) and
+       (APos.Col <= FProblems[I].Col + FProblems[I].Length) then
+    begin
+      AMessage := FProblems[I].Message;
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+{ A zigzag from AX0 to AX1 along the baseline area at AY. }
+procedure TCodeEditor.PaintSquiggle(ACanvas: ICanvas; AX0, AX1, AY: Float32; const AColor: TColor);
+const
+  Step = 2.0;
+var
+  P: TPath;
+  X: Float32;
+  Up: Boolean;
+begin
+  if AX1 - AX0 < Step then
+    AX1 := AX0 + 2 * Step;
+  P := TPath.Create();
+  P.MoveTo(AX0, AY);
+  X := AX0;
+  Up := True;
+  while X < AX1 do
+  begin
+    X := X + Step;
+    if Up then
+      P.LineTo(X, AY - Step)
+    else
+      P.LineTo(X, AY);
+    Up := not Up;
+  end;
+  ACanvas.StrokePath(P, PaintSolid(AColor), StrokeStyle(1));
+end;
+
 procedure TCodeEditor.ClearMarks();
 begin
   SetLength(FMarks, 0);
@@ -1275,6 +1385,14 @@ begin
         L.DrawRange(ACanvas, PointF(TextLeft(), Base + L.Ascent()), Spans[K].Start,
           Spans[K].Start + Spans[K].Length, PaintSolid(TokenColour(Spans[K].Kind, Dark)));
     end;
+    { Problems: under the text. }
+    for K := 0 to Length(FProblems) - 1 do
+      if FProblems[K].Line = I then
+      begin
+        X0 := L.CaretX(MinI(Int32(FProblems[K].Col), Int32(Length(FLines[I]))));
+        X1 := L.CaretX(MinI(Int32(FProblems[K].Col + FProblems[K].Length), Int32(Length(FLines[I]))));
+        PaintSquiggle(ACanvas, TextLeft() + X0, TextLeft() + X1, Y + LineHeight() - 2, FProblems[K].Color);
+      end;
     { Caret. }
     if (I = FCaret.Line) and HasFocus() and FCaretOn and not FReadOnly then
       ACanvas.FillRect(RectF(TextLeft() + L.CaretX(FCaret.Col), Y + 1, 2, LineHeight() - 2),
