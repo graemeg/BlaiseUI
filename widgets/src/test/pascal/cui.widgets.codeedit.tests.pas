@@ -38,6 +38,7 @@ type
     procedure TestCentreCaretBeforeLayout;
     procedure TestSetSelection;
     procedure TestMarks;
+    procedure TestReplaceSelectionUndoes;
     procedure TestGoldenCodeEditorMarks;
     procedure TestGoldenCodeEditor;
     procedure TestScrollBarDrag;
@@ -309,6 +310,25 @@ begin
   AssertEquals(1, FEd.Mark(2).Line);
   FEd.ClearMarks();
   AssertEquals(0, FEd.MarkCount());
+end;
+
+procedure TCodeEditTests.TestReplaceSelectionUndoes;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'one two';
+  FEd.SetSelection(CodePos(0, 4), CodePos(0, 7));
+  FEd.ReplaceSelection('three');
+  AssertEquals('one three', FEd.Text);
+  AssertTrue(FEd.Caret = CodePos(0, 9));
+  FEd.SelectAll();
+  FEd.ReplaceSelection('x');
+  AssertEquals('x', FEd.Text);
+  FEd.Undo();
+  AssertEquals('one three', FEd.Text);
+  FEd.Undo();
+  AssertEquals('one two', FEd.Text);
 end;
 
 procedure TCodeEditTests.TestGoldenCodeEditorMarks;

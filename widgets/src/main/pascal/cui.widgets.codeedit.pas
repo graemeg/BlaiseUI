@@ -175,6 +175,8 @@ type
     procedure SelectAll();
     function SelectedText(): string;
     procedure InsertText(const AText: string);
+    { Replace the selection (or insert at the caret) as one undoable edit. }
+    procedure ReplaceSelection(const AText: string);
     procedure Undo();
     procedure Redo();
     function CanUndo(): Boolean;
@@ -761,6 +763,14 @@ begin
   Invalidate();
   TextChanged.Emit();
   CaretMoved.Emit();
+end;
+
+procedure TCodeEditor.ReplaceSelection(const AText: string);
+begin
+  if FReadOnly then
+    Exit;
+  Snapshot(False);
+  InsertText(AText);
 end;
 
 procedure TCodeEditor.InsertText(const AText: string);
