@@ -634,6 +634,11 @@ begin
     Trunc(B.Top + B.Height / 2)).ToHex());
   Btn.Checked := True;
   AssertTrue('latched', ssChecked in D.Find(srButton, 'Project').States);
+  AssertEquals('an icon-only button shows its text as a tooltip', 'Project', Btn.Tooltip);
+  Btn := FWin.Tools.AddButton('Step Over');
+  Btn.Tooltip := 'Step Over (F8)';
+  Btn.IconOnly := True;
+  AssertEquals('a tooltip of its own is kept', 'Step Over (F8)', Btn.Tooltip);
 end;
 
 procedure TViewsTests.TestTreeExpandCollapse;

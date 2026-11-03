@@ -40,7 +40,8 @@ type
     procedure Describe(ANode: TSemanticNode); override;
   public
     { Drawn at 16 x 16, before the text or (IconOnly) instead of it; the
-      text stays the accessible name. }
+      text stays the accessible name and, unless the button has a tooltip
+      of its own, becomes its tooltip. }
     property Icon: THvifIcon read FIcon write SetIcon;
     property IconOnly: Boolean read FIconOnly write SetIconOnly;
     { Latched, as a tool window's button while the window is open. }
@@ -177,6 +178,9 @@ end;
 procedure TToolButton.SetIconOnly(AValue: Boolean);
 begin
   FIconOnly := AValue;
+  { With no text on it, the button names itself in a tooltip. }
+  if AValue and (Tooltip = '') then
+    Tooltip := Text;
   RequestLayout();
   Invalidate();
 end;
