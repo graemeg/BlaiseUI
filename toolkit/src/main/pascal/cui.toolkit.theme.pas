@@ -409,7 +409,7 @@ procedure TTheme.PaintToolButton(ACanvas: ICanvas; const R: TRectF; AStates: TWi
 var
   Ink: TColor;
 begin
-  if wsPressed in AStates then
+  if (wsPressed in AStates) or (wsChecked in AStates) then
     ACanvas.FillRoundRect(R, TCornerRadii.Uniform(4), PaintSolid(Color(crControlPressed)))
   else if wsHover in AStates then
     ACanvas.FillRoundRect(R, TCornerRadii.Uniform(4), PaintSolid(Color(crControlHover)));

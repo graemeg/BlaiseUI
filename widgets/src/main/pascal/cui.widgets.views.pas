@@ -28,7 +28,7 @@ interface
 uses
   SysUtils, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.signals,
-  cui.graphics.path, cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
+  cui.graphics.path, cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas, cui.graphics.hvif,
   cui.text.layout,
   cui.platform, cui.platform.events,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.widget;
@@ -96,9 +96,15 @@ type
     [Weak] FParent: TTreeItem;
     FExpanded: Boolean;
     FData: TObject;
+    FIcon: THvifIcon;
+    FMayHaveChildren: Boolean;
   public
     constructor Create(const AText: string);
     function Add(const AText: string): TTreeItem;
+    procedure ClearChildren();
+    { Whether the item shows an expander: it has children, or may have
+      some that TTreeView.Expanding loads. }
+    function Expandable(): Boolean;
     function ChildCount(): Int;
     function Child(AIndex: Int): TTreeItem;
     function Depth(): Int;
@@ -106,6 +112,11 @@ type
     property Parent: TTreeItem read FParent;
     property Expanded: Boolean read FExpanded write FExpanded;
     property Data: TObject read FData write FData;
+    { Drawn at 16 x 16 before the text. }
+    property Icon: THvifIcon read FIcon write FIcon;
+    { Show an expander before the children exist; TTreeView.Expanding is
+      emitted on the first expansion so the owner can add them. }
+    property MayHaveChildren: Boolean read FMayHaveChildren write FMayHaveChildren;
   end;
 
   TSelectionMode = (smSingle, smMulti);
@@ -172,6 +183,8 @@ type
       when consumed (an expander). }
     function RowClicked(ARow: Int; AX: Float32): Boolean; virtual;
     function RowKey(const E: TKeyEvent): Boolean; virtual;
+    { Expand or collapse ARow (trees); False when it cannot. }
+    function RowExpand(ARow: Int; AExpand: Boolean): Boolean; virtual;
     procedure HeaderClicked(AX: Float32); virtual;
     function RowAt(AY: Float32): Int;
     function VisibleRows(): Int;
@@ -230,9 +243,15 @@ type
     procedure DescribeRow(ARow: Int; ANode: TSemanticNode); override;
     function RowClicked(ARow: Int; AX: Float32): Boolean; override;
     function RowKey(const E: TKeyEvent): Boolean; override;
+    function RowExpand(ARow: Int; AExpand: Boolean): Boolean; override;
   public
+    { Emitted before an item marked MayHaveChildren first expands. }
+    Expanding: TSignal<TTreeItem>;
     constructor Create(AParent: TWidget);
     function AddRoot(const AText: string): TTreeItem;
+    procedure ClearRoots();
+    function RootCount(): Int;
+    function Root(AIndex: Int): TTreeItem;
     procedure SetExpanded(AItem: TTreeItem; AExpanded: Boolean);
     { Call after changing the item tree directly. }
     procedure ItemsChanged();
@@ -459,6 +478,25 @@ begin
   Result := TTreeItem.Create(AText);
   Result.FParent := Self;
   FChildren.Add(Result);
+end;
+
+procedure TTreeItem.ClearChildren();
+begin
+  FChildren.Clear();
+end;
+
+function TTreeItem.Expandable(): Boolean;
+begin
+  Result := (FChildren.Count > 0) or FMayHaveChildren;
+end;
+
+{ Room for an item's icon before its text. }
+function IconSpace(AItem: TTreeItem): Float32;
+begin
+  if AItem.Icon <> nil then
+    Result := 20
+  else
+    Result := 0;
 end;
 
 function TTreeItem.ChildCount(): Int;
@@ -1047,7 +1085,9 @@ begin
       begin
         Self.SelectRow(ARow);
         Result := True;
-      end;
+      end
+      else if (AAction = saExpand) or (AAction = saCollapse) then
+        Result := Self.RowExpand(ARow, AAction = saExpand);
     end;
 end;
 
@@ -1117,9 +1157,15 @@ end;
   TTreeView
   ------------------------------------------------------------------------ }
 
+function TRowView.RowExpand(ARow: Int; AExpand: Boolean): Boolean;
+begin
+  Result := False;
+end;
+
 constructor TTreeView.Create(AParent: TWidget);
 begin
   inherited Create(AParent);
+  Expanding := TSignal<TTreeItem>.Create();
   FRoots := TList<TTreeItem>.Create();
   FRows := TList<TTreeItem>.Create();
   FContentWidth := -1;
@@ -1130,6 +1176,32 @@ begin
   Result := TTreeItem.Create(AText);
   FRoots.Add(Result);
   Flatten();
+end;
+
+procedure TTreeView.ClearRoots();
+begin
+  FRoots.Clear();
+  Flatten();
+end;
+
+function TTreeView.RootCount(): Int;
+begin
+  Result := FRoots.Count;
+end;
+
+function TTreeView.Root(AIndex: Int): TTreeItem;
+begin
+  Result := FRoots[AIndex];
+end;
+
+function TTreeView.RowExpand(ARow: Int; AExpand: Boolean): Boolean;
+var
+  It: TTreeItem;
+begin
+  It := ItemAt(ARow);
+  Result := (It <> nil) and It.Expandable();
+  if Result then
+    SetExpanded(It, AExpand);
 end;
 
 procedure TTreeView.AddVisible(AItem: TTreeItem);
@@ -1168,8 +1240,19 @@ procedure TTreeView.SetExpanded(AItem: TTreeItem; AExpanded: Boolean);
 var
   Sel: TTreeItem;
 begin
-  if (AItem = nil) or (AItem.FExpanded = AExpanded) or (AItem.FChildren.Count = 0) then
+  if (AItem = nil) or (AItem.FExpanded = AExpanded) or not AItem.Expandable() then
     Exit;
+  if AExpanded and AItem.FMayHaveChildren then
+  begin
+    AItem.FMayHaveChildren := False;
+    if AItem.FChildren.Count = 0 then
+      Expanding.Emit(AItem);
+    if AItem.FChildren.Count = 0 then
+    begin
+      Flatten();
+      Exit;
+    end;
+  end;
   Sel := SelectedItem();
   AItem.FExpanded := AExpanded;
   Flatten();
@@ -1220,7 +1303,7 @@ begin
     begin
       It := FRows[I];
       FContentWidth := MaxF(FContentWidth,
-        4 + It.Depth() * Indent + 16 + TTextLine.Create(F, It.FText).Width() + 8);
+        4 + It.Depth() * Indent + 16 + IconSpace(It) + TTextLine.Create(F, It.FText).Width() + 8);
     end;
   end;
   Result := FContentWidth;
@@ -1239,10 +1322,12 @@ begin
   X := R.Left + 4 + It.Depth() * Indent;
   CY := R.Top + R.Height / 2;
   Ink := T.RowTextColor(ASelected, HasFocus());
-  if It.FChildren.Count > 0 then
+  if It.Expandable() then
     T.PaintDisclosure(ACanvas, X, CY, It.FExpanded, Ink);
+  if It.FIcon <> nil then
+    It.FIcon.Draw(ACanvas, RectF(X + 16, CY - 8, 16, 16));
   L := TTextLine.Create(T.Font(tsBody), It.FText);
-  L.DrawAt(ACanvas, PointF(X + 16, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
+  L.DrawAt(ACanvas, PointF(X + 16 + IconSpace(It), R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
 end;
 
 function TTreeView.RowRole(): TSemanticRole;
@@ -1255,7 +1340,7 @@ var
   It: TTreeItem;
 begin
   It := FRows[ARow];
-  if It.FChildren.Count > 0 then
+  if It.Expandable() then
   begin
     if It.FExpanded then
       ANode.States := ANode.States + [ssExpanded]
@@ -1273,7 +1358,7 @@ var
 begin
   It := FRows[ARow];
   X := 4 + It.Depth() * Indent;
-  if (It.FChildren.Count > 0) and (AX >= X) and (AX < X + 16) then
+  if It.Expandable() and (AX >= X) and (AX < X + 16) then
   begin
     SetExpanded(It, not It.FExpanded);
     Exit(True);
@@ -1291,7 +1376,7 @@ begin
   Result := True;
   case E.Key of
     kcRight:
-      if (It.FChildren.Count > 0) and not It.FExpanded then
+      if It.Expandable() and not It.FExpanded then
         SetExpanded(It, True)
       else if (It.FChildren.Count > 0) then
         SelectRow(RowOf(It.FChildren[0]));

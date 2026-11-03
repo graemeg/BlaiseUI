@@ -16,7 +16,7 @@ interface
 uses
   SysUtils, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.signals,
-  cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
+  cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas, cui.graphics.hvif,
   cui.text.layout,
   cui.platform, cui.platform.events,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
@@ -27,9 +27,24 @@ type
   { A flat button for toolbars; bound to a command, it shows the command's
     shortcut in its tooltip. }
   TToolButton = class(TButton)
+  private
+    FIcon: THvifIcon;
+    FIconOnly: Boolean;
+    FChecked: Boolean;
+    procedure SetIcon(AValue: THvifIcon);
+    procedure SetIconOnly(AValue: Boolean);
+    procedure SetChecked(AValue: Boolean);
   protected
     function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
     procedure Paint(ACanvas: ICanvas); override;
+    procedure Describe(ANode: TSemanticNode); override;
+  public
+    { Drawn at 16 x 16, before the text or (IconOnly) instead of it; the
+      text stays the accessible name. }
+    property Icon: THvifIcon read FIcon write SetIcon;
+    property IconOnly: Boolean read FIconOnly write SetIconOnly;
+    { Latched, as a tool window's button while the window is open. }
+    property Checked: Boolean read FChecked write SetChecked;
   end;
 
   TToolBar = class(THBox)
@@ -139,17 +154,69 @@ const
   TToolButton, TToolBar
   ------------------------------------------------------------------------ }
 
+procedure TToolButton.SetIcon(AValue: THvifIcon);
+begin
+  FIcon := AValue;
+  RequestLayout();
+  Invalidate();
+end;
+
+procedure TToolButton.SetIconOnly(AValue: Boolean);
+begin
+  FIconOnly := AValue;
+  RequestLayout();
+  Invalidate();
+end;
+
+procedure TToolButton.SetChecked(AValue: Boolean);
+begin
+  if FChecked = AValue then
+    Exit;
+  FChecked := AValue;
+  Invalidate();
+end;
+
 function TToolButton.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
 var
   L: TTextLine;
 begin
+  if (FIcon <> nil) and FIconOnly then
+    Exit(SizeF(28, 28));
   L := TTextLine.Create(Theme().Font(tsBody), Text);
   Result := SizeF(L.Width() + 16, 28);
+  if FIcon <> nil then
+    Result.Width := Result.Width + 20;
 end;
 
 procedure TToolButton.Paint(ACanvas: ICanvas);
+var
+  St: TWidgetStates;
+  R: TRectF;
 begin
-  Theme().PaintToolButton(ACanvas, LocalRect(), States(), Line());
+  St := States();
+  if FChecked then
+    St := St + [wsChecked];
+  R := LocalRect();
+  if FIcon = nil then
+  begin
+    Theme().PaintToolButton(ACanvas, R, St, Line());
+    Exit;
+  end;
+  if FIconOnly then
+  begin
+    Theme().PaintToolButton(ACanvas, R, St, TTextLine.Create(Theme().Font(tsBody), ''));
+    FIcon.Draw(ACanvas, RectF(R.Left + (R.Width - 16) / 2, R.Top + (R.Height - 16) / 2, 16, 16));
+    Exit;
+  end;
+  Theme().PaintToolButton(ACanvas, RectF(R.Left + 20, R.Top, R.Width - 20, R.Height), St, Line());
+  FIcon.Draw(ACanvas, RectF(R.Left + 8, R.Top + (R.Height - 16) / 2, 16, 16));
+end;
+
+procedure TToolButton.Describe(ANode: TSemanticNode);
+begin
+  inherited Describe(ANode);
+  if FChecked then
+    ANode.States := ANode.States + [ssChecked];
 end;
 
 constructor TToolBar.Create(AParent: TWidget);

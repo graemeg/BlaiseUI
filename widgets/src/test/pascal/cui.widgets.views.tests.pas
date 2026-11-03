@@ -15,7 +15,7 @@ interface
 uses
   blaise.testing, SysUtils,
   cui.core.geometry, cui.core.colour,
-  cui.graphics.golden,
+  cui.core.pixels, cui.graphics.golden, cui.graphics.hvif, cui.graphics.hvif.writer,
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.command, cui.toolkit.widget, cui.toolkit.layouts,
   cui.toolkit.testing,
@@ -60,6 +60,11 @@ type
     procedure TestListVirtualSemantics;
     procedure TestListFollowsModel;
     procedure TestTreeExpandCollapse;
+    procedure TestTreeExpandBySemanticAction;
+    procedure TestTreeLazyChildrenLoadOnExpand;
+    procedure TestTreeLazyItemWithoutChildren;
+    procedure TestTreeItemIcon;
+    procedure TestToolButtonIcon;
     procedure TestTableSortAndResize;
     procedure TestTableSortsDecimalsByValue;
     procedure TestTableHeadersAreAccessible;
@@ -471,6 +476,123 @@ begin
   FWin.ListModel.Clear();
   D.RunFrames(1);
   AssertEquals('0 items', D.Find(srList, 'Items').Value);
+end;
+
+{ A red square filling the icon. }
+function RedSquareIcon(): THvifIcon;
+var
+  W: THvifWriter;
+  P: THvifPath;
+  Paths: array of Int;
+  I: Int;
+begin
+  P.Closed := True;
+  SetLength(P.Points, 4);
+  for I := 0 to 3 do
+  begin
+    P.Points[I].X := 64 * Ord((I = 1) or (I = 2));
+    P.Points[I].Y := 64 * Ord(I >= 2);
+    P.Points[I].InX := P.Points[I].X;
+    P.Points[I].InY := P.Points[I].Y;
+    P.Points[I].OutX := P.Points[I].X;
+    P.Points[I].OutY := P.Points[I].Y;
+  end;
+  W := THvifWriter.Create();
+  SetLength(Paths, 1);
+  Paths[0] := W.AddPath(P);
+  W.AddFillShape(W.AddSolidStyle(TColor.FromHex('#ff0000')), Paths);
+  Result := THvifIcon.Parse(W.ToBytes());
+end;
+
+procedure TViewsTests.TestTreeExpandBySemanticAction;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  AssertFalse(D.Exists(srTreeItem, 'main.pas'));
+  AssertTrue(D.Perform(srTreeItem, 'src', saExpand));
+  AssertTrue('expanded', D.Exists(srTreeItem, 'main.pas'));
+  AssertTrue(D.Perform(srTreeItem, 'src', saCollapse));
+  AssertFalse('collapsed', D.Exists(srTreeItem, 'main.pas'));
+end;
+
+{ Directories with thousands of entries load when first opened: an item
+  marked MayHaveChildren shows an expander, and Expanding asks the owner
+  to fill it. }
+procedure TViewsTests.TestTreeLazyChildrenLoadOnExpand;
+var
+  D: TTestDriver;
+  Lazy: TTreeItem;
+  Calls: Int;
+begin
+  D := NewDriver();
+  Lazy := FWin.Tree.AddRoot('lazy');
+  Lazy.MayHaveChildren := True;
+  FWin.Tree.ItemsChanged();
+  Calls := 0;
+  FWin.Tree.Expanding.Connect(procedure (AItem: TTreeItem)
+    begin
+      Calls := Calls + 1;
+      AItem.Add('child 1');
+      AItem.Add('child 2');
+    end);
+  AssertTrue('expandable', ssCollapsed in D.Find(srTreeItem, 'lazy').States);
+  D.Perform(srTreeItem, 'lazy', saExpand);
+  AssertTrue(D.Exists(srTreeItem, 'child 2'));
+  D.Perform(srTreeItem, 'lazy', saCollapse);
+  D.Perform(srTreeItem, 'lazy', saExpand);
+  AssertEquals('loaded once', 1, Int64(Calls));
+end;
+
+procedure TViewsTests.TestTreeLazyItemWithoutChildren;
+var
+  D: TTestDriver;
+  Lazy: TTreeItem;
+begin
+  D := NewDriver();
+  Lazy := FWin.Tree.AddRoot('empty dir');
+  Lazy.MayHaveChildren := True;
+  FWin.Tree.ItemsChanged();
+  D.Perform(srTreeItem, 'empty dir', saExpand);
+  AssertFalse('no longer offers to expand', ssCollapsed in D.Find(srTreeItem, 'empty dir').States);
+  AssertFalse(ssExpanded in D.Find(srTreeItem, 'empty dir').States);
+end;
+
+procedure TViewsTests.TestTreeItemIcon;
+var
+  D: TTestDriver;
+  It: TTreeItem;
+  B: TRectF;
+  Shot: TPixelBuffer;
+begin
+  D := NewDriver();
+  It := FWin.Tree.AddRoot('iconic');
+  It.Icon := RedSquareIcon();
+  FWin.Tree.ItemsChanged();
+  D.RunFrames(1);
+  B := D.Find(srTreeItem, 'iconic').Bounds;
+  Shot := D.Screenshot();
+  { The icon sits after the expander column: 4 + 16 from the row's left. }
+  AssertEquals('#ff0000ff', Shot.GetColor(Trunc(B.Left + 4 + 16 + 8), Trunc(B.Top + B.Height / 2)).ToHex());
+end;
+
+procedure TViewsTests.TestToolButtonIcon;
+var
+  D: TTestDriver;
+  Btn: TToolButton;
+  B: TRectF;
+begin
+  D := NewDriver();
+  Btn := FWin.Tools.AddButton('Project');
+  Btn.Icon := RedSquareIcon();
+  Btn.IconOnly := True;
+  D.RunFrames(1);
+  B := D.Find(srButton, 'Project').Bounds;
+  AssertEquals('square', B.Width, B.Height, 0.0);
+  AssertEquals('#ff0000ff', D.Screenshot().GetColor(Trunc(B.Left + B.Width / 2),
+    Trunc(B.Top + B.Height / 2)).ToHex());
+  Btn.Checked := True;
+  AssertTrue('latched', ssChecked in D.Find(srButton, 'Project').States);
 end;
 
 procedure TViewsTests.TestTreeExpandCollapse;
