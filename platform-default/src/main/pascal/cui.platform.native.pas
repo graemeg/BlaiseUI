@@ -8,8 +8,9 @@
 
 { Choosing the backend for the running desktop.
 
-  macOS uses Cocoa.  On Linux and FreeBSD, $CUI_BACKEND (wayland, x11 or
-  headless) wins; otherwise Wayland is used when $WAYLAND_DISPLAY is set,
+  $CUI_BACKEND=headless selects the headless backend everywhere (scripted
+  checks and CI on any host).  Otherwise macOS uses Cocoa.  On Linux and
+  FreeBSD, $CUI_BACKEND (wayland or x11) wins; otherwise Wayland is used when $WAYLAND_DISPLAY is set,
   then X11 when $DISPLAY is set.  This module depends on every backend
   module; applications that want only one backend use that module
   directly. }
@@ -51,19 +52,16 @@ begin
   Result := nil;
   AReason := '';
   try
+    Backend := LowerCase(GetEnvironmentVariable('CUI_BACKEND'));
+    if Backend = 'headless' then
+      Exit(THeadlessPlatform.Create(1));
     {$IFDEF DARWIN}
     Result := CreateCocoaPlatform();
     {$ELSE}
     {$IFDEF WINDOWS}
-    if LowerCase(GetEnvironmentVariable('CUI_BACKEND')) = 'headless' then
-      Result := THeadlessPlatform.Create(1)
-    else
-      Result := CreateWin32Platform();
+    Result := CreateWin32Platform();
     {$ELSE}
-    Backend := LowerCase(GetEnvironmentVariable('CUI_BACKEND'));
-    if Backend = 'headless' then
-      Result := THeadlessPlatform.Create(1)
-    else if (Backend = 'wayland') or ((Backend = '') and (GetEnvironmentVariable('WAYLAND_DISPLAY') <> '')) then
+    if (Backend = 'wayland') or ((Backend = '') and (GetEnvironmentVariable('WAYLAND_DISPLAY') <> '')) then
       Result := CreateWaylandPlatform()
     else if (Backend = 'x11') or (GetEnvironmentVariable('DISPLAY') <> '') then
       Result := CreateX11Platform()
