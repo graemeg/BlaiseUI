@@ -17,7 +17,7 @@ unit cui.widgets.basic;
 interface
 
 uses
-  SysUtils,
+  SysUtils, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.signals,
   cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
   cui.text.layout,
@@ -33,10 +33,11 @@ type
     FTextStyle: TTextStyle;
     FColorRole: TColorRole;
     FAlign: THorizontalTextAlign;
-    FLine: TTextLine;
+    FLines: TList<TTextLine>;
     procedure SetText(const AValue: string);
     procedure SetTextStyle(AValue: TTextStyle);
-    function Line(): TTextLine;
+    { One shaped line per line of the text: a #10 starts a new line. }
+    function Lines(): TList<TTextLine>;
   protected
     function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
     procedure Paint(ACanvas: ICanvas); override;
@@ -122,7 +123,7 @@ begin
   if FText = AValue then
     Exit;
   FText := AValue;
-  FLine := nil;
+  FLines := nil;
   RequestLayout();
   Invalidate();
 end;
@@ -130,36 +131,66 @@ end;
 procedure TLabel.SetTextStyle(AValue: TTextStyle);
 begin
   FTextStyle := AValue;
-  FLine := nil;
+  FLines := nil;
   RequestLayout();
 end;
 
-function TLabel.Line(): TTextLine;
+function TLabel.Lines(): TList<TTextLine>;
+var
+  Start, I: Int;
 begin
-  if FLine = nil then
-    FLine := TTextLine.Create(Theme().Font(FTextStyle), FText);
-  Result := FLine;
+  if FLines = nil then
+  begin
+    FLines := TList<TTextLine>.Create();
+    Start := 0;
+    for I := 0 to Length(FText) do
+      if (I = Length(FText)) or (FText[I] = 10) then
+      begin
+        FLines.Add(TTextLine.Create(Theme().Font(FTextStyle), Copy(FText, Start, I - Start)));
+        Start := I + 1;
+      end;
+  end;
+  Result := FLines;
 end;
 
 function TLabel.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
+var
+  L: TTextLine;
+  W, H: Float32;
 begin
-  Result := SizeF(Line().Width(), Line().Height());
+  W := 0;
+  H := 0;
+  for L in Lines() do
+  begin
+    if L.Width() > W then
+      W := L.Width();
+    H := H + L.Height();
+  end;
+  Result := SizeF(W, H);
 end;
 
 procedure TLabel.Paint(ACanvas: ICanvas);
 var
-  X: Float32;
+  X, Y, H: Float32;
   L: TTextLine;
+  Ink: TPaint;
 begin
-  L := Line();
-  case FAlign of
-    htCentre: X := (Bounds.Width - L.Width()) / 2;
-    htRight: X := Bounds.Width - L.Width();
-  else
-    X := 0;
+  H := 0;
+  for L in Lines() do
+    H := H + L.Height();
+  Y := (Bounds.Height - H) / 2;
+  Ink := PaintSolid(Theme().ColorFor(FColorRole, StyleClass, States()));
+  for L in Lines() do
+  begin
+    case FAlign of
+      htCentre: X := (Bounds.Width - L.Width()) / 2;
+      htRight: X := Bounds.Width - L.Width();
+    else
+      X := 0;
+    end;
+    L.DrawAt(ACanvas, PointF(X, Y), Ink);
+    Y := Y + L.Height();
   end;
-  L.DrawAt(ACanvas, PointF(X, (Bounds.Height - L.Height()) / 2),
-    PaintSolid(Theme().ColorFor(FColorRole, StyleClass, States())));
 end;
 
 procedure TLabel.Describe(ANode: TSemanticNode);

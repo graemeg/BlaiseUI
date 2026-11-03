@@ -56,6 +56,7 @@ type
     procedure TestFocusRingFullyErasedOnTab;
     procedure TestBoxLayoutStretch;
     procedure TestGridLayout;
+    procedure TestLabelLineBreaks;
     procedure TestPixelSnappingSharesEdges;
     procedure TestScrollAreaWheel;
     procedure TestResizeRelayouts;
@@ -476,6 +477,36 @@ begin
   AssertTrue('column one fits the widest label', E1.Bounds.Left >= L2.Bounds.Right());
   AssertEquals('star column takes the rest', Float64(390), Float64(E1.Bounds.Right()), 0.01);
   AssertTrue('second row below the first', E2.Bounds.Top >= E1.Bounds.Bottom());
+end;
+
+procedure TWidgetTests.TestLabelLineBreaks;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  Col: TVBox;
+  One, Wide, Two: TLabel;
+  D: TTestDriver;
+  H: Float64;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Lines', 400, 200);
+  Col := TVBox.Create(nil);
+  One := TLabel.Create(Col, 'Hexagram');
+  Wide := TLabel.Create(Col, 'Version 0.1.0-SNAPSHOT');
+  Two := TLabel.Create(Col, 'Hexagram' + #10 + 'Version 0.1.0-SNAPSHOT');
+  Two.Layout.HAlign := alStart;
+  Wide.Layout.HAlign := alStart;
+  W.SetRoot(Col);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  H := One.Measure(TSizeConstraints.Loose(SizeF(400, 200))).Height;
+  AssertEquals('two lines are twice as tall', 2 * H,
+    Float64(Two.Measure(TSizeConstraints.Loose(SizeF(400, 200))).Height), 0.01);
+  AssertEquals('as wide as the widest line',
+    Float64(Wide.Measure(TSizeConstraints.Loose(SizeF(400, 200))).Width),
+    Float64(Two.Measure(TSizeConstraints.Loose(SizeF(400, 200))).Width), 0.01);
 end;
 
 procedure TWidgetTests.TestPixelSnappingSharesEdges;
