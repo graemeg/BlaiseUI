@@ -55,6 +55,8 @@ type
     procedure TestClosableTabsRequestClose;
     procedure TestRemovingTheFocusedPageKeepsFocusInTheWindow;
     procedure TestSplitterDragAndKeys;
+    procedure TestSplitterCollapse;
+    procedure TestSplitterKeepsSecondPaneSize;
     procedure TestListSelectionAndScrolling;
     procedure TestListMultiSelection;
     procedure TestListVirtualSemantics;
@@ -404,6 +406,45 @@ begin
   AssertEquals(Float64(190), Float64(FWin.Split.Position), 0);
   D.PressKey(kcHome, []);
   AssertEquals('minimum pane size', Float64(40), Float64(FWin.Split.Position), 0);
+end;
+
+{ A tool window closes by collapsing its pane: the other pane takes the
+  whole splitter, and the hidden one leaves focus and the semantic tree. }
+procedure TViewsTests.TestSplitterCollapse;
+var
+  D: TTestDriver;
+  W: Float32;
+begin
+  D := NewDriver();
+  W := FWin.Split.Bounds.Width;
+  FWin.Split.Collapsed := scFirst;
+  D.RunFrames(1);
+  AssertFalse('first pane hidden', FWin.Tree.Parent.Visible);
+  AssertEquals('second pane fills', Float64(W), Float64(FWin.Split.Child(1).Bounds.Width), 0);
+  AssertFalse(D.Exists(srTree, 'Files'));
+  FWin.Split.Collapsed := scNone;
+  D.RunFrames(1);
+  AssertTrue('shown again', FWin.Tree.Parent.Visible);
+  AssertEquals('position kept', Float64(180), Float64(FWin.Tree.Parent.Bounds.Width), 0);
+  FWin.Split.Collapsed := scSecond;
+  D.RunFrames(1);
+  AssertEquals('first pane fills', Float64(W), Float64(FWin.Tree.Parent.Bounds.Width), 0);
+end;
+
+{ An IDE's bottom tool window keeps its height when the window grows; the
+  editor above takes the difference. }
+procedure TViewsTests.TestSplitterKeepsSecondPaneSize;
+var
+  D: TTestDriver;
+  Second: Float32;
+begin
+  D := NewDriver();
+  FWin.Split.KeepSecondPaneSize := True;
+  Second := FWin.Split.Child(1).Bounds.Width;
+  D.Resize(660, 380);
+  D.RunFrames(1);
+  AssertEquals('second pane unchanged', Float64(Second), Float64(FWin.Split.Child(1).Bounds.Width), 0);
+  AssertEquals('first pane grew', Float64(280), Float64(FWin.Split.Position), 0);
 end;
 
 procedure TViewsTests.TestListSelectionAndScrolling;

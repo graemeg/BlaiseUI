@@ -113,10 +113,17 @@ type
 
   { Two panes side by side (horizontal) or stacked (vertical) with a
     draggable divider.  The first two children are the panes. }
+  { Which pane a splitter hides, if any. }
+  TSplitterCollapse = (scNone, scFirst, scSecond);
+
   TSplitter = class(TWidget)
   private
     FOrientation: TOrientation;
     FPosition: Float32;
+    FCollapsed: TSplitterCollapse;
+    FKeepSecond: Boolean;
+    FLastExtent: Float32;
+    procedure SetCollapsed(AValue: TSplitterCollapse);
     FMinPane: Float32;
     FDragging: Boolean;
     FDragOffset: Float32;
@@ -143,6 +150,12 @@ type
     property Position: Float32 read FPosition write SetPosition;
     property MinPaneSize: Float32 read FMinPane write FMinPane;
     property AccessibleName: string read FAccessibleName write FAccessibleName;
+    { Hide one pane (a closed tool window): the other takes all the space
+      and the divider goes; Position is kept for when it shows again. }
+    property Collapsed: TSplitterCollapse read FCollapsed write SetCollapsed;
+    { When the splitter is resized, keep the second pane's size (a bottom
+      tool window under an editor) instead of the first's. }
+    property KeepSecondPaneSize: Boolean read FKeepSecond write FKeepSecond;
   end;
 
 implementation
@@ -687,11 +700,39 @@ begin
   Result := SizeF(2 * FMinPane + HandleSize, 2 * FMinPane + HandleSize);
 end;
 
+procedure TSplitter.SetCollapsed(AValue: TSplitterCollapse);
+begin
+  if FCollapsed = AValue then
+    Exit;
+  FCollapsed := AValue;
+  if ChildCount() > 0 then
+    Child(0).Visible := AValue <> scFirst;
+  if ChildCount() > 1 then
+    Child(1).Visible := AValue <> scSecond;
+  RequestLayout();
+  Invalidate();
+end;
+
 procedure TSplitter.ArrangeContent(const ABounds: TRectF);
 var
-  P: Float32;
+  P, E: Float32;
 begin
-  P := ClampF(FPosition, 0, MaxF(0, Extent() - HandleSize));
+  E := Extent();
+  if FKeepSecond and (FLastExtent > 0) and (E <> FLastExtent) then
+    FPosition := RoundHalfUp(MaxF(FMinPane, FPosition + E - FLastExtent));
+  FLastExtent := E;
+  if FCollapsed <> scNone then
+  begin
+    if FCollapsed = scFirst then
+    begin
+      if ChildCount() > 1 then
+        Child(1).Arrange(ABounds);
+    end
+    else if ChildCount() > 0 then
+      Child(0).Arrange(ABounds);
+    Exit;
+  end;
+  P := ClampF(FPosition, 0, MaxF(0, E - HandleSize));
   if FOrientation = orHorizontal then
   begin
     if ChildCount() > 0 then
@@ -716,6 +757,8 @@ var
   H: TRectF;
   St: TWidgetStates;
 begin
+  if FCollapsed <> scNone then
+    Exit;
   T := Theme();
   St := States();
   H := HandleRect();
@@ -725,7 +768,7 @@ end;
 
 function TSplitter.PointerDown(const E: TPointerEvent): Boolean;
 begin
-  if (E.Button <> mbLeft) or not HandleRect().Inflate(2, 2).Contains(E.Position) then
+  if (E.Button <> mbLeft) or (FCollapsed <> scNone) or not HandleRect().Inflate(2, 2).Contains(E.Position) then
     Exit(False);
   FDragging := True;
   if FOrientation = orHorizontal then
