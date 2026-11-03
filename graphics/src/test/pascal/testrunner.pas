@@ -14,7 +14,9 @@ uses
   blaise.testing,
   blaise.testing.runner.text,
   cui.graphics.raster.tests,
-  cui.graphics.canvas.tests;
+  cui.graphics.canvas.tests,
+  cui.graphics.hvif.tests,
+  cui.graphics.hvif.writer.tests;
 
 begin
   Halt(RunAll());
