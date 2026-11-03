@@ -30,6 +30,8 @@
     <module>toolkit</module>
     <module>toolkit-cocoa</module>
     <module>widgets</module>
+    <!-- SVG to HVIF icon converter (offline tool). -->
+    <module>tools/svg2hvif</module>
     <module>examples/hello-window</module>
     <module>examples/greeter</module>
     <module>examples/ide</module>
