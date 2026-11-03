@@ -25,7 +25,7 @@ interface
 uses
   SysUtils, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.signals, cui.core.segmentation,
-  cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
+  cui.graphics.paint, cui.graphics.stroke, cui.graphics.path, cui.graphics.canvas,
   cui.text.layout, cui.text.utf8,
   cui.platform, cui.platform.events,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.widget;
@@ -67,6 +67,20 @@ type
 
   TCodeMarks = array of TCodeMark;
 
+  TGutterGlyph = (ggNone, ggDot, ggArrow);
+
+  { Per-line decoration: a glyph in the gutter's left margin (a breakpoint
+    dot, an execution arrow) and a background for the whole line (alpha 0
+    for none).  A line may have several. }
+  TLineDecoration = record
+    Line: Int;
+    Glyph: TGutterGlyph;
+    Color: TColor;
+    Background: TColor;
+  end;
+
+  TLineDecorations = array of TLineDecoration;
+
   TCodeEditor = class(TWidget)
   private
     FLines: TList<string>;
@@ -97,8 +111,10 @@ type
     FGutterWidth: Float32;
     FCentrePending: Boolean;
     FMarks: TCodeMarks;
+    FDecorations: TLineDecorations;
     function FirstMarkOn(ALine: Int): Int;
-    function LineHeight(): Float32;
+    function FirstDecorationOn(ALine: Int): Int;
+    procedure PaintGlyph(ACanvas: ICanvas; const D: TLineDecoration; AY: Float32);
     function GutterWidth(): Float32;
     function TextLeft(): Float32;
     function LineLayout(AIndex: Int): TTextLine;
@@ -155,6 +171,8 @@ type
     procedure Describe(ANode: TSemanticNode); override;
   public
     TextChanged: TNotifySignal;
+    { A press in the gutter, with its line; the caret does not move. }
+    GutterClicked: TSignal<Int>;
     CaretMoved: TNotifySignal;
     constructor Create(AParent: TWidget);
     function LineCount(): Int;
@@ -172,6 +190,12 @@ type
     procedure ClearMarks();
     function MarkCount(): Int;
     function Mark(AIndex: Int): TCodeMark;
+    { Replace the line decorations (any order; kept by line). }
+    procedure SetDecorations(const ADecorations: TLineDecorations);
+    procedure ClearDecorations();
+    function DecorationCount(): Int;
+    function Decoration(AIndex: Int): TLineDecoration;
+    function LineHeight(): Float32;
     procedure SelectAll();
     function SelectedText(): string;
     procedure InsertText(const AText: string);
@@ -191,6 +215,7 @@ type
 
 function CodePos(ALine, ACol: Int): TCodePos;
 function CodeMark(ALine, ACol, ALength: Int): TCodeMark;
+function LineDecoration(ALine: Int; AGlyph: TGutterGlyph; const AColor, ABackground: TColor): TLineDecoration;
 function TokenColour(AKind: TTokenKind; ADark: Boolean): TColor;
 
 implementation
@@ -212,6 +237,14 @@ begin
   Result.Line := ALine;
   Result.Col := ACol;
   Result.Length := ALength;
+end;
+
+function LineDecoration(ALine: Int; AGlyph: TGutterGlyph; const AColor, ABackground: TColor): TLineDecoration;
+begin
+  Result.Line := ALine;
+  Result.Glyph := AGlyph;
+  Result.Color := AColor;
+  Result.Background := ABackground;
 end;
 
 function MarkBefore(const A, B: TCodeMark): Boolean;
@@ -460,6 +493,7 @@ begin
   FPreferredX := -1;
   TextChanged := TNotifySignal.Create();
   CaretMoved := TNotifySignal.Create();
+  GutterClicked := TSignal<Int>.Create();
   Focusable := True;
   SetClipChildren(True);
   Layout.HAlign := alStretch;
@@ -840,6 +874,85 @@ begin
   Invalidate();
 end;
 
+procedure TCodeEditor.SetDecorations(const ADecorations: TLineDecorations);
+var
+  I, J: Int;
+  D: TLineDecoration;
+begin
+  SetLength(FDecorations, Length(ADecorations));
+  for I := 0 to Length(ADecorations) - 1 do
+    FDecorations[I] := ADecorations[I];
+  for I := 1 to Length(FDecorations) - 1 do
+  begin
+    D := FDecorations[I];
+    J := I - 1;
+    while (J >= 0) and (FDecorations[J].Line > D.Line) do
+    begin
+      FDecorations[J + 1] := FDecorations[J];
+      J := J - 1;
+    end;
+    FDecorations[J + 1] := D;
+  end;
+  Invalidate();
+end;
+
+procedure TCodeEditor.ClearDecorations();
+begin
+  SetLength(FDecorations, 0);
+  Invalidate();
+end;
+
+function TCodeEditor.DecorationCount(): Int;
+begin
+  Result := Length(FDecorations);
+end;
+
+function TCodeEditor.Decoration(AIndex: Int): TLineDecoration;
+begin
+  Result := FDecorations[AIndex];
+end;
+
+function TCodeEditor.FirstDecorationOn(ALine: Int): Int;
+var
+  Lo, Hi, Mid: Int;
+begin
+  Lo := 0;
+  Hi := Length(FDecorations);
+  while Lo < Hi do
+  begin
+    Mid := (Lo + Hi) div 2;
+    if FDecorations[Mid].Line < ALine then
+      Lo := Mid + 1
+    else
+      Hi := Mid;
+  end;
+  Result := Lo;
+end;
+
+{ In the gutter's left margin (GutterPadding wide, never covered by the
+  right-aligned line numbers). }
+procedure TCodeEditor.PaintGlyph(ACanvas: ICanvas; const D: TLineDecoration; AY: Float32);
+var
+  H, CY: Float32;
+  P: TPath;
+begin
+  H := LineHeight();
+  CY := AY + H / 2;
+  case D.Glyph of
+    ggDot:
+      ACanvas.FillEllipse(RectF(2, CY - 4.5, 9, 9), PaintSolid(D.Color));
+    ggArrow:
+      begin
+        P := TPath.Create();
+        P.MoveTo(2, CY - 5);
+        P.LineTo(11, CY);
+        P.LineTo(2, CY + 5);
+        P.Close();
+        ACanvas.FillPath(P, PaintSolid(D.Color), frNonZero);
+      end;
+  end;
+end;
+
 procedure TCodeEditor.ClearMarks();
 begin
   SetLength(FMarks, 0);
@@ -1111,6 +1224,15 @@ begin
     { Current-line highlight and line number. }
     if (I = FCaret.Line) and HasFocus() and not HasSelection() then
       ACanvas.FillRect(RectF(GW, Y, Bounds.Width - GW, LineHeight()), PaintSolid(T.Color(crControlHover)));
+    K := FirstDecorationOn(I);
+    while (K < Length(FDecorations)) and (FDecorations[K].Line = I) do
+    begin
+      if FDecorations[K].Background.A > 0 then
+        ACanvas.FillRect(RectF(GW, Y, Bounds.Width - GW, LineHeight()), PaintSolid(FDecorations[K].Background));
+      if FDecorations[K].Glyph <> ggNone then
+        PaintGlyph(ACanvas, FDecorations[K], Y);
+      K := K + 1;
+    end;
     Num := TTextLine.Create(T.Font(tsMonospace), IntToStr(I + 1));
     if I = FCaret.Line then
       Num.DrawAt(ACanvas, PointF(GW - GutterPadding - Num.Width(), Base), PaintSolid(T.Color(crText)))
@@ -1258,6 +1380,11 @@ begin
     Exit(True);
   end;
   P := PosAt(E.Position);
+  if E.Position.X < GutterWidth() then
+  begin
+    GutterClicked.Emit(P.Line);
+    Exit(True);
+  end;
   if E.ClickCount >= 3 then
   begin
     FAnchor := CodePos(P.Line, 0);

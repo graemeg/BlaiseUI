@@ -39,6 +39,9 @@ type
     procedure TestSetSelection;
     procedure TestMarks;
     procedure TestReplaceSelectionUndoes;
+    procedure TestDecorations;
+    procedure TestGutterClick;
+    procedure TestGoldenCodeEditorDecorations;
     procedure TestGoldenCodeEditorMarks;
     procedure TestGoldenCodeEditor;
     procedure TestScrollBarDrag;
@@ -329,6 +332,61 @@ begin
   AssertEquals('one three', FEd.Text);
   FEd.Undo();
   AssertEquals('one two', FEd.Text);
+end;
+
+procedure TCodeEditTests.TestDecorations;
+var
+  D: TTestDriver;
+  A: TLineDecorations;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(A, 2);
+  A[0] := LineDecoration(4, ggArrow, TColor.FromHex('#3574f0'), TColor.FromHex('#3574f0').WithAlpha(40));
+  A[1] := LineDecoration(1, ggDot, TColor.FromHex('#db3b4b'), TColor.FromHex('#00000000'));
+  FEd.SetDecorations(A);
+  AssertEquals(2, FEd.DecorationCount());
+  AssertEquals('kept in line order', 1, FEd.Decoration(0).Line);
+  FEd.ClearDecorations();
+  AssertEquals(0, FEd.DecorationCount());
+end;
+
+procedure TCodeEditTests.TestGutterClick;
+var
+  D: TTestDriver;
+  Clicked: Int;
+  Origin: TPointF;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  FEd.SetCaret(0, 3);
+  D.RunFrames(1);
+  Clicked := -1;
+  FEd.GutterClicked.Connect(procedure (ALine: Int) begin Clicked := ALine; end);
+  Origin := FEd.WindowOrigin();
+  { The third line, at the gutter's left edge. }
+  D.ClickAt(PointF(Origin.X + 4, Origin.Y + FEd.LineHeight() * 2.5));
+  AssertEquals(2, Clicked);
+  AssertTrue('the caret stays', FEd.Caret = CodePos(0, 3));
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorDecorations;
+var
+  D: TTestDriver;
+  A: TLineDecorations;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(A, 3);
+  A[0] := LineDecoration(1, ggDot, TColor.FromHex('#db3b4b'), TColor.FromHex('#00000000'));
+  A[1] := LineDecoration(5, ggDot, TColor.FromHex('#db3b4b'), TColor.FromHex('#00000000'));
+  A[2] := LineDecoration(5, ggArrow, TColor.FromHex('#3574f0'), TColor.FromHex('#3574f0').WithAlpha(48));
+  FEd.SetDecorations(A);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-decorations', Msg);
+  AssertTrue(Msg, Ok);
 end;
 
 procedure TCodeEditTests.TestGoldenCodeEditorMarks;
