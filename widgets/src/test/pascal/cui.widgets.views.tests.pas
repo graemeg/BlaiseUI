@@ -51,6 +51,8 @@ type
     procedure TestTooltipDoesNotEatClicks;
     procedure TestTabsSwitchPages;
     procedure TestRemoveTab;
+    procedure TestSetTabTitle;
+    procedure TestClosableTabsRequestClose;
     procedure TestRemovingTheFocusedPageKeepsFocusInTheWindow;
     procedure TestSplitterDragAndKeys;
     procedure TestListSelectionAndScrolling;
@@ -320,6 +322,49 @@ begin
   FWin.Tabs.RemoveTab(0);
   AssertEquals('removing from an empty control is harmless', -1, FWin.Tabs.Current);
   D.RunFrames(1);
+end;
+
+{ A tab's title can change after it is added (an editor marks a modified
+  file): the accessible name and the tab's width follow. }
+procedure TViewsTests.TestSetTabTitle;
+var
+  D: TTestDriver;
+  Before: Float32;
+begin
+  D := NewDriver();
+  Before := D.Find(srTab, 'Table').Bounds.Width;
+  FWin.Tabs.SetTitle(1, 'Table with a longer title');
+  D.RunFrames(1);
+  AssertEquals('Table with a longer title', FWin.Tabs.Title(1));
+  AssertFalse('old name gone', D.Exists(srTab, 'Table'));
+  AssertTrue('wider', D.Find(srTab, 'Table with a longer title').Bounds.Width > Before);
+  FWin.Tabs.SetTitle(5, 'ignored');
+  AssertEquals('out of range is harmless', 2, FWin.Tabs.TabCount());
+end;
+
+{ Closable tabs show a close button; pressing it asks the owner to close
+  the tab (the owner may refuse, for example to save first), so the tab
+  stays until the owner removes it. }
+procedure TViewsTests.TestClosableTabsRequestClose;
+var
+  D: TTestDriver;
+  Asked: string;
+begin
+  D := NewDriver();
+  AssertFalse('no close buttons by default', D.Exists(srButton, 'Close Table'));
+  FWin.Tabs.Closable := True;
+  D.RunFrames(1);
+  Asked := '';
+  FWin.Tabs.CloseRequested.Connect(procedure (AIndex: Int)
+    begin
+      Asked := Asked + IntToStr(AIndex) + ';';
+    end);
+  D.Click(srButton, 'Close Table');
+  AssertEquals('close requested by click', '1;', Asked);
+  AssertEquals('tab stays until removed', 2, FWin.Tabs.TabCount());
+  AssertEquals('clicking close does not switch tabs', 0, FWin.Tabs.Current);
+  D.Perform(srButton, 'Close List', saPress);
+  AssertEquals('close requested by action', '1;0;', Asked);
 end;
 
 { Closing the page that holds keyboard focus moves focus to the tab

@@ -51,20 +51,31 @@ type
     FPages: TList<TWidget>;
     FCurrent: Int;
     FLines: TList<TTextLine>;
+    FClosable: Boolean;
+    FHoverClose: Int;
     function HeaderHeight(): Float32;
     function TabRect(AIndex: Int): TRectF;
+    function CloseRect(AIndex: Int): TRectF;
     function TabAt(const P: TPointF): Int;
+    function CloseAt(const P: TPointF): Int;
     procedure SetCurrent(AValue: Int);
+    procedure SetClosable(AValue: Boolean);
     function TabAction(AIndex: Int): TSemanticActionProc;
+    function CloseAction(AIndex: Int): TSemanticActionProc;
   protected
     function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
     procedure ArrangeContent(const ABounds: TRectF); override;
     procedure Paint(ACanvas: ICanvas); override;
     function PointerDown(const E: TPointerEvent): Boolean; override;
+    function PointerMove(const E: TPointerEvent): Boolean; override;
+    procedure PointerLeave(); override;
     function KeyDown(const E: TKeyEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
     CurrentChanged: TSignal<Int>;
+    { A closable tab's close button was pressed, or the tab middle-clicked.
+      The owner decides (it may save first, or refuse) and calls RemoveTab. }
+    CloseRequested: TSignal<Int>;
     constructor Create(AParent: TWidget);
     { Add APage (created with a nil parent) under a new tab. }
     procedure AddTab(const ATitle: string; APage: TWidget);
@@ -75,7 +86,14 @@ type
     procedure RemoveTab(AIndex: Int);
     function TabCount(): Int;
     function Page(AIndex: Int): TWidget;
+    { The tab showing APage, or -1. }
+    function IndexOfPage(APage: TWidget): Int;
+    function Title(AIndex: Int): string;
+    { Change a tab's title (an out-of-range index is ignored). }
+    procedure SetTitle(AIndex: Int; const ATitle: string);
     property Current: Int read FCurrent write SetCurrent;
+    { Show a close button on every tab (see CloseRequested). }
+    property Closable: Boolean read FClosable write SetClosable;
   end;
 
   { Two panes side by side (horizontal) or stacked (vertical) with a
@@ -193,6 +211,8 @@ end;
 
 const
   TabPadding = 14;
+  CloseSize = 16;
+  CloseGap = 4;
 
 constructor TTabControl.Create(AParent: TWidget);
 begin
@@ -201,7 +221,9 @@ begin
   FPages := TList<TWidget>.Create();
   FLines := TList<TTextLine>.Create();
   FCurrent := -1;
+  FHoverClose := -1;
   CurrentChanged := TSignal<Int>.Create();
+  CloseRequested := TSignal<Int>.Create();
   Focusable := True;
   SetClipChildren(True);
 end;
@@ -274,6 +296,36 @@ begin
   Result := FPages[AIndex];
 end;
 
+function TTabControl.IndexOfPage(APage: TWidget): Int;
+begin
+  Result := FPages.IndexOf(APage);
+end;
+
+function TTabControl.Title(AIndex: Int): string;
+begin
+  Result := FTitles[AIndex];
+end;
+
+procedure TTabControl.SetTitle(AIndex: Int; const ATitle: string);
+begin
+  if (AIndex < 0) or (AIndex >= FTitles.Count) or (FTitles[AIndex] = ATitle) then
+    Exit;
+  FTitles[AIndex] := ATitle;
+  FLines[AIndex] := TTextLine.Create(Theme().Font(tsBody), ATitle);
+  RequestLayout();
+  Invalidate();
+end;
+
+procedure TTabControl.SetClosable(AValue: Boolean);
+begin
+  if FClosable = AValue then
+    Exit;
+  FClosable := AValue;
+  FHoverClose := -1;
+  RequestLayout();
+  Invalidate();
+end;
+
 procedure TTabControl.SetCurrent(AValue: Int);
 var
   I: Int;
@@ -296,12 +348,35 @@ end;
 function TTabControl.TabRect(AIndex: Int): TRectF;
 var
   I: Int;
-  X: Float32;
+  X, Extra: Float32;
 begin
+  Extra := 0;
+  if FClosable then
+    Extra := CloseSize + CloseGap;
   X := 4;
   for I := 0 to AIndex - 1 do
-    X := X + FLines[I].Width() + 2 * TabPadding + 2;
-  Result := RectF(X, 4, FLines[AIndex].Width() + 2 * TabPadding, HeaderHeight() - 4);
+    X := X + FLines[I].Width() + 2 * TabPadding + Extra + 2;
+  Result := RectF(X, 4, FLines[AIndex].Width() + 2 * TabPadding + Extra, HeaderHeight() - 4);
+end;
+
+function TTabControl.CloseRect(AIndex: Int): TRectF;
+var
+  R: TRectF;
+begin
+  R := TabRect(AIndex);
+  Result := RectF(R.Right() - TabPadding - CloseSize + 4, R.Top + (R.Height - CloseSize) / 2,
+    CloseSize, CloseSize);
+end;
+
+function TTabControl.CloseAt(const P: TPointF): Int;
+var
+  I: Int;
+begin
+  if FClosable then
+    for I := 0 to FPages.Count - 1 do
+      if CloseRect(I).Contains(P) then
+        Exit(I);
+  Result := -1;
 end;
 
 function TTabControl.TabAt(const P: TPointF): Int;
@@ -357,6 +432,8 @@ begin
   begin
     R := TabRect(I);
     T.PaintTab(ACanvas, R, I = FCurrent, St, FLines[I], TabPadding);
+    if FClosable then
+      T.PaintTabCloseButton(ACanvas, CloseRect(I), I = FHoverClose);
   end;
 end;
 
@@ -364,13 +441,48 @@ function TTabControl.PointerDown(const E: TPointerEvent): Boolean;
 var
   I: Int;
 begin
+  if (E.Button = mbMiddle) and FClosable then
+  begin
+    I := TabAt(E.Position);
+    if I >= 0 then
+      CloseRequested.Emit(I);
+    Exit(I >= 0);
+  end;
   if E.Button <> mbLeft then
     Exit(False);
+  I := CloseAt(E.Position);
+  if I >= 0 then
+  begin
+    CloseRequested.Emit(I);
+    Exit(True);
+  end;
   I := TabAt(E.Position);
   if I < 0 then
     Exit(False);
   SetCurrent(I);
   Result := True;
+end;
+
+function TTabControl.PointerMove(const E: TPointerEvent): Boolean;
+var
+  I: Int;
+begin
+  I := CloseAt(E.Position);
+  if I <> FHoverClose then
+  begin
+    FHoverClose := I;
+    Invalidate();
+  end;
+  Result := False;
+end;
+
+procedure TTabControl.PointerLeave();
+begin
+  if FHoverClose >= 0 then
+  begin
+    FHoverClose := -1;
+    Invalidate();
+  end;
 end;
 
 function TTabControl.KeyDown(const E: TKeyEvent): Boolean;
@@ -409,6 +521,19 @@ begin
     end;
 end;
 
+function TTabControl.CloseAction(AIndex: Int): TSemanticActionProc;
+begin
+  Result := function [Weak Self] (AAction: TSemanticAction): Boolean
+    begin
+      Result := False;
+      if (Self <> nil) and (AAction = saPress) then
+      begin
+        Self.CloseRequested.Emit(AIndex);
+        Result := True;
+      end;
+    end;
+end;
+
 procedure TTabControl.Describe(ANode: TSemanticNode);
 var
   I: Int;
@@ -428,6 +553,16 @@ begin
       N.States := N.States + [ssSelected];
     N.Bounds := TabRect(I).Offset(O.X, O.Y);
     ANode.Children.Add(N);
+    if FClosable then
+    begin
+      N := TSemanticNode.Create();
+      N.Role := srButton;
+      N.Name := 'Close ' + FTitles[I];
+      N.Actions := [saPress];
+      N.OnAction := CloseAction(I);
+      N.Bounds := CloseRect(I).Offset(O.X, O.Y);
+      ANode.Children.Add(N);
+    end;
   end;
 end;
 

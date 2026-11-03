@@ -139,6 +139,8 @@ type
     procedure PaintTabPane(ACanvas: ICanvas; const APane: TRectF); virtual;
     procedure PaintTab(ACanvas: ICanvas; const R: TRectF; ASelected: Boolean; AStates: TWidgetStates;
       ALabel: TTextLine; APadding: Float32); virtual;
+    { The close button of a closable tab: R is the button's square. }
+    procedure PaintTabCloseButton(ACanvas: ICanvas; const R: TRectF; AHover: Boolean); virtual;
     { AVertical: the handle separates panes side by side (a vertical bar). }
     procedure PaintSplitterHandle(ACanvas: ICanvas; const AHandle: TRectF; AVertical, AActive: Boolean;
       AStates: TWidgetStates; AHandleSize: Float32); virtual;
@@ -684,6 +686,22 @@ begin
   end;
   ALabel.DrawAt(ACanvas, PointF(R.Left + APadding, R.Top + (R.Height - ALabel.Height()) / 2),
     PaintSolid(Color(crText)));
+end;
+
+procedure TTheme.PaintTabCloseButton(ACanvas: ICanvas; const R: TRectF; AHover: Boolean);
+var
+  P: TPath;
+  I: Float32;
+begin
+  if AHover then
+    ACanvas.FillRoundRect(R, TCornerRadii.Uniform(3), PaintSolid(Color(crControlHover)));
+  I := R.Width * 0.3;
+  P := TPath.Create();
+  P.MoveTo(R.Left + I, R.Top + I);
+  P.LineTo(R.Right() - I, R.Bottom() - I);
+  P.MoveTo(R.Right() - I, R.Top + I);
+  P.LineTo(R.Left + I, R.Bottom() - I);
+  ACanvas.StrokePath(P, PaintSolid(Color(crTextSecondary)), StrokeStyle(1.2, lcRound, ljRound));
 end;
 
 procedure TTheme.PaintSplitterHandle(ACanvas: ICanvas; const AHandle: TRectF; AVertical, AActive: Boolean;
