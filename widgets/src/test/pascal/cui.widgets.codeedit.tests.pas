@@ -12,10 +12,10 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  cui.core.geometry, cui.core.colour,
+  cui.core.geometry, cui.core.colour, cui.core.pixels,
   cui.graphics.golden,
   cui.platform, cui.platform.events, cui.platform.headless,
-  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing,
+  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.testing, cui.toolkit.theme,
   cui.widgets.codeedit;
 
 type
@@ -52,6 +52,7 @@ type
     procedure TestGoldenCodeEditorScrollBar;
     procedure TestTwoViewsShareADocument;
     procedure TestPairMarks;
+    procedure TestPairMarksLookUnlikeTheSelection;
     procedure TestOtherViewsCaretFollowsEdits;
     procedure TestUndoInEitherView;
   end;
@@ -651,6 +652,43 @@ begin
   D.RunFrames(1);
   FEd.SetPairMarks(nil);
   AssertEquals(0, FEd.PairMarkCount());
+end;
+
+{ A pair is drawn in a grey one step darker than the current line, with
+  an outline, so it cannot be taken for selected text. }
+procedure TCodeEditTests.TestPairMarksLookUnlikeTheSelection;
+var
+  D: TTestDriver;
+  M: TCodeMarks;
+  B: TRectF;
+  Shot: TPixelBuffer;
+  X, Y, Fill, Sel: Int;
+  C, Want, Selection: string;
+begin
+  D := NewDriver();
+  { The pair covers spaces, so no glyph ink falls in it. }
+  FEd.Text := 'x' + #10 + '        x';
+  SetLength(M, 1);
+  M[0] := CodeMark(1, 0, 6);
+  FEd.SetPairMarks(M);
+  D.RunFrames(1);
+  B := FEd.WindowBounds();
+  Shot := D.Screenshot();
+  Y := Trunc(B.Top + FEd.LineHeight() * 1.5);
+  Want := FEd.Theme().Color(crControlPressed).ToHex();
+  Selection := FEd.Theme().Color(crSelection).ToHex();
+  Fill := 0;
+  Sel := 0;
+  for X := Trunc(B.Left) to Trunc(B.Right()) - 1 do
+  begin
+    C := Shot.GetColor(X, Y).ToHex();
+    if C = Want then
+      Fill := Fill + 1;
+    if C = Selection then
+      Sel := Sel + 1;
+  end;
+  AssertTrue('the pair is filled with the pressed-control grey', Fill > 10);
+  AssertEquals('nothing looks selected', 0, Sel);
 end;
 
 { TTextDocumentTests }

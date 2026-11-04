@@ -1688,7 +1688,6 @@ end;
 procedure TCodeEditor.Paint(ACanvas: ICanvas);
 const
   MarkAlpha = 80;
-  PairAlpha = 56;
 var
   T: TTheme;
   First, Last, I, K, M: Int;
@@ -1699,7 +1698,7 @@ var
   S, E: Int32;
   A, B: TCodePos;
   Dark: Boolean;
-  Body, VThumb, HThumb: TRectF;
+  Body, VThumb, HThumb, PairBox: TRectF;
 begin
   T := Theme();
   Dark := T.Dark;
@@ -1746,14 +1745,17 @@ begin
         PaintSolid(T.Color(crWarning).WithAlpha(MarkAlpha)));
       M := M + 1;
     end;
-    { A matching pair. }
+    { A matching pair: a grey one step darker than the current line, in
+      an outline, so it reads as neither the selection nor the line. }
     for M := 0 to Length(FPairMarks) - 1 do
       if FPairMarks[M].Line = I then
       begin
-        X0 := L.CaretX(MinI(Int32(FPairMarks[M].Col), Int32(Length(FDoc.Line(I)))));
-        X1 := L.CaretX(MinI(Int32(FPairMarks[M].Col + FPairMarks[M].Length), Int32(Length(FDoc.Line(I)))));
-        ACanvas.FillRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()),
-          PaintSolid(T.Color(crAccent).WithAlpha(PairAlpha)));
+        X0 := Round(TextLeft() + L.CaretX(MinI(Int32(FPairMarks[M].Col), Int32(Length(FDoc.Line(I))))));
+        X1 := Round(TextLeft() + L.CaretX(MinI(Int32(FPairMarks[M].Col + FPairMarks[M].Length),
+          Int32(Length(FDoc.Line(I))))));
+        PairBox := RectF(X0, Round(Y), X1 - X0, Round(LineHeight()));
+        ACanvas.FillRect(PairBox, PaintSolid(T.Color(crBorderStrong)));
+        ACanvas.FillRect(PairBox.Inflate(-1, -1), PaintSolid(T.Color(crControlPressed)));
       end;
     { Selection. }
     if HasSelection() and (I >= A.Line) and (I <= B.Line) then
