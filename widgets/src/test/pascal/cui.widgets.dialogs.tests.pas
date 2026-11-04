@@ -172,7 +172,8 @@ var
 begin
   D := NewDriver();
   Ok := False;
-  F := ShowFileDialog(FWin, fdOpen, 'Open', ModuleTestResource(''), '*.png',
+  { A folder of its own, so the rows asked for are always in view. }
+  F := ShowFileDialog(FWin, fdOpen, 'Open', ModuleTestResource('filedialog'), '*.png',
     procedure (AOk: Boolean; const APath: string)
     begin
       Ok := AOk;
@@ -182,11 +183,12 @@ begin
   AssertEquals('parent entry first', '../', F.Entry(0));
   GoldenRow := -1;
   for I := 0 to F.EntryCount() - 1 do
-    if F.Entry(I) = 'golden/' then
+    if F.Entry(I) = 'images/' then
       GoldenRow := I;
   AssertTrue('directory listed', GoldenRow > 0);
-  D.Perform(srListItem, 'golden/', saPress);
-  AssertTrue('navigated', Pos('/golden', F.Directory) > 0);
+  D.Perform(srListItem, 'images/', saPress);
+  AssertTrue('navigated', Pos('/images', F.Directory) > 0);
+  AssertEquals('the parent and the two images', 3, F.EntryCount());
   for I := 1 to F.EntryCount() - 1 do
     AssertTrue('only png files: ' + F.Entry(I), Pos('.png', F.Entry(I)) > 0);
   D.Focus(srTextField, 'File name');
@@ -198,7 +200,7 @@ begin
   AssertEquals('selection fills the name', 'greeter-1x.png', F.NameEdit.Text);
   D.Click(srButton, 'Open');
   AssertTrue('opened', Ok);
-  AssertTrue('full path', Pos('/golden/greeter-1x.png', Got) > 0);
+  AssertTrue('full path', Pos('/images/greeter-1x.png', Got) > 0);
 end;
 
 procedure TDialogTests.TestColourConversions;
