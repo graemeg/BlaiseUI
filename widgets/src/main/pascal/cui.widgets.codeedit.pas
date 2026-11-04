@@ -91,6 +91,14 @@ type
 
   TCodeProblems = array of TCodeProblem;
 
+  { A region that can be folded: folded, its first line stays and the
+    lines after it, to EndLine, take no row. }
+  TFoldRegion = record
+    StartLine, EndLine: Int;
+  end;
+
+  TFoldRegions = array of TFoldRegion;
+
   { One edit to a document, as it changed the document's text. }
   TTextChange = record
     { Where the edit began; the end of the text it replaced, and the end of
@@ -202,6 +210,13 @@ type
     FPairMarks: TCodeMarks;
     FDecorations: TLineDecorations;
     FProblems: TCodeProblems;
+    { Folding: the regions (by start line), the start lines folded, and
+      the row map they give (FRowLine: row to line; FLineRow: line to its
+      row, a hidden line to its fold's), rebuilt when stale. }
+    FFolds: TFoldRegions;
+    FFolded: TList<Int>;
+    FRowLine, FLineRow: array of Int;
+    FRowsValid: Boolean;
     procedure PaintSquiggle(ACanvas: ICanvas; AX0, AX1, AY: Float32; const AColor: TColor);
     function FirstMarkOn(ALine: Int): Int;
     function FirstDecorationOn(ALine: Int): Int;
@@ -232,6 +247,13 @@ type
     function WidestLine(): Float32;
     function VBarRect(): TRectF;
     function StripeMarkTop(ALine: Int): Float32;
+    procedure EnsureRows();
+    procedure RowsChanged();
+    procedure RevealLine(ALine: Int);
+    procedure ShiftFolds(const AChange: TTextChange);
+    function FoldColumnWidth(): Float32;
+    procedure PaintFoldMarker(ACanvas: ICanvas; AY: Float32; AFolded: Boolean);
+    function FoldStartingAt(ALine: Int): Int;
     function VThumbRect(): TRectF;
     function HBarRect(): TRectF;
     function HThumbRect(): TRectF;
@@ -291,6 +313,22 @@ type
     procedure ClearProblems();
     function ProblemCount(): Int;
     function Problem(AIndex: Int): TCodeProblem;
+    { Folding.  The regions replace any before; a folded start line that
+      still starts a region stays folded. }
+    procedure SetFoldRegions(const ARegions: TFoldRegions);
+    function FoldRegionCount(): Int;
+    function FoldRegionAt(AIndex: Int): TFoldRegion;
+    function IsFolded(AStartLine: Int): Boolean;
+    procedure SetFolded(AStartLine: Int; AFolded: Boolean);
+    procedure FoldAll(AFolded: Boolean);
+    { The innermost region holding ALine, or -1. }
+    function FoldAt(ALine: Int): Int;
+    { Visible rows: a folded region's lines after its first take none. }
+    function RowCount(): Int;
+    function RowOfLine(ALine: Int): Int;
+    function LineOfRow(ARow: Int): Int;
+    { The x of the fold markers' column (widget coordinates). }
+    function FoldMarkerX(): Float32;
     { The error stripe: the problem whose mark on the stripe at the right
       edge is under APoint (widget coordinates), or -1.  Marks stand at
       their line's place in the whole document. }
@@ -327,6 +365,7 @@ function CodePos(ALine, ACol: Int): TCodePos;
 function CodeMark(ALine, ACol, ALength: Int): TCodeMark;
 function LineDecoration(ALine: Int; AGlyph: TGutterGlyph; const AColor, ABackground: TColor): TLineDecoration;
 function CodeProblem(ALine, ACol, ALength: Int; const AColor: TColor; const AMessage: string): TCodeProblem;
+function FoldRegion(AStartLine, AEndLine: Int): TFoldRegion;
 function TokenColour(AKind: TTokenKind; ADark: Boolean): TColor;
 
 implementation
@@ -359,6 +398,12 @@ begin
   Result.Glyph := AGlyph;
   Result.Color := AColor;
   Result.Background := ABackground;
+end;
+
+function FoldRegion(AStartLine, AEndLine: Int): TFoldRegion;
+begin
+  Result.StartLine := AStartLine;
+  Result.EndLine := AEndLine;
 end;
 
 function CodeProblem(ALine, ACol, ALength: Int; const AColor: TColor; const AMessage: string): TCodeProblem;
@@ -895,6 +940,7 @@ begin
   FSpanStates := TList<Int32>.Create();
   FSpanStates.Add(-1);
   FPreferredX := -1;
+  FFolded := TList<Int>.Create();
   TextChanged := TNotifySignal.Create();
   CaretMoved := TNotifySignal.Create();
   GutterClicked := TSignal<Int>.Create();
@@ -943,6 +989,7 @@ end;
 
 procedure TCodeEditor.DocChanged(const AChange: TTextChange);
 begin
+  ShiftFolds(AChange);
   if AChange.Reset then
   begin
     FCache.Clear();
@@ -999,7 +1046,8 @@ begin
     FGutterWidth := CeilI(TTextLine.Create(Theme().Font(tsMonospace), IntToStr(MaxI(1000, Int32(FDoc.LineCount())))).Width()
       + 2 * GutterPadding);
   end;
-  Result := FGutterWidth;
+  { The fold markers' column, at its right, when there are regions. }
+  Result := FGutterWidth + FoldColumnWidth();
 end;
 
 function TCodeEditor.TextLeft(): Float32;
@@ -1221,8 +1269,9 @@ begin
   L := FloorI((APoint.Y + FScroll.Y) / LineHeight());
   if L < 0 then
     Exit(CodePos(0, 0));
-  if L >= FDoc.LineCount() then
+  if L >= RowCount() then
     Exit(CodePos(FDoc.LineCount() - 1, Length(FDoc.Line(FDoc.LineCount() - 1))));
+  L := LineOfRow(L);
   Result := CodePos(L, LineLayout(L).HitTest(APoint.X - TextLeft()));
 end;
 
@@ -1495,7 +1544,7 @@ begin
     Exit;
   end;
   FCentrePending := False;
-  FScroll.Y := FCaret.Line * LineHeight() - (Bounds.Height - LineHeight()) / 2;
+  FScroll.Y := RowOfLine(FCaret.Line) * LineHeight() - (Bounds.Height - LineHeight()) / 2;
   ClampScroll();
   Invalidate();
 end;
@@ -1510,7 +1559,7 @@ end;
 
 procedure TCodeEditor.InvalidateLine(ALine: Int);
 begin
-  InvalidateArea(RectF(0, ALine * LineHeight() - FScroll.Y, Bounds.Width, LineHeight()));
+  InvalidateArea(RectF(0, RowOfLine(ALine) * LineHeight() - FScroll.Y, Bounds.Width, LineHeight()));
 end;
 
 procedure TCodeEditor.MoveCaret(const P: TCodePos; AExtend: Boolean; AKeepX: Boolean = False);
@@ -1523,6 +1572,7 @@ begin
   OldScroll := FScroll;
   HadSelection := HasSelection();
   FCaret := Clamp(P);
+  RevealLine(FCaret.Line);
   if not AExtend then
     FAnchor := FCaret;
   if not AKeepX then
@@ -1546,7 +1596,7 @@ function TCodeEditor.MaxScrollY(): Float32;
 begin
   { One spare line below the last, so the end of the text is not flush
     with the bottom edge. }
-  Result := MaxF(0, FDoc.LineCount() * LineHeight() - Bounds.Height + LineHeight());
+  Result := MaxF(0, RowCount() * LineHeight() - Bounds.Height + LineHeight());
 end;
 
 { The width the text area shows, as EnsureCaretVisible keeps the caret
@@ -1656,6 +1706,294 @@ begin
   end;
 end;
 
+{ ------------------------------------------------------------------------
+  Folding
+  ------------------------------------------------------------------------ }
+
+const
+  FoldColumn = 14;
+
+procedure TCodeEditor.RowsChanged();
+begin
+  FRowsValid := False;
+  Invalidate();
+end;
+
+procedure TCodeEditor.EnsureRows();
+var
+  N, I, L, R: Int;
+  Hidden: array of Boolean;
+begin
+  N := FDoc.LineCount();
+  if FRowsValid and (Length(FLineRow) = N) then
+    Exit;
+  SetLength(Hidden, N);
+  for I := 0 to N - 1 do
+    Hidden[I] := False;
+  for I := 0 to Length(FFolds) - 1 do
+    if (FFolded.IndexOf(FFolds[I].StartLine) >= 0) then
+      for L := FFolds[I].StartLine + 1 to MinI(Int32(FFolds[I].EndLine), Int32(N - 1)) do
+        Hidden[L] := True;
+  SetLength(FLineRow, N);
+  R := 0;
+  for L := 0 to N - 1 do
+    if not Hidden[L] then
+      R := R + 1;
+  SetLength(FRowLine, R);
+  R := -1;
+  for L := 0 to N - 1 do
+  begin
+    if not Hidden[L] then
+    begin
+      R := R + 1;
+      FRowLine[R] := L;
+    end;
+    FLineRow[L] := MaxI(0, R);
+  end;
+  FRowsValid := True;
+end;
+
+function TCodeEditor.RowCount(): Int;
+begin
+  EnsureRows();
+  Result := Length(FRowLine);
+end;
+
+function TCodeEditor.RowOfLine(ALine: Int): Int;
+begin
+  EnsureRows();
+  if ALine < 0 then
+    Exit(0);
+  if ALine >= Length(FLineRow) then
+    Exit(Length(FRowLine) - 1);
+  Result := FLineRow[ALine];
+end;
+
+function TCodeEditor.LineOfRow(ARow: Int): Int;
+begin
+  EnsureRows();
+  if ARow < 0 then
+    Exit(0);
+  if ARow >= Length(FRowLine) then
+    Exit(FDoc.LineCount() - 1);
+  Result := FRowLine[ARow];
+end;
+
+procedure TCodeEditor.SetFoldRegions(const ARegions: TFoldRegions);
+var
+  I, J, N: Int;
+  R: TFoldRegion;
+  Kept: TList<Int>;
+begin
+  N := 0;
+  SetLength(FFolds, Length(ARegions));
+  for I := 0 to Length(ARegions) - 1 do
+    if ARegions[I].EndLine > ARegions[I].StartLine then
+    begin
+      FFolds[N] := ARegions[I];
+      N := N + 1;
+    end;
+  SetLength(FFolds, N);
+  { By start line; the outer of two that start together first. }
+  for I := 1 to N - 1 do
+  begin
+    R := FFolds[I];
+    J := I - 1;
+    while (J >= 0) and ((FFolds[J].StartLine > R.StartLine) or
+      ((FFolds[J].StartLine = R.StartLine) and (FFolds[J].EndLine < R.EndLine))) do
+    begin
+      FFolds[J + 1] := FFolds[J];
+      J := J - 1;
+    end;
+    FFolds[J + 1] := R;
+  end;
+  Kept := TList<Int>.Create();
+  for I := 0 to FFolded.Count - 1 do
+    if FoldStartingAt(FFolded[I]) >= 0 then
+      Kept.Add(FFolded[I]);
+  FFolded := Kept;
+  RowsChanged();
+end;
+
+function TCodeEditor.FoldRegionCount(): Int;
+begin
+  Result := Length(FFolds);
+end;
+
+function TCodeEditor.FoldRegionAt(AIndex: Int): TFoldRegion;
+begin
+  Result := FFolds[AIndex];
+end;
+
+{ The (outermost) region starting at ALine, or -1. }
+function TCodeEditor.FoldStartingAt(ALine: Int): Int;
+var
+  I: Int;
+begin
+  for I := 0 to Length(FFolds) - 1 do
+    if FFolds[I].StartLine = ALine then
+      Exit(I);
+  Result := -1;
+end;
+
+function TCodeEditor.IsFolded(AStartLine: Int): Boolean;
+begin
+  Result := (FFolded.IndexOf(AStartLine) >= 0);
+end;
+
+procedure TCodeEditor.SetFolded(AStartLine: Int; AFolded: Boolean);
+var
+  R: TFoldRegion;
+begin
+  if (FoldStartingAt(AStartLine) < 0) or (IsFolded(AStartLine) = AFolded) then
+    Exit;
+  if AFolded then
+  begin
+    FFolded.Add(AStartLine);
+    { The caret does not stay in a line that is now hidden. }
+    R := FFolds[FoldStartingAt(AStartLine)];
+    if (FCaret.Line > R.StartLine) and (FCaret.Line <= R.EndLine) then
+    begin
+      FCaret := CodePos(R.StartLine, Length(FDoc.Line(R.StartLine)));
+      FAnchor := FCaret;
+    end;
+  end
+  else
+    FFolded.Delete(FFolded.IndexOf(AStartLine));
+  RowsChanged();
+  ClampScroll();
+  CaretMoved.Emit();
+end;
+
+procedure TCodeEditor.FoldAll(AFolded: Boolean);
+var
+  I: Int;
+begin
+  for I := 0 to Length(FFolds) - 1 do
+    SetFolded(FFolds[I].StartLine, AFolded);
+end;
+
+function TCodeEditor.FoldAt(ALine: Int): Int;
+var
+  I: Int;
+begin
+  Result := -1;
+  for I := 0 to Length(FFolds) - 1 do
+    if (FFolds[I].StartLine <= ALine) and (ALine <= FFolds[I].EndLine) then
+      if (Result < 0) or (FFolds[I].EndLine - FFolds[I].StartLine <
+        FFolds[Result].EndLine - FFolds[Result].StartLine) then
+        Result := I;
+end;
+
+{ Unfold every folded region that hides ALine. }
+procedure TCodeEditor.RevealLine(ALine: Int);
+var
+  I: Int;
+  Changed_: Boolean;
+begin
+  Changed_ := False;
+  for I := 0 to Length(FFolds) - 1 do
+    if (FFolds[I].StartLine < ALine) and (ALine <= FFolds[I].EndLine) and
+      (FFolded.IndexOf(FFolds[I].StartLine) >= 0) then
+    begin
+      FFolded.Delete(FFolded.IndexOf(FFolds[I].StartLine));
+      Changed_ := True;
+    end;
+  if Changed_ then
+    RowsChanged();
+end;
+
+{ Regions move with the lines an edit adds or removes above them; a
+  folded region the edit reaches into unfolds. }
+procedure TCodeEditor.ShiftFolds(const AChange: TTextChange);
+var
+  I, Delta, First, Last: Int;
+  Moved: TList<Int>;
+
+  function Shifted(ALine: Int): Int;
+  begin
+    if ALine > Last then
+      Result := ALine + Delta
+    else if ALine > First then
+      Result := MaxI(First, MinI(Int32(ALine), Int32(AChange.NewEnd.Line)))
+    else
+      Result := ALine;
+  end;
+
+begin
+  if AChange.Reset then
+  begin
+    SetLength(FFolds, 0);
+    FFolded.Clear();
+    RowsChanged();
+    Exit;
+  end;
+  First := AChange.Start.Line;
+  Last := AChange.OldEnd.Line;
+  Delta := AChange.NewEnd.Line - AChange.OldEnd.Line;
+  Moved := TList<Int>.Create();
+  for I := 0 to FFolded.Count - 1 do
+    if FFolded[I] <= First then
+    begin
+      { Folded above the edit: it stays, unless the edit is in its hidden
+        lines. }
+      if (FoldStartingAt(FFolded[I]) < 0) or (FFolds[FoldStartingAt(FFolded[I])].EndLine < First) or
+        (FFolded[I] = First) and (Last = First) then
+        Moved.Add(FFolded[I]);
+    end
+    else if FFolded[I] > Last then
+      Moved.Add(FFolded[I] + Delta);
+  for I := 0 to Length(FFolds) - 1 do
+  begin
+    FFolds[I].StartLine := Shifted(FFolds[I].StartLine);
+    FFolds[I].EndLine := Shifted(FFolds[I].EndLine);
+  end;
+  FFolded := Moved;
+  if Delta <> 0 then
+    RowsChanged()
+  else
+    FRowsValid := False;
+end;
+
+function TCodeEditor.FoldColumnWidth(): Float32;
+begin
+  if Length(FFolds) > 0 then
+    Result := FoldColumn
+  else
+    Result := 0;
+end;
+
+function TCodeEditor.FoldMarkerX(): Float32;
+begin
+  Result := GutterWidth() - FoldColumn / 2 - 1;
+end;
+
+{ A triangle in the fold column: pointing right when folded, down when
+  not. }
+procedure TCodeEditor.PaintFoldMarker(ACanvas: ICanvas; AY: Float32; AFolded: Boolean);
+var
+  P: TPath;
+  X, Y: Float32;
+begin
+  X := FoldMarkerX();
+  Y := AY + LineHeight() / 2;
+  P := TPath.Create();
+  if AFolded then
+  begin
+    P.MoveTo(X - 2, Y - 4);
+    P.LineTo(X + 3, Y);
+    P.LineTo(X - 2, Y + 4);
+  end
+  else
+  begin
+    P.MoveTo(X - 4, Y - 2);
+    P.LineTo(X + 4, Y - 2);
+    P.LineTo(X, Y + 3);
+  end;
+  P.Close();
+  ACanvas.FillPath(P, PaintSolid(Theme().Color(crTextSecondary)), frNonZero);
+end;
+
 { The scroll thumbs; empty when the text fits that way. }
 function TCodeEditor.VThumbRect(): TRectF;
 var
@@ -1692,7 +2030,7 @@ var
 begin
   if Bounds.Height <= 0 then
     Exit;
-  Top := FCaret.Line * LineHeight();
+  Top := RowOfLine(FCaret.Line) * LineHeight();
   if Top < FScroll.Y then
     FScroll.Y := Top
   else if Top + LineHeight() > FScroll.Y + Bounds.Height then
@@ -1736,6 +2074,9 @@ var
   A, B: TCodePos;
   Dark: Boolean;
   Body, VThumb, HThumb, PairBox: TRectF;
+  Row: Int;
+  Folded: Boolean;
+  Dots: TTextLine;
 begin
   T := Theme();
   Dark := T.Dark;
@@ -1744,13 +2085,15 @@ begin
   ACanvas.FillRect(RectF(0, 0, GW, Bounds.Height), PaintSolid(T.Color(crWindow)));
   ACanvas.FillRect(RectF(GW - 1, 0, 1, Bounds.Height), PaintSolid(T.Color(crBorder)));
   First := FloorI(FScroll.Y / LineHeight());
-  Last := MinI(Int32(FDoc.LineCount() - 1), Int32(First + FloorI(Bounds.Height / LineHeight()) + 1));
+  Last := MinI(Int32(RowCount() - 1), Int32(First + FloorI(Bounds.Height / LineHeight()) + 1));
   A := SelStart();
   B := SelEnd();
   Body := RectF(GW, 0, Bounds.Width - GW, Bounds.Height);
-  for I := First to Last do
+  for Row := First to Last do
   begin
-    Y := I * LineHeight() - FScroll.Y;
+    { Rows, not lines: a folded region's hidden lines have none. }
+    I := LineOfRow(Row);
+    Y := Row * LineHeight() - FScroll.Y;
     L := LineLayout(I);
     Base := Y + (LineHeight() - L.Height()) / 2;
     { Current-line highlight and line number. }
@@ -1767,9 +2110,16 @@ begin
     end;
     Num := TTextLine.Create(T.Font(tsMonospace), IntToStr(I + 1));
     if I = FCaret.Line then
-      Num.DrawAt(ACanvas, PointF(GW - GutterPadding - Num.Width(), Base), PaintSolid(T.Color(crText)))
+      Num.DrawAt(ACanvas, PointF(GW - FoldColumnWidth() - GutterPadding - Num.Width(), Base), PaintSolid(T.Color(crText)))
     else
-      Num.DrawAt(ACanvas, PointF(GW - GutterPadding - Num.Width(), Base), PaintSolid(T.Color(crTextSecondary)));
+      Num.DrawAt(ACanvas, PointF(GW - FoldColumnWidth() - GutterPadding - Num.Width(), Base),
+        PaintSolid(T.Color(crTextSecondary)));
+    Folded := False;
+    if FoldStartingAt(I) >= 0 then
+    begin
+      Folded := (FFolded.IndexOf(I) >= 0);
+      PaintFoldMarker(ACanvas, Y, Folded);
+    end;
     ACanvas.Save();
     ACanvas.ClipRect(Body);
     { Marks, under the selection. }
@@ -1818,6 +2168,15 @@ begin
       for K := 0 to Length(Spans) - 1 do
         L.DrawRange(ACanvas, PointF(TextLeft(), Base + L.Ascent()), Spans[K].Start,
           Spans[K].Start + Spans[K].Length, PaintSolid(TokenColour(Spans[K].Kind, Dark)));
+    end;
+    { A folded region's placeholder, after its first line's text. }
+    if Folded then
+    begin
+      Dots := TTextLine.Create(T.Font(tsMonospace), '...');
+      PairBox := RectF(Round(TextLeft() + L.Width() + 6), Round(Y + 2), Round(Dots.Width() + 8),
+        Round(LineHeight() - 4));
+      ACanvas.FillRoundRect(PairBox, TCornerRadii.Uniform(3), PaintSolid(T.Color(crControlPressed)));
+      Dots.DrawAt(ACanvas, PointF(PairBox.Left + 4, Base), PaintSolid(T.Color(crTextSecondary)));
     end;
     { Problems: under the text. }
     for K := 0 to Length(FProblems) - 1 do
@@ -1951,7 +2310,19 @@ begin
   P := PosAt(E.Position);
   if E.Position.X < GutterWidth() then
   begin
+    { The fold column folds and unfolds; the rest is the client's. }
+    if (E.Position.X >= GutterWidth() - FoldColumnWidth()) and (FoldStartingAt(P.Line) >= 0) then
+    begin
+      SetFolded(P.Line, not IsFolded(P.Line));
+      Exit(True);
+    end;
     GutterClicked.Emit(P.Line);
+    Exit(True);
+  end;
+  { A click on a folded region's placeholder unfolds it. }
+  if IsFolded(P.Line) and (E.Position.X > TextLeft() + LineLayout(P.Line).Width() + 4) then
+  begin
+    SetFolded(P.Line, False);
     Exit(True);
   end;
   if E.ClickCount >= 3 then
@@ -2133,13 +2504,17 @@ begin
           Page := MaxI(1, FloorI(Bounds.Height / LineHeight()) - 1);
         if (E.Key = kcUp) or (E.Key = kcPageUp) then
           Page := -Page;
-        P.Line := FCaret.Line + Page;
+        { By rows: a folded region's hidden lines are stepped over. }
+        P.Line := RowOfLine(FCaret.Line) + Page;
         if P.Line < 0 then
           P := CodePos(0, 0)
-        else if P.Line >= FDoc.LineCount() then
+        else if P.Line >= RowCount() then
           P := CodePos(FDoc.LineCount() - 1, Length(FDoc.Line(FDoc.LineCount() - 1)))
         else
+        begin
+          P.Line := LineOfRow(P.Line);
           P.Col := LineLayout(P.Line).HitTest(FPreferredX);
+        end;
         MoveCaret(P, Shift, True);
       end;
     kcHome:
@@ -2272,7 +2647,7 @@ end;
 
 function TCodeEditor.TextInputCaret(out ARect: TRectF): Boolean;
 begin
-  ARect := RectF(TextLeft() + XOf(FCaret), FCaret.Line * LineHeight() - FScroll.Y, 2, LineHeight());
+  ARect := RectF(TextLeft() + XOf(FCaret), RowOfLine(FCaret.Line) * LineHeight() - FScroll.Y, 2, LineHeight());
   Result := not FReadOnly;
 end;
 

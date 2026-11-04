@@ -54,6 +54,11 @@ type
     procedure TestPairMarks;
     procedure TestPairMarksLookUnlikeTheSelection;
     procedure TestErrorStripe;
+    procedure TestFoldingRows;
+    procedure TestFoldingCaret;
+    procedure TestFoldingFollowsEdits;
+    procedure TestFoldingGutterClick;
+    procedure TestGoldenCodeEditorFolding;
     procedure TestOtherViewsCaretFollowsEdits;
     procedure TestUndoInEitherView;
   end;
@@ -730,6 +735,128 @@ begin
   D.ClickAt(PointF(X, Found + 1));
   AssertEquals('a click goes to the problem', 150, FEd.Caret.Line);
   AssertEquals(2, FEd.Caret.Col);
+end;
+
+function Numbered(ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := 'l0';
+  for I := 1 to ACount - 1 do
+    Result := Result + #10 + 'l' + IntToStr(I);
+end;
+
+function Folds(const A: array of Int): TFoldRegions;
+var
+  I: Int;
+begin
+  SetLength(Result, Length(A) div 2);
+  for I := 0 to Length(Result) - 1 do
+    Result[I] := FoldRegion(A[2 * I], A[2 * I + 1]);
+end;
+
+{ A folded region shows its first line; its other lines take no row. }
+procedure TCodeEditTests.TestFoldingRows;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := Numbered(10);
+  FEd.SetFoldRegions(Folds([2, 5, 3, 4, 7, 9]));
+  AssertEquals(3, FEd.FoldRegionCount());
+  AssertEquals('all shown', 10, FEd.RowCount());
+  FEd.SetFolded(2, True);
+  AssertEquals('lines 3 to 5 hidden', 7, FEd.RowCount());
+  AssertEquals(6, FEd.LineOfRow(3));
+  AssertEquals('a hidden line is on its fold''s row', 2, FEd.RowOfLine(4));
+  FEd.SetFolded(3, True);
+  AssertEquals('a fold inside a folded one changes nothing', 7, FEd.RowCount());
+  FEd.SetFolded(2, False);
+  AssertEquals('the inner one stays folded', 9, FEd.RowCount());
+  FEd.FoldAll(True);
+  AssertEquals('all folded', 5, FEd.RowCount());
+  FEd.FoldAll(False);
+  AssertEquals(10, FEd.RowCount());
+  AssertEquals('the innermost region holding a line', 1, FEd.FoldAt(4));
+  AssertEquals(-1, FEd.FoldAt(6));
+  D.RunFrames(1);
+end;
+
+procedure TCodeEditTests.TestFoldingCaret;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := Numbered(10);
+  FEd.SetFoldRegions(Folds([2, 5, 3, 4]));
+  FEd.SetFolded(2, True);
+  FEd.SetCaret(2, 1);
+  D.PressKey(kcDown, []);
+  AssertEquals('Down steps over the folded lines', 6, FEd.Caret.Line);
+  D.PressKey(kcUp, []);
+  AssertEquals(2, FEd.Caret.Line);
+  FEd.SetFolded(3, True);
+  FEd.SetCaret(4, 0);
+  AssertFalse('a caret in a hidden line unfolds around it', FEd.IsFolded(2));
+  AssertFalse(FEd.IsFolded(3));
+  AssertEquals(10, FEd.RowCount());
+end;
+
+procedure TCodeEditTests.TestFoldingFollowsEdits;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := Numbered(10);
+  FEd.SetFoldRegions(Folds([2, 5, 7, 9]));
+  FEd.SetFolded(2, True);
+  FEd.SetFolded(7, True);
+  FEd.SetCaret(0, 0);
+  FEd.InsertText('new' + #10);
+  AssertTrue('a line above moves the fold down', FEd.IsFolded(3));
+  AssertEquals(3, FEd.FoldRegionAt(0).StartLine);
+  AssertEquals(6, FEd.FoldRegionAt(0).EndLine);
+  AssertEquals(11 - 3 - 2, FEd.RowCount());
+  FEd.Text := 'other';
+  AssertEquals('new text: no folds', 0, FEd.FoldRegionCount());
+  AssertEquals(1, FEd.RowCount());
+end;
+
+procedure TCodeEditTests.TestFoldingGutterClick;
+var
+  D: TTestDriver;
+  B: TRectF;
+  Clicked: Int;
+begin
+  D := NewDriver();
+  FEd.Text := Numbered(10);
+  FEd.SetFoldRegions(Folds([2, 5]));
+  Clicked := -1;
+  FEd.GutterClicked.Connect(procedure (ALine: Int) begin Clicked := ALine; end);
+  D.RunFrames(1);
+  B := FEd.WindowBounds();
+  D.ClickAt(PointF(B.Left + FEd.FoldMarkerX(), B.Top + FEd.LineHeight() * 2.5));
+  AssertTrue('the marker folds', FEd.IsFolded(2));
+  AssertEquals('and is not a gutter click', -1, Clicked);
+  D.ClickAt(PointF(B.Left + FEd.FoldMarkerX(), B.Top + FEd.LineHeight() * 2.5));
+  AssertFalse('and unfolds', FEd.IsFolded(2));
+  D.ClickAt(PointF(B.Left + 4, B.Top + FEd.LineHeight() * 2.5));
+  AssertEquals('the line numbers are still a gutter click', 2, Clicked);
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorFolding;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  FEd.SetFoldRegions(Folds([2, 3, 4, 7, 5, 7]));
+  FEd.SetFolded(2, True);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-folding', Msg);
+  AssertTrue(Msg, Ok);
 end;
 
 { TTextDocumentTests }
