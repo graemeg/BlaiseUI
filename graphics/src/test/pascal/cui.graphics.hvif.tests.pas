@@ -37,6 +37,7 @@ type
     procedure TestColourMapRecolours;
     procedure TestStrokeRenders;
     procedure TestLinearGradientRenders;
+    procedure TestAssignTakesTheOthersShapes;
   end;
 
 implementation
@@ -163,6 +164,22 @@ begin
   AssertEquals(32.0, S.Transform.D, 0.0);
   AssertEquals(0.0, S.Transform.E, 0.0);
   AssertEquals(1.5, S.Transform.F, 0.0);
+end;
+
+{ An icon object takes another's styles, paths and shapes: one shared
+  object can follow a light or dark variant. }
+procedure THvifTests.TestAssignTakesTheOthersShapes;
+var
+  Light, Dark: THvifIcon;
+begin
+  Light := THvifIcon.Parse(Icon(1, RedStyle(), 1, SquarePath(C0, C0, C64, C64), 1,
+    B([10, 0, 1, 0, 0])));
+  Dark := THvifIcon.Parse(Icon(2, B([1, 255, 0, 0, 255,  1, 0, 0, 255, 255]), 0, B([]), 0, B([])));
+  Light.Assign(Dark);
+  AssertEquals(2, Light.StyleCount());
+  AssertEquals(0, Light.PathCount());
+  AssertEquals(0, Light.ShapeCount());
+  AssertEquals('#0000ffff', Light.Style(1).Color.ToHex());
 end;
 
 procedure THvifTests.TestSolidStyles;

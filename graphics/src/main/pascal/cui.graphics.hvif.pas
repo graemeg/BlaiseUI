@@ -108,6 +108,9 @@ type
   public
     { Raises EHvifError for anything that is not a well-formed icon. }
     static function Parse(const AData: TBytes): THvifIcon;
+    { Take ASource's styles, paths and shapes, so every holder of this
+      object draws ASource from now on (a theme's variant of an icon). }
+    procedure Assign(ASource: THvifIcon);
     function StyleCount(): Int;
     function PathCount(): Int;
     function ShapeCount(): Int;
@@ -497,6 +500,13 @@ begin
   ParseStyles(R, Result, R.ReadByte());
   ParsePaths(R, Result, R.ReadByte());
   ParseShapes(R, Result, R.ReadByte());
+end;
+
+procedure THvifIcon.Assign(ASource: THvifIcon);
+begin
+  FStyles := ASource.FStyles;
+  FPaths := ASource.FPaths;
+  FShapes := ASource.FShapes;
 end;
 
 function THvifIcon.StyleCount(): Int;
