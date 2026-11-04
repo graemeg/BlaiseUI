@@ -31,6 +31,7 @@ type
     procedure TestMessageDialogEnterAndEscape;
     procedure TestMessageDialogButtonsAndSemantics;
     procedure TestInputQuery;
+    procedure TestApplyKeepsTheDialogOpen;
     procedure TestFileDialogNavigatesAndFilters;
     procedure TestColourConversions;
     procedure TestColourDialog;
@@ -100,6 +101,33 @@ begin
   AssertTrue('text is a label', D.Exists(srLabel, 'This cannot be undone.'));
   D.Click(srButton, 'No');
   AssertTrue('No', R = drNo);
+end;
+
+procedure TDialogTests.TestApplyKeepsTheDialogOpen;
+var
+  D: TTestDriver;
+  Dlg: TDialog;
+  Results: string;
+begin
+  D := NewDriver();
+  Results := '';
+  Dlg := TDialog.Create('Settings');
+  Dlg.AddButton('Cancel', drCancel);
+  Dlg.AddButton('Apply', drApply);
+  Dlg.AddButton('OK', drOK, True);
+  Dlg.OnResult := procedure (AResult: TDialogResult)
+    begin
+      if AResult = drApply then Results := Results + 'apply;' else if AResult = drOK then Results := Results + 'ok;';
+    end;
+  Dlg.ShowIn(FWin);
+  D.RunFrames(1);
+  D.Click(srButton, 'Apply');
+  AssertEquals('apply;', Results);
+  AssertEquals('still open', 1, FWin.PopupCount());
+  D.Click(srButton, 'Apply');
+  D.Click(srButton, 'OK');
+  AssertEquals('apply;apply;ok;', Results);
+  AssertEquals(0, FWin.PopupCount());
 end;
 
 procedure TDialogTests.TestInputQuery;

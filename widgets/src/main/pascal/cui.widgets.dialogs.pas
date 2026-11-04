@@ -29,7 +29,8 @@ uses
   cui.widgets.basic, cui.widgets.edit, cui.widgets.controls, cui.widgets.views;
 
 type
-  TDialogResult = (drNone, drOK, drCancel, drYes, drNo);
+  { drApply (an Apply button) is reported without closing the dialog. }
+  TDialogResult = (drNone, drOK, drCancel, drYes, drNo, drApply);
   TDialogButton = (dbOK, dbCancel, dbYes, dbNo);
   TDialogButtons = set of TDialogButton;
 
@@ -247,6 +248,12 @@ var
 begin
   { Closing drops the window's reference, which may be the last one. }
   Keep := Self;
+  if AResult = drApply then
+  begin
+    if Accept() and Assigned(FOnResult) then
+      FOnResult(drApply);
+    Exit;
+  end;
   if ((AResult = drOK) or (AResult = drYes)) and not Accept() then
     Exit;
   FResult := AResult;
