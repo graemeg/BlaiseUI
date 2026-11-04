@@ -28,6 +28,7 @@ type
     FButton: TButton;
     function NewDriver(): TTestDriver;
   published
+    procedure TestWindowKnowsItsApplication;
     procedure TestMessageDialogEnterAndEscape;
     procedure TestMessageDialogButtonsAndSemantics;
     procedure TestInputQuery;
@@ -54,6 +55,15 @@ begin
   FWin.SetRoot(Box);
   Result := TTestDriver.Create(FWin, FPlatform);
   Result.Show();
+end;
+
+{ A window reaches its application, and so every other window (to
+  repaint them all after a theme change, say). }
+procedure TDialogTests.TestWindowKnowsItsApplication;
+begin
+  NewDriver();
+  AssertTrue(FWin.Application = FApp);
+  AssertTrue(FApp.Window(FApp.WindowCount() - 1) = FWin);
 end;
 
 procedure TDialogTests.TestMessageDialogEnterAndEscape;

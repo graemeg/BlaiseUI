@@ -308,6 +308,8 @@ type
     property ScaleFactor: Float32 read FScale;
     property Size: TSizeF read FSize;
     property PlatformWindow: IPlatformWindow read FPlatformWindow;
+    { The application the window belongs to (and so its other windows). }
+    property Application: TApplication read FApp;
     { The title bar text; the accessible name of the window. }
     property Title: string read FTitle write SetTitle;
     property IsClosed: Boolean read FClosed;
