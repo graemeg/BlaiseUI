@@ -97,6 +97,7 @@ type
     FExpanded: Boolean;
     FData: TObject;
     FIcon: THvifIcon;
+    FDetail: string;
     FMayHaveChildren: Boolean;
   public
     constructor Create(const AText: string);
@@ -114,6 +115,9 @@ type
     property Data: TObject read FData write FData;
     { Drawn at 16 x 16 before the text. }
     property Icon: THvifIcon read FIcon write FIcon;
+    { Shown after the text in the secondary colour (a signature after a
+      name); screen readers get it as the item's description. }
+    property Detail: string read FDetail write FDetail;
     { Show an expander before the children exist; TTreeView.Expanding is
       emitted on the first expansion so the owner can add them. }
     property MayHaveChildren: Boolean read FMayHaveChildren write FMayHaveChildren;
@@ -491,6 +495,17 @@ begin
 end;
 
 { Room for an item's icon before its text. }
+const
+  { Between a tree item's text and its detail. }
+  DetailGap = 8;
+
+function DetailSpace(AFont: TFont; AItem: TTreeItem): Float32;
+begin
+  Result := 0;
+  if AItem.Detail <> '' then
+    Result := DetailGap + TTextLine.Create(AFont, AItem.Detail).Width();
+end;
+
 function IconSpace(AItem: TTreeItem): Float32;
 begin
   if AItem.Icon <> nil then
@@ -1303,7 +1318,8 @@ begin
     begin
       It := FRows[I];
       FContentWidth := MaxF(FContentWidth,
-        4 + It.Depth() * Indent + 16 + IconSpace(It) + TTextLine.Create(F, It.FText).Width() + 8);
+        4 + It.Depth() * Indent + 16 + IconSpace(It) + TTextLine.Create(F, It.FText).Width() +
+        DetailSpace(F, It) + 8);
     end;
   end;
   Result := FContentWidth;
@@ -1328,6 +1344,14 @@ begin
     It.FIcon.Draw(ACanvas, RectF(X + 16, CY - 8, 16, 16));
   L := TTextLine.Create(T.Font(tsBody), It.FText);
   L.DrawAt(ACanvas, PointF(X + 16 + IconSpace(It), R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
+  if It.FDetail <> '' then
+  begin
+    if not ASelected then
+      Ink := T.Color(crTextSecondary);
+    X := X + 16 + IconSpace(It) + L.Width() + DetailGap;
+    L := TTextLine.Create(T.Font(tsBody), It.FDetail);
+    L.DrawAt(ACanvas, PointF(X, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
+  end;
 end;
 
 function TTreeView.RowRole(): TSemanticRole;
@@ -1349,6 +1373,8 @@ begin
     ANode.Actions := ANode.Actions + [saExpand, saCollapse];
   end;
   ANode.Description := 'level ' + IntToStr(It.Depth() + 1);
+  if It.FDetail <> '' then
+    ANode.Description := It.FDetail + ', ' + ANode.Description;
 end;
 
 function TTreeView.RowClicked(ARow: Int; AX: Float32): Boolean;

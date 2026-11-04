@@ -69,6 +69,7 @@ type
     procedure TestTreeLazyChildrenLoadOnExpand;
     procedure TestTreeLazyItemWithoutChildren;
     procedure TestTreeItemIcon;
+    procedure TestTreeItemDetail;
     procedure TestToolButtonIcon;
     procedure TestToolButtonDropDown;
     procedure TestToolButtonIconAndText;
@@ -701,6 +702,38 @@ begin
   Shot := D.Screenshot();
   { The icon sits after the expander column: 4 + 16 from the row's left. }
   AssertEquals('#ff0000ff', Shot.GetColor(Trunc(B.Left + 4 + 16 + 8), Trunc(B.Top + B.Height / 2)).ToHex());
+end;
+
+{ A detail after the text in the secondary colour (a signature after a
+  name), described to screen readers too. }
+procedure TViewsTests.TestTreeItemDetail;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  Tree: TTreeView;
+  It: TTreeItem;
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Detail', 260, 90);
+  Tree := TTreeView.Create(nil);
+  Tree.AccessibleName := 'Structure';
+  It := Tree.AddRoot('TShape');
+  It.Expanded := True;
+  It.Add('Area').Detail := '(): Float64';
+  It.Add('Name');
+  Tree.ItemsChanged();
+  W.SetRoot(Tree);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  D.RunFrames(1);
+  AssertEquals('the name is the text', 'Area', D.Find(srTreeItem, 'Area').Name);
+  AssertEquals('the detail in its description', '(): Float64, level 2', D.Find(srTreeItem, 'Area').Description);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'tree-detail', Msg);
+  AssertTrue(Msg, Ok);
 end;
 
 procedure TViewsTests.TestToolButtonIcon;
