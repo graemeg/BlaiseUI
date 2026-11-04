@@ -134,6 +134,10 @@ type
     procedure PaintMenuItem(ACanvas: ICanvas; const R: TRectF; const AItem: TMenuRowPaint); virtual;
     { The frame of a popup: menus, combo box lists, dialogs. }
     procedure PaintPopupFrame(ACanvas: ICanvas; const R: TRectF); virtual;
+    { The soft drop shadow under a popup (menu, list, tooltip, dialog) whose
+      rectangle is R; it reaches past R, so it is painted before the
+      popup's clip. }
+    procedure PaintPopupShadow(ACanvas: ICanvas; const R: TRectF; ARadius: Float32); virtual;
     procedure PaintTooltip(ACanvas: ICanvas; const R: TRectF; ALabel: TTextLine); virtual;
     { The page area under a row of tabs. }
     procedure PaintTabPane(ACanvas: ICanvas; const APane: TRectF); virtual;
@@ -652,15 +656,19 @@ var
   Radius: Float32;
 begin
   Radius := Metric(mtCornerRadius);
-  ACanvas.DrawBoxShadow(R, TCornerRadii.Uniform(Radius), Color(crShadow), 12, 0, PointF(0, 4));
   ACanvas.FillRoundRect(R, TCornerRadii.Uniform(Radius), PaintSolid(Color(crSurfaceRaised)));
   ACanvas.StrokeRoundRect(R.Inflate(-0.5, -0.5), TCornerRadii.Uniform(Radius - 0.5),
     PaintSolid(Color(crBorder)), StrokeStyle(1));
 end;
 
+{ Faint and wide, a little below the popup, as macOS draws them. }
+procedure TTheme.PaintPopupShadow(ACanvas: ICanvas; const R: TRectF; ARadius: Float32);
+begin
+  ACanvas.DrawBoxShadow(R, TCornerRadii.Uniform(ARadius), Color(crShadow), 12, 0, PointF(0, 4));
+end;
+
 procedure TTheme.PaintTooltip(ACanvas: ICanvas; const R: TRectF; ALabel: TTextLine);
 begin
-  ACanvas.DrawBoxShadow(R, TCornerRadii.Uniform(4), Color(crShadow), 6, 0, PointF(0, 2));
   ACanvas.FillRoundRect(R, TCornerRadii.Uniform(4), PaintSolid(Color(crText)));
   ALabel.DrawAt(ACanvas, PointF(R.Left + 8, R.Top + 4), PaintSolid(Color(crWindow)));
 end;

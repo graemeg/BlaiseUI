@@ -55,6 +55,7 @@ type
       AStates: TWidgetStates); override;
     procedure PaintMenuItem(ACanvas: ICanvas; const R: TRectF; const AItem: TMenuRowPaint); override;
     procedure PaintPopupFrame(ACanvas: ICanvas; const R: TRectF); override;
+    procedure PaintPopupShadow(ACanvas: ICanvas; const R: TRectF; ARadius: Float32); override;
     procedure PaintTooltip(ACanvas: ICanvas; const R: TRectF; ALabel: TTextLine); override;
     procedure PaintTab(ACanvas: ICanvas; const R: TRectF; ASelected: Boolean; AStates: TWidgetStates;
       ALabel: TTextLine; APadding: Float32); override;
@@ -341,6 +342,11 @@ begin
   Radius := Metric(mtCornerRadius);
   ACanvas.FillRoundRect(R, TCornerRadii.Uniform(Radius), PaintSolid(Color(crSurfaceRaised)));
   StrokeBorder(ACanvas, R, Radius, 2, Color(crBorderStrong));
+end;
+
+{ Borders, not shadows, separate the layers. }
+procedure THighContrastTheme.PaintPopupShadow(ACanvas: ICanvas; const R: TRectF; ARadius: Float32);
+begin
 end;
 
 { The window colour with a border, rather than the inverted text colour. }

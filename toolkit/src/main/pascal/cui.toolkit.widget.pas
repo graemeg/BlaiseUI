@@ -75,6 +75,9 @@ type
     procedure ArrangeContent(const ABounds: TRectF); virtual;
     procedure Paint(ACanvas: ICanvas); virtual;
     procedure PaintOverlay(ACanvas: ICanvas); virtual;
+    { Painted before the widget's clip, so it may reach outside its bounds
+      (a popup's drop shadow); InkBounds must cover what it paints. }
+    procedure PaintShadow(ACanvas: ICanvas); virtual;
     { Input, in local coordinates; return True when handled. }
     function PointerDown(const E: TPointerEvent): Boolean; virtual;
     function PointerMove(const E: TPointerEvent): Boolean; virtual;
@@ -164,6 +167,7 @@ type
     [Weak] FPreviousFocus: TWidget;
   protected
     procedure Paint(ACanvas: ICanvas); override;
+    procedure PaintShadow(ACanvas: ICanvas); override;
     function KeyDown(const E: TKeyEvent): Boolean; override;
   public
     { Fired after the popup is removed from its window. }
@@ -187,6 +191,7 @@ type
   protected
     function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
     procedure Paint(ACanvas: ICanvas); override;
+    procedure PaintShadow(ACanvas: ICanvas); override;
     procedure Describe(ANode: TSemanticNode); override;
   public
     constructor Create(const AText: string);
@@ -744,6 +749,10 @@ procedure TWidget.PaintOverlay(ACanvas: ICanvas);
 begin
 end;
 
+procedure TWidget.PaintShadow(ACanvas: ICanvas);
+begin
+end;
+
 function TWidget.PointerDown(const E: TPointerEvent): Boolean;
 begin
   Result := False;
@@ -925,6 +934,11 @@ begin
   Theme().PaintPopupFrame(ACanvas, LocalRect());
 end;
 
+procedure TPopup.PaintShadow(ACanvas: ICanvas);
+begin
+  Theme().PaintPopupShadow(ACanvas, LocalRect(), Theme().Metric(mtCornerRadius));
+end;
+
 function TPopup.KeyDown(const E: TKeyEvent): Boolean;
 begin
   if E.Key = kcEscape then
@@ -977,6 +991,11 @@ end;
 procedure TTooltipPopup.Paint(ACanvas: ICanvas);
 begin
   Theme().PaintTooltip(ACanvas, LocalRect(), FLine);
+end;
+
+procedure TTooltipPopup.PaintShadow(ACanvas: ICanvas);
+begin
+  Theme().PaintPopupShadow(ACanvas, LocalRect(), 4);
 end;
 
 procedure TTooltipPopup.Describe(ANode: TSemanticNode);
@@ -1111,6 +1130,8 @@ begin
     Exit;
   C.Save();
   C.Translate(W.FBounds.Left, W.FBounds.Top);
+  if W.InkBounds().IntersectsWith(ADamage) then
+    W.PaintShadow(C);
   if wfClipChildren in W.FFlags then
     C.ClipRect(W.LocalRect());
   if W.InkBounds().IntersectsWith(ADamage) then
