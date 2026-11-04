@@ -53,6 +53,7 @@ type
     procedure TestTwoViewsShareADocument;
     procedure TestPairMarks;
     procedure TestPairMarksLookUnlikeTheSelection;
+    procedure TestErrorStripe;
     procedure TestOtherViewsCaretFollowsEdits;
     procedure TestUndoInEitherView;
   end;
@@ -689,6 +690,46 @@ begin
   end;
   AssertTrue('the pair is filled with the pressed-control grey', Fill > 10);
   AssertEquals('nothing looks selected', 0, Sel);
+end;
+
+{ Problems are marked on a stripe at the right edge, by line, over the
+  whole document; clicking a mark goes to its problem. }
+procedure TCodeEditTests.TestErrorStripe;
+var
+  D: TTestDriver;
+  Text: string;
+  I, Y, X, Found: Int;
+  P: TCodeProblems;
+  B: TRectF;
+  Shot: TPixelBuffer;
+  Red: string;
+begin
+  D := NewDriver();
+  Text := 'line 0';
+  for I := 1 to 199 do
+    Text := Text + #10 + 'line ' + IntToStr(I);
+  FEd.Text := Text;
+  FEd.SetCaret(0, 0);
+  SetLength(P, 1);
+  P[0] := CodeProblem(150, 2, 3, TColor.FromHex('#ff0000'), 'Expected ;');
+  FEd.SetProblems(P);
+  D.RunFrames(1);
+  B := FEd.WindowBounds();
+  Shot := D.Screenshot();
+  Red := TColor.FromHex('#ff0000').ToHex();
+  X := Trunc(B.Right()) - 5;
+  Found := -1;
+  for Y := Trunc(B.Top) to Trunc(B.Bottom()) - 1 do
+    if (Found < 0) and (Shot.GetColor(X, Y).ToHex() = Red) then
+      Found := Y;
+  AssertTrue('a mark on the stripe', Found >= 0);
+  AssertTrue('three quarters of the way down: ' + IntToStr(Found),
+    Abs(Found - (B.Top + B.Height * 0.75)) < 12);
+  AssertEquals('the mark is found there', 0, FEd.StripeMarkAt(PointF(X - B.Left, Found + 1 - B.Top)));
+  AssertEquals('and not elsewhere', -1, FEd.StripeMarkAt(PointF(X - B.Left, B.Height / 4)));
+  D.ClickAt(PointF(X, Found + 1));
+  AssertEquals('a click goes to the problem', 150, FEd.Caret.Line);
+  AssertEquals(2, FEd.Caret.Col);
 end;
 
 { TTextDocumentTests }

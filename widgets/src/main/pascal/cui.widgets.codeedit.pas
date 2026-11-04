@@ -231,6 +231,7 @@ type
     function TextWidth(): Float32;
     function WidestLine(): Float32;
     function VBarRect(): TRectF;
+    function StripeMarkTop(ALine: Int): Float32;
     function VThumbRect(): TRectF;
     function HBarRect(): TRectF;
     function HThumbRect(): TRectF;
@@ -290,6 +291,10 @@ type
     procedure ClearProblems();
     function ProblemCount(): Int;
     function Problem(AIndex: Int): TCodeProblem;
+    { The error stripe: the problem whose mark on the stripe at the right
+      edge is under APoint (widget coordinates), or -1.  Marks stand at
+      their line's place in the whole document. }
+    function StripeMarkAt(const APoint: TPointF): Int;
     { The message of a problem covering APos (for a tooltip). }
     function ProblemAt(const APos: TCodePos; out AMessage: string): Boolean;
     { Replace the line decorations (any order; kept by line). }
@@ -1619,6 +1624,38 @@ begin
   Result := RectF(GutterWidth(), Bounds.Height - BarWidth - 1, W, BarWidth);
 end;
 
+const
+  StripeMarkHeight = 3;
+
+{ The top of a line's mark on the error stripe (the vertical bar's
+  column, the whole document over its height). }
+function TCodeEditor.StripeMarkTop(ALine: Int): Float32;
+var
+  B: TRectF;
+begin
+  B := VBarRect();
+  Result := Round(B.Top + (B.Height - StripeMarkHeight) * ALine / MaxI(1, Int32(FDoc.LineCount() - 1)));
+end;
+
+function TCodeEditor.StripeMarkAt(const APoint: TPointF): Int;
+var
+  B: TRectF;
+  I: Int;
+  Y: Float32;
+begin
+  Result := -1;
+  B := VBarRect();
+  if (APoint.X < B.Left) or (APoint.X >= B.Left + B.Width) then
+    Exit;
+  { A little slack around a three-pixel mark. }
+  for I := 0 to Length(FProblems) - 1 do
+  begin
+    Y := StripeMarkTop(FProblems[I].Line);
+    if (APoint.Y >= Y - 2) and (APoint.Y < Y + StripeMarkHeight + 2) then
+      Exit(I);
+  end;
+end;
+
 { The scroll thumbs; empty when the text fits that way. }
 function TCodeEditor.VThumbRect(): TRectF;
 var
@@ -1799,6 +1836,14 @@ begin
   VThumb := VThumbRect();
   if VThumb.Height > 0 then
     ACanvas.FillRoundRect(VThumb, TCornerRadii.Uniform(BarWidth / 2), PaintSolid(T.Color(crBorderStrong)));
+  { The error stripe, over the thumb so a mark under it still shows. }
+  K := 0;
+  while K < Length(FProblems) do
+  begin
+    ACanvas.FillRect(RectF(VBarRect().Left, StripeMarkTop(FProblems[K].Line), BarWidth, StripeMarkHeight),
+      PaintSolid(FProblems[K].Color));
+    K := K + 1;
+  end;
   HThumb := HThumbRect();
   if HThumb.Width > 0 then
     ACanvas.FillRoundRect(HThumb, TCornerRadii.Uniform(BarWidth / 2), PaintSolid(T.Color(crBorderStrong)));
@@ -1865,9 +1910,18 @@ function TCodeEditor.PointerDown(const E: TPointerEvent): Boolean;
 var
   P: TCodePos;
   Thumb: TRectF;
+  K: Int;
 begin
   if E.Button <> mbLeft then
     Exit(False);
+  { A mark on the error stripe goes to its problem. }
+  K := StripeMarkAt(E.Position);
+  if K >= 0 then
+  begin
+    MoveCaret(CodePos(FProblems[K].Line, FProblems[K].Col), False);
+    CentreCaret();
+    Exit(True);
+  end;
   { A thumb drags from where it was grabbed; a press in its track centres
     the thumb there. }
   Thumb := VThumbRect();
