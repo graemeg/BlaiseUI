@@ -53,6 +53,7 @@ type
     procedure TestTwoViewsShareADocument;
     procedure TestPairMarks;
     procedure TestPairMarksLookUnlikeTheSelection;
+    procedure TestUsageMarks;
     procedure TestErrorStripe;
     procedure TestHoverText;
     procedure TestProblemTooltips;
@@ -699,6 +700,38 @@ begin
   end;
   AssertTrue('the pair is filled with the pressed-control grey', Fill > 10);
   AssertEquals('nothing looks selected', 0, Sel);
+end;
+
+{ The uses of the symbol at the caret: a third set, apart from the search
+  and pair marks, painted behind the text. }
+procedure TCodeEditTests.TestUsageMarks;
+var
+  D: TTestDriver;
+  M: TCodeMarks;
+  B: TRectF;
+  Shot: TPixelBuffer;
+  Y, XIn, XOut: Int;
+begin
+  D := NewDriver();
+  FEd.Text := 'x' + #10 + '        x';
+  SetLength(M, 2);
+  M[0] := CodeMark(1, 0, 6);
+  M[1] := CodeMark(0, 0, 1);
+  FEd.SetUsageMarks(M);
+  AssertEquals(2, FEd.UsageMarkCount());
+  AssertEquals('kept in order', 0, FEd.UsageMark(0).Line);
+  AssertEquals('apart from the search marks', 0, FEd.MarkCount());
+  AssertEquals('and the pair marks', 0, FEd.PairMarkCount());
+  D.RunFrames(1);
+  B := FEd.WindowBounds();
+  Shot := D.Screenshot();
+  Y := Trunc(B.Top + FEd.LineHeight() * 1.5);
+  XIn := Trunc(B.Left + FEd.PointOf(CodePos(1, 3)).X);
+  XOut := Trunc(B.Left + FEd.PointOf(CodePos(1, 7)).X) + 2;
+  AssertTrue('painted behind the spaces',
+    Shot.GetColor(XIn, Y).ToHex() <> Shot.GetColor(XOut, Y).ToHex());
+  FEd.SetUsageMarks(nil);
+  AssertEquals(0, FEd.UsageMarkCount());
 end;
 
 { Problems are marked on a stripe at the right edge, by line, over the

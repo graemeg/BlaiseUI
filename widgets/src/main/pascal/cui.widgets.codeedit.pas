@@ -214,6 +214,7 @@ type
     FCentrePending: Boolean;
     FMarks: TCodeMarks;
     FPairMarks: TCodeMarks;
+    FUsageMarks: TCodeMarks;
     FDecorations: TLineDecorations;
     FProblems: TCodeProblems;
     FHoverText: TCodeHoverFunc;
@@ -316,6 +317,12 @@ type
     procedure SetPairMarks(const AMarks: TCodeMarks);
     function PairMarkCount(): Int;
     function PairMark(AIndex: Int): TCodeMark;
+    { Highlight the uses of the symbol at the caret (any order; kept by
+      position): a tint of the accent colour, apart from the search marks
+      and the pair. }
+    procedure SetUsageMarks(const AMarks: TCodeMarks);
+    function UsageMarkCount(): Int;
+    function UsageMark(AIndex: Int): TCodeMark;
     { Replace the problems (any order; kept by position). }
     procedure SetProblems(const AProblems: TCodeProblems);
     { A note after ALine's text (a debugger's inline values); '' removes
@@ -1521,6 +1528,38 @@ begin
   Invalidate();
 end;
 
+procedure TCodeEditor.SetUsageMarks(const AMarks: TCodeMarks);
+var
+  I, J: Int;
+  M: TCodeMark;
+begin
+  SetLength(FUsageMarks, Length(AMarks));
+  for I := 0 to Length(AMarks) - 1 do
+    FUsageMarks[I] := AMarks[I];
+  for I := 1 to Length(FUsageMarks) - 1 do
+  begin
+    M := FUsageMarks[I];
+    J := I - 1;
+    while (J >= 0) and MarkBefore(M, FUsageMarks[J]) do
+    begin
+      FUsageMarks[J + 1] := FUsageMarks[J];
+      J := J - 1;
+    end;
+    FUsageMarks[J + 1] := M;
+  end;
+  Invalidate();
+end;
+
+function TCodeEditor.UsageMarkCount(): Int;
+begin
+  Result := Length(FUsageMarks);
+end;
+
+function TCodeEditor.UsageMark(AIndex: Int): TCodeMark;
+begin
+  Result := FUsageMarks[AIndex];
+end;
+
 function TCodeEditor.PairMarkCount(): Int;
 begin
   Result := Length(FPairMarks);
@@ -2191,6 +2230,7 @@ end;
 procedure TCodeEditor.Paint(ACanvas: ICanvas);
 const
   MarkAlpha = 80;
+  UsageAlpha = 56;
 var
   T: TTheme;
   First, Last, I, K, M: Int;
@@ -2261,6 +2301,15 @@ begin
         PaintSolid(T.Color(crWarning).WithAlpha(MarkAlpha)));
       M := M + 1;
     end;
+    { The uses of the symbol at the caret. }
+    for M := 0 to Length(FUsageMarks) - 1 do
+      if FUsageMarks[M].Line = I then
+      begin
+        X0 := L.CaretX(MinI(Int32(FUsageMarks[M].Col), Int32(Length(FDoc.Line(I)))));
+        X1 := L.CaretX(MinI(Int32(FUsageMarks[M].Col + FUsageMarks[M].Length), Int32(Length(FDoc.Line(I)))));
+        ACanvas.FillRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()),
+          PaintSolid(T.Color(crAccent).WithAlpha(UsageAlpha)));
+      end;
     { A matching pair: a grey one step darker than the current line, in
       an outline, so it reads as neither the selection nor the line. }
     for M := 0 to Length(FPairMarks) - 1 do
