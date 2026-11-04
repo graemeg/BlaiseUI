@@ -53,6 +53,9 @@ type
     procedure TestRemoveTab;
     procedure TestSetTabTitle;
     procedure TestClosableTabsRequestClose;
+    procedure TestTabsThatDoNotFitScroll;
+    procedure TestMoreTabsListsEveryTab;
+    procedure TestGoldenTabOverflow;
     procedure TestRemovingTheFocusedPageKeepsFocusInTheWindow;
     procedure TestSplitterDragAndKeys;
     procedure TestSplitterCollapse;
@@ -374,6 +377,87 @@ begin
   AssertEquals('clicking close does not switch tabs', 0, FWin.Tabs.Current);
   D.Perform(srButton, 'Close List', saPress);
   AssertEquals('close requested by action', '1;0;', Asked);
+end;
+
+{ A narrow window holding a closable tab control with ten tabs, too many
+  to fit. }
+function ManyTabsDriver(out ATabs: TTabControl): TTestDriver;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  I: Int;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Tabs', 360, 120);
+  ATabs := TTabControl.Create(nil);
+  ATabs.Closable := True;
+  for I := 0 to 9 do
+    ATabs.AddTab('file' + IntToStr(I) + '.pas', TLabel.Create(nil, 'Page ' + IntToStr(I)));
+  W.SetRoot(ATabs);
+  Result := TTestDriver.Create(W, P);
+  Result.Show();
+end;
+
+procedure TViewsTests.TestTabsThatDoNotFitScroll;
+var
+  D: TTestDriver;
+  Tabs: TTabControl;
+  R, More: TRectF;
+  Left0: Float32;
+begin
+  D := ManyTabsDriver(Tabs);
+  AssertTrue('a button lists the tabs', D.Exists(srButton, 'More tabs'));
+  More := D.Find(srButton, 'More tabs').Bounds;
+  AssertTrue('at the right end', More.Right() <= 360);
+  Tabs.Current := 9;
+  D.RunFrames(1);
+  R := D.Find(srTab, 'file9.pas').Bounds;
+  AssertTrue('the current tab is scrolled into view', (R.Left >= 0) and (R.Right() <= More.Left));
+  AssertTrue('the first is scrolled out', D.Find(srTab, 'file0.pas').Bounds.Right() <= 0);
+  Tabs.Current := 0;
+  D.RunFrames(1);
+  Left0 := D.Find(srTab, 'file0.pas').Bounds.Left;
+  AssertTrue('and back', Left0 >= 0);
+  { The wheel scrolls the strip. }
+  D.Scroll(PointF(100, 16), 200);
+  D.RunFrames(1);
+  AssertTrue('scrolled by the wheel', D.Find(srTab, 'file0.pas').Bounds.Left < Left0);
+  AssertEquals('without switching tabs', 0, Tabs.Current);
+  D.Scroll(PointF(100, 16), -10000);
+  D.RunFrames(1);
+  AssertTrue('not past the first tab', Abs(D.Find(srTab, 'file0.pas').Bounds.Left - Left0) < 0.5);
+end;
+
+procedure TViewsTests.TestMoreTabsListsEveryTab;
+var
+  D: TTestDriver;
+  Tabs: TTabControl;
+  R: TRectF;
+begin
+  D := ManyTabsDriver(Tabs);
+  D.Click(srButton, 'More tabs');
+  D.RunFrames(1);
+  AssertTrue('every tab, the hidden ones too', D.Exists(srMenuItem, 'file9.pas'));
+  AssertTrue(D.Exists(srMenuItem, 'file0.pas'));
+  D.Perform(srMenuItem, 'file7.pas', saPress);
+  D.RunFrames(1);
+  AssertEquals('picking one shows it', 7, Tabs.Current);
+  R := D.Find(srTab, 'file7.pas').Bounds;
+  AssertTrue('in view', (R.Left >= 0) and (R.Right() <= D.Find(srButton, 'More tabs').Bounds.Left));
+end;
+
+procedure TViewsTests.TestGoldenTabOverflow;
+var
+  D: TTestDriver;
+  Tabs: TTabControl;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := ManyTabsDriver(Tabs);
+  Tabs.Current := 5;
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'tabs-overflow', Msg);
+  AssertTrue(Msg, Ok);
 end;
 
 { Closing the page that holds keyboard focus moves focus to the tab

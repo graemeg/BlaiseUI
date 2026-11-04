@@ -67,7 +67,10 @@ type
     procedure AddSeparator();
   end;
 
-  { Pages with a row of tabs; only the current page is visible. }
+  { Pages with a row of tabs; only the current page is visible.  When the
+    tabs do not all fit, the row scrolls (the wheel scrolls it, and the
+    current tab is always scrolled into view) and a More tabs button at
+    its end lists every tab. }
   TTabControl = class(TWidget)
   private
     FTitles: TList<string>;
@@ -76,7 +79,21 @@ type
     FLines: TList<TTextLine>;
     FClosable: Boolean;
     FHoverClose: Int;
+    { How far the tab strip is scrolled (tabs that do not all fit). }
+    FScroll: Float32;
+    { Scroll the current tab into view at the next layout. }
+    FReveal: Boolean;
     function HeaderHeight(): Float32;
+    { The tabs' total width, unscrolled. }
+    function StripWidth(): Float32;
+    function Overflows(): Boolean;
+    { Where the visible tabs end: before the More tabs button. }
+    function StripRight(): Float32;
+    function MoreRect(): TRectF;
+    procedure ClampScroll();
+    procedure RevealCurrent();
+    procedure ShowMoreTabs();
+    function PickTab(AIndex: Int): TProc;
     function TabRect(AIndex: Int): TRectF;
     function CloseRect(AIndex: Int): TRectF;
     function TabAt(const P: TPointF): Int;
@@ -92,6 +109,7 @@ type
     function PointerDown(const E: TPointerEvent): Boolean; override;
     function PointerMove(const E: TPointerEvent): Boolean; override;
     procedure PointerLeave(); override;
+    function Wheel(const E: TWheelEvent): Boolean; override;
     function KeyDown(const E: TKeyEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
@@ -167,6 +185,9 @@ type
   end;
 
 implementation
+
+uses
+  cui.widgets.menus;
 
 const
   HandleSize = 6;
@@ -348,6 +369,7 @@ const
   TabPadding = 14;
   CloseSize = 16;
   CloseGap = 4;
+  MoreWidth = 28;
 
 constructor TTabControl.Create(AParent: TWidget);
 begin
@@ -372,6 +394,7 @@ begin
   APage.Visible := FPages.Count = 1;
   if FCurrent < 0 then
     FCurrent := 0;
+  FReveal := True;
   RequestLayout();
   Invalidate();
 end;
@@ -415,6 +438,7 @@ begin
     for I := 0 to FPages.Count - 1 do
       FPages[I].Visible := I = FCurrent;
   end;
+  FReveal := True;
   RequestLayout();
   Invalidate();
   if (FCurrent <> Old) or (AIndex = Old) then
@@ -470,6 +494,7 @@ begin
   FCurrent := AValue;
   for I := 0 to FPages.Count - 1 do
     FPages[I].Visible := I = FCurrent;
+  FReveal := True;
   RequestLayout();
   Invalidate();
   CurrentChanged.Emit(FCurrent);
@@ -488,10 +513,86 @@ begin
   Extra := 0;
   if FClosable then
     Extra := CloseSize + CloseGap;
-  X := 4;
+  X := 4 - FScroll;
   for I := 0 to AIndex - 1 do
     X := X + FLines[I].Width() + 2 * TabPadding + Extra + 2;
   Result := RectF(X, 4, FLines[AIndex].Width() + 2 * TabPadding + Extra, HeaderHeight() - 4);
+end;
+
+function TTabControl.StripWidth(): Float32;
+begin
+  Result := 0;
+  if FPages.Count > 0 then
+    Result := TabRect(FPages.Count - 1).Right() + FScroll + 4;
+end;
+
+function TTabControl.Overflows(): Boolean;
+begin
+  Result := StripWidth() > Bounds.Width;
+end;
+
+function TTabControl.StripRight(): Float32;
+begin
+  Result := Bounds.Width;
+  if Overflows() then
+    Result := Bounds.Width - MoreWidth;
+end;
+
+function TTabControl.MoreRect(): TRectF;
+begin
+  Result := RectF(Bounds.Width - MoreWidth, 4, MoreWidth, HeaderHeight() - 4);
+end;
+
+procedure TTabControl.ClampScroll();
+var
+  Max: Float32;
+begin
+  Max := StripWidth() - StripRight();
+  if FScroll > Max then
+    FScroll := Max;
+  if FScroll < 0 then
+    FScroll := 0;
+end;
+
+procedure TTabControl.RevealCurrent();
+var
+  R: TRectF;
+begin
+  if (FCurrent < 0) or (FCurrent >= FPages.Count) then
+    Exit;
+  R := TabRect(FCurrent);
+  if R.Left < 4 then
+    FScroll := FScroll + R.Left - 4
+  else if R.Right() > StripRight() - 4 then
+    FScroll := FScroll + R.Right() - (StripRight() - 4);
+end;
+
+function TTabControl.PickTab(AIndex: Int): TProc;
+begin
+  Result := procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.SetCurrent(AIndex);
+    end;
+end;
+
+{ Every tab in a menu under the More tabs button, the current one checked. }
+procedure TTabControl.ShowMoreTabs();
+var
+  M: TMenu;
+  It: TMenuItem;
+  I: Int;
+  R: TRectF;
+begin
+  M := TMenu.Create();
+  for I := 0 to FTitles.Count - 1 do
+  begin
+    It := M.Add(FTitles[I], PickTab(I));
+    It.Checkable := True;
+    It.Checked := I = FCurrent;
+  end;
+  R := MoreRect();
+  ShowContextMenu(Self, M, PointF(R.Left, R.Bottom()));
 end;
 
 function TTabControl.CloseRect(AIndex: Int): TRectF;
@@ -507,7 +608,7 @@ function TTabControl.CloseAt(const P: TPointF): Int;
 var
   I: Int;
 begin
-  if FClosable then
+  if FClosable and (P.X < StripRight()) then
     for I := 0 to FPages.Count - 1 do
       if CloseRect(I).Contains(P) then
         Exit(I);
@@ -518,9 +619,10 @@ function TTabControl.TabAt(const P: TPointF): Int;
 var
   I: Int;
 begin
-  for I := 0 to FPages.Count - 1 do
-    if TabRect(I).Contains(P) then
-      Exit(I);
+  if P.X < StripRight() then
+    for I := 0 to FPages.Count - 1 do
+      if TabRect(I).Contains(P) then
+        Exit(I);
   Result := -1;
 end;
 
@@ -539,7 +641,7 @@ begin
     H := MaxF(H, S.Height);
   end;
   if FPages.Count > 0 then
-    W := MaxF(W, TabRect(FPages.Count - 1).Right() + 4);
+    W := MaxF(W, StripWidth());
   Result := SizeF(W + 2, H + HeaderHeight() + 2);
 end;
 
@@ -547,6 +649,10 @@ procedure TTabControl.ArrangeContent(const ABounds: TRectF);
 var
   R: TRectF;
 begin
+  if FReveal then
+    RevealCurrent();
+  FReveal := False;
+  ClampScroll();
   R := RectF(ABounds.Left + 1, ABounds.Top + HeaderHeight() + 1, ABounds.Width - 2,
     ABounds.Height - HeaderHeight() - 2);
   if (FCurrent >= 0) and (FCurrent < FPages.Count) then
@@ -559,16 +665,31 @@ var
   I: Int;
   R: TRectF;
   St: TWidgetStates;
+  P: TPath;
 begin
   T := Theme();
   St := States();
   T.PaintTabPane(ACanvas, RectF(0, HeaderHeight(), Bounds.Width, Bounds.Height - HeaderHeight()));
+  ACanvas.Save();
+  ACanvas.ClipRect(RectF(0, 0, StripRight(), HeaderHeight() + 1));
   for I := 0 to FPages.Count - 1 do
   begin
     R := TabRect(I);
+    if (R.Right() < 0) or (R.Left > StripRight()) then
+      Continue;
     T.PaintTab(ACanvas, R, I = FCurrent, St, FLines[I], TabPadding);
     if FClosable then
       T.PaintTabCloseButton(ACanvas, CloseRect(I), I = FHoverClose);
+  end;
+  ACanvas.Restore();
+  if Overflows() then
+  begin
+    R := MoreRect();
+    P := TPath.Create();
+    P.MoveTo(R.Left + R.Width / 2 - 4, R.Top + R.Height / 2 - 2);
+    P.LineTo(R.Left + R.Width / 2, R.Top + R.Height / 2 + 2);
+    P.LineTo(R.Left + R.Width / 2 + 4, R.Top + R.Height / 2 - 2);
+    ACanvas.StrokePath(P, PaintSolid(T.Color(crText)), StrokeStyle(1.5));
   end;
 end;
 
@@ -585,6 +706,11 @@ begin
   end;
   if E.Button <> mbLeft then
     Exit(False);
+  if Overflows() and MoreRect().Contains(E.Position) then
+  begin
+    ShowMoreTabs();
+    Exit(True);
+  end;
   I := CloseAt(E.Position);
   if I >= 0 then
   begin
@@ -618,6 +744,21 @@ begin
     FHoverClose := -1;
     Invalidate();
   end;
+end;
+
+{ Over the tabs, the wheel (either direction) scrolls them. }
+function TTabControl.Wheel(const E: TWheelEvent): Boolean;
+var
+  Old: Float32;
+begin
+  if (E.Position.Y >= HeaderHeight()) or not Overflows() then
+    Exit(False);
+  Old := FScroll;
+  FScroll := FScroll + E.Delta.Y + E.Delta.X;
+  ClampScroll();
+  if FScroll <> Old then
+    Invalidate();
+  Result := True;
 end;
 
 function TTabControl.KeyDown(const E: TKeyEvent): Boolean;
@@ -698,6 +839,24 @@ begin
       N.Bounds := CloseRect(I).Offset(O.X, O.Y);
       ANode.Children.Add(N);
     end;
+  end;
+  if Overflows() then
+  begin
+    N := TSemanticNode.Create();
+    N.Role := srButton;
+    N.Name := 'More tabs';
+    N.Actions := [saPress, saShowMenu];
+    N.OnAction := function [Weak Self] (AAction: TSemanticAction): Boolean
+      begin
+        Result := False;
+        if Self <> nil then
+        begin
+          Self.ShowMoreTabs();
+          Result := True;
+        end;
+      end;
+    N.Bounds := MoreRect().Offset(O.X, O.Y);
+    ANode.Children.Add(N);
   end;
 end;
 
