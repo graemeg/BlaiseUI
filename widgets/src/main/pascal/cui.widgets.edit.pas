@@ -118,7 +118,7 @@ type
   public
     TextChanged: TSignal<string>;
     constructor Create(AParent: TWidget; const AText: string = '');
-    function Layout(): TParagraphLayout;
+    function ParagraphLayout(): TParagraphLayout;
     procedure SelectAll();
     procedure SetSelection(AAnchor, ACaret: Int);
     function SelectedText(): string;
@@ -200,7 +200,7 @@ begin
     Result := 0;
 end;
 
-function TTextEditor.Layout(): TParagraphLayout;
+function TTextEditor.ParagraphLayout(): TParagraphLayout;
 var
   W: Float32;
 begin
@@ -253,7 +253,7 @@ begin
     Exit(False);
   end;
   O := TextOrigin();
-  ARect := Layout().CaretRect(DisplayCaret()).Offset(O.X, O.Y);
+  ARect := ParagraphLayout().CaretRect(DisplayCaret()).Offset(O.X, O.Y);
   Result := True;
 end;
 
@@ -273,7 +273,7 @@ begin
   if FMultiLine then
     Result := PointF(I.Left - FScroll.X, I.Top - FScroll.Y)
   else
-    Result := PointF(I.Left - FScroll.X, (Bounds.Height - Layout().Height()) / 2);
+    Result := PointF(I.Left - FScroll.X, (Bounds.Height - ParagraphLayout().Height()) / 2);
 end;
 
 procedure TTextEditor.Changed();
@@ -436,7 +436,7 @@ var
   L: TParagraphLayout;
 begin
   V := VisibleSize();
-  L := Layout();
+  L := ParagraphLayout();
   FScroll.X := ClampF(FScroll.X, 0, MaxF(0, L.Width() - V.Width + 1));
   if FMultiLine then
     FScroll.Y := ClampF(FScroll.Y, 0, MaxF(0, L.Height() - V.Height))
@@ -454,7 +454,7 @@ begin
   V := VisibleSize();
   if (V.Width <= 0) or (V.Height <= 0) then
     Exit;
-  L := Layout();
+  L := ParagraphLayout();
   C := L.CaretRect(DisplayCaret());
   { A right-aligned (right-to-left) single line starts at its own left. }
   Left := 0;
@@ -493,7 +493,7 @@ function TTextEditor.WordLeft(APos: Int): Int;
 var
   P: TParagraphLayout;
 begin
-  P := Layout();
+  P := ParagraphLayout();
   Result := APos;
   while (Result > 0) and not IsWordCharacter(CodepointAtOffset(FText, PrevCodepoint(FText, Result))) do
     Result := P.PrevCaretOffset(Result);
@@ -505,7 +505,7 @@ function TTextEditor.WordRight(APos: Int): Int;
 var
   P: TParagraphLayout;
 begin
-  P := Layout();
+  P := ParagraphLayout();
   Result := APos;
   while (Result < Length(FText)) and not IsWordCharacter(CodepointAtOffset(FText, Result)) do
     Result := P.NextCaretOffset(Result);
@@ -517,7 +517,7 @@ function TTextEditor.LineHomeOffset(APos: Int): Int;
 var
   P: TParagraphLayout;
 begin
-  P := Layout();
+  P := ParagraphLayout();
   Result := P.Line(P.LineOfOffset(APos)).StartOffset;
 end;
 
@@ -527,7 +527,7 @@ var
   I: Int;
   L: TLayoutLine;
 begin
-  P := Layout();
+  P := ParagraphLayout();
   I := P.LineOfOffset(APos);
   L := P.Line(I);
   if (L.HardBreak or (I < P.LineCount() - 1)) and (L.GraphemeCount > 0) then
@@ -542,7 +542,7 @@ var
   P: TParagraphLayout;
   I, Target: Int;
 begin
-  P := Layout();
+  P := ParagraphLayout();
   I := P.LineOfOffset(APos);
   if FPreferredX < 0 then
     FPreferredX := P.CaretX(APos);
@@ -562,7 +562,7 @@ begin
   FCaretOn := not FCaretOn;
   { Only the caret changes. }
   O := TextOrigin();
-  C := Layout().CaretRect(DisplayCaret());
+  C := ParagraphLayout().CaretRect(DisplayCaret());
   InvalidateArea(RectF(O.X + C.Left - 1, O.Y + C.Top, 4, C.Height));
 end;
 
@@ -630,7 +630,7 @@ begin
   T := Theme();
   St := States();
   R := LocalRect();
-  L := Layout();
+  L := ParagraphLayout();
   O := TextOrigin();
   ACanvas.Save();
   ACanvas.ClipRect(RectF(2, 2, R.Width - 4, R.Height - 4));
@@ -680,12 +680,12 @@ begin
     FLayout := nil;
   end;
   O := TextOrigin();
-  Pos := Layout().HitTest(PointF(E.Position.X - O.X, E.Position.Y - O.Y));
+  Pos := ParagraphLayout().HitTest(PointF(E.Position.X - O.X, E.Position.Y - O.Y));
   if E.ClickCount >= 3 then
     SetSelection(0, Length(FText))
   else if E.ClickCount = 2 then
   begin
-    Layout().WordAt(Pos, A, B);
+    ParagraphLayout().WordAt(Pos, A, B);
     SetSelection(A, B);
   end
   else
@@ -701,7 +701,7 @@ begin
   if FDragging and (mbLeft in E.Buttons) then
   begin
     O := TextOrigin();
-    MoveCaret(Layout().HitTest(PointF(E.Position.X - O.X, E.Position.Y - O.Y)), True);
+    MoveCaret(ParagraphLayout().HitTest(PointF(E.Position.X - O.X, E.Position.Y - O.Y)), True);
     Exit(True);
   end;
   Result := False;
@@ -778,14 +778,14 @@ begin
       else if Word then
         MoveCaret(WordLeft(FCaret), Shift)
       else
-        MoveCaret(Layout().PrevCaretOffset(FCaret), Shift);
+        MoveCaret(ParagraphLayout().PrevCaretOffset(FCaret), Shift);
     kcRight:
       if (FAnchor <> FCaret) and not Shift then
         MoveCaret(MaxI(Int32(FAnchor), Int32(FCaret)), False)
       else if Word then
         MoveCaret(WordRight(FCaret), Shift)
       else
-        MoveCaret(Layout().NextCaretOffset(FCaret), Shift);
+        MoveCaret(ParagraphLayout().NextCaretOffset(FCaret), Shift);
     kcUp:
       if FMultiLine then
         MoveCaret(VerticalMove(FCaret, -1), Shift, True)
@@ -831,7 +831,7 @@ begin
           if Word then
             FAnchor := WordLeft(FCaret)
           else
-            FAnchor := Layout().PrevCaretOffset(FCaret);
+            FAnchor := ParagraphLayout().PrevCaretOffset(FCaret);
         end;
         ReplaceSelection('');
       end;
@@ -843,7 +843,7 @@ begin
           if Word then
             FAnchor := WordRight(FCaret)
           else
-            FAnchor := Layout().NextCaretOffset(FCaret);
+            FAnchor := ParagraphLayout().NextCaretOffset(FCaret);
         end;
         ReplaceSelection('');
       end;
@@ -976,7 +976,7 @@ end;
 
 function TMemo.LineCount(): Int;
 begin
-  Result := Layout().LineCount();
+  Result := ParagraphLayout().LineCount();
 end;
 
 function TMemo.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
