@@ -49,6 +49,7 @@ type
   published
     procedure TestTooltipAppearsAfterDelay;
     procedure TestTooltipDoesNotEatClicks;
+    procedure TestTooltipPerRegion;
     procedure TestTabsSwitchPages;
     procedure TestRemoveTab;
     procedure TestSetTabTitle;
@@ -86,6 +87,36 @@ type
   end;
 
 implementation
+
+type
+  { Three regions across: 'Left', then one whose text arrives later (an
+    answer from elsewhere), then 'Right'. }
+  TRegionTips = class(TWidget)
+  public
+    Ready: Boolean;
+    function TooltipAt(const APoint: TPointF; out ARegion: TRectF): string; override;
+  end;
+
+function TRegionTips.TooltipAt(const APoint: TPointF; out ARegion: TRectF): string;
+var
+  W: Float32;
+begin
+  W := Bounds.Width / 3;
+  if APoint.X < W then
+  begin
+    ARegion := RectF(0, 0, W, Bounds.Height);
+    Exit('Left');
+  end;
+  if APoint.X < 2 * W then
+  begin
+    ARegion := RectF(W, 0, W, Bounds.Height);
+    if Ready then
+      Exit('Late');
+    Exit('');
+  end;
+  ARegion := RectF(2 * W, 0, W, Bounds.Height);
+  Result := 'Right';
+end;
 
 constructor TViewsWindow.Create(AApp: TApplication);
 var
@@ -282,6 +313,43 @@ begin
   D.ClickAt(FWin.SaveButton.WindowBounds().Center());
   AssertEquals('the click reached the button', 1, FWin.Saves);
   AssertTrue('tooltip gone', FWin.CurrentTooltip() = nil);
+end;
+
+{ A widget's tooltip can depend on the point (a word in an editor): moving
+  into another region hides it and starts the delay again, and one whose
+  text comes later is shown when the window is asked to refresh it. }
+procedure TViewsTests.TestTooltipPerRegion;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  Tips: TRegionTips;
+  D: TTestDriver;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Tips', 300, 100);
+  Tips := TRegionTips.Create(nil);
+  W.SetRoot(Tips);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  D.MoveTo(PointF(20, 50));
+  D.AdvanceTime(700);
+  AssertTrue('shown', W.CurrentTooltip() <> nil);
+  AssertEquals('Left', W.CurrentTooltip().Text());
+  D.MoveTo(PointF(60, 40));
+  AssertTrue('kept within the region', W.CurrentTooltip() <> nil);
+  D.MoveTo(PointF(250, 40));
+  AssertTrue('hidden in another region', W.CurrentTooltip() = nil);
+  D.AdvanceTime(700);
+  AssertEquals('then its own after the delay', 'Right', W.CurrentTooltip().Text());
+  D.MoveTo(PointF(150, 40));
+  D.AdvanceTime(700);
+  AssertTrue('nothing yet', W.CurrentTooltip() = nil);
+  Tips.Ready := True;
+  W.RefreshTooltip();
+  AssertTrue('the answer arrived', W.CurrentTooltip() <> nil);
+  AssertEquals('Late', W.CurrentTooltip().Text());
+  D.MoveTo(PointF(150, 400));
+  AssertTrue(W.CurrentTooltip() = nil);
 end;
 
 procedure TViewsTests.TestTabsSwitchPages;

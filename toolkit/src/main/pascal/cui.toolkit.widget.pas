@@ -145,6 +145,13 @@ type
     property Name: string read FName write FName;
     property StyleClass: string read FStyleClass write SetStyleClass;
     property Tooltip: string read FTooltip write FTooltip;
+    { The tooltip at APoint (local coordinates) and the region it covers:
+      it stays while the pointer is inside, and moving out starts the
+      delay again.  The default is Tooltip over the whole widget; a widget
+      whose text depends on the point (a word in an editor) overrides it,
+      and one whose answer comes later returns '' and calls
+      TWindow.RefreshTooltip when it has it. }
+    function TooltipAt(const APoint: TPointF; out ARegion: TRectF): string; virtual;
     property Visible: Boolean read GetVisible write SetVisible;
     property Enabled: Boolean read GetEnabled write SetEnabled;
     property Focusable: Boolean read GetFocusable write SetFocusable;
@@ -242,6 +249,10 @@ type
     FBandMinArea: Int;
     FTooltipTimer: TTimerId;
     FTooltipPending: Boolean;
+    { The region of the hovered widget the last tooltip was asked for
+      (window coordinates). }
+    FTooltipRegion: TRectF;
+    FTooltipRegionValid: Boolean;
     FPointerPos: TPointF;
     FClosed: Boolean;
     FTitle: string;
@@ -289,6 +300,9 @@ type
     function TopPopup(): TPopup;
     { The tooltip shown for the hovered widget, or nil. }
     function CurrentTooltip(): TTooltipPopup;
+    { Ask the hovered widget for its tooltip again, now (its answer has
+      arrived). }
+    procedure RefreshTooltip();
     { Tell the platform whether the focused widget takes text and where its
       caret is; text widgets call this when the caret moves. }
     procedure UpdateTextInputState();
@@ -754,6 +768,12 @@ end;
 
 procedure TWidget.PaintShadow(ACanvas: ICanvas);
 begin
+end;
+
+function TWidget.TooltipAt(const APoint: TPointF; out ARegion: TRectF): string;
+begin
+  ARegion := LocalRect();
+  Result := FTooltip;
 end;
 
 function TWidget.PointerDown(const E: TPointerEvent): Boolean;
@@ -1344,7 +1364,18 @@ var
 begin
   Target := WidgetAt(APoint);
   if Target = FHover then
+  begin
+    { Into another region of the same widget: its own tooltip, after the
+      delay. }
+    if FTooltipRegionValid and not FTooltipRegion.Contains(APoint) then
+    begin
+      FTooltipRegionValid := False;
+      HideTooltip();
+      ScheduleTooltip();
+    end;
     Exit;
+  end;
+  FTooltipRegionValid := False;
   { Leave the old chain, enter the new one (only the leaf tracks hover). }
   W := FHover;
   if W <> nil then
@@ -1383,7 +1414,7 @@ end;
 
 procedure TWindow.ScheduleTooltip();
 begin
-  if (FHover = nil) or (FHover.Tooltip = '') or (FCapture <> nil) then
+  if (FHover = nil) or (FCapture <> nil) then
     Exit;
   FTooltipPending := True;
   FTooltipTimer := FApp.Platform.StartTimer(TooltipDelayMs, procedure [Weak Self] ()
@@ -1397,11 +1428,29 @@ begin
 end;
 
 procedure TWindow.ShowTooltipNow();
+var
+  O: TPointF;
+  R: TRectF;
+  Text: string;
 begin
-  if (FHover = nil) or (FHover.Tooltip = '') or FClosed then
+  if (FHover = nil) or FClosed or (FTooltip <> nil) then
     Exit;
-  FTooltip := TTooltipPopup.Create(FHover.Tooltip);
+  O := FHover.WindowOrigin();
+  Text := FHover.TooltipAt(PointF(FPointerPos.X - O.X, FPointerPos.Y - O.Y), R);
+  FTooltipRegion := R.Offset(O.X, O.Y);
+  FTooltipRegionValid := True;
+  if Text = '' then
+    Exit;
+  FTooltip := TTooltipPopup.Create(Text);
   ShowPopup(FTooltip, RectF(FPointerPos.X, FPointerPos.Y + 18, 0, 0), plAt);
+end;
+
+procedure TWindow.RefreshTooltip();
+begin
+  if (FHover = nil) or (FCapture <> nil) or FClosed then
+    Exit;
+  HideTooltip();
+  ShowTooltipNow();
 end;
 
 function TWindow.CurrentTooltip(): TTooltipPopup;
