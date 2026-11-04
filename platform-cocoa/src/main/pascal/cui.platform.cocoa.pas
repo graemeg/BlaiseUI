@@ -1212,6 +1212,9 @@ begin
   Style := FromNSStr(Send1(Send(Cls('NSUserDefaults'), 'standardUserDefaults'), 'stringForKey:',
     NSStr('AppleInterfaceStyle')));
   Result.DarkMode := Style = 'Dark';
+  { System Settings > Accessibility > Display > Increase contrast. }
+  Result.HighContrast := MsgBool(Send(Cls('NSWorkspace'), 'sharedWorkspace'),
+    Sel('accessibilityDisplayShouldIncreaseContrast'));
   Result.DoubleClickTimeMs := Int32(Trunc(MsgF64(Cls('NSEvent'), Sel('doubleClickInterval')) * 1000));
 end;
 
@@ -1267,15 +1270,30 @@ end;
 
 procedure TCocoaPlatform.Run(ASink: IPlatformAppSink);
 var
-  Next, Now_: Int64;
+  Next, Now_, Checked: Int64;
   Timeout: Float64;
   I: Int;
   AnyFrame: Boolean;
+  Was, Now_S: TSystemSettings;
 begin
   SendBool(FApp, 'activateIgnoringOtherApps:', True);
   FQuit := False;
+  Was := Settings();
+  Checked := NowNs();
   while not FQuit do
   begin
+    { The appearance (dark mode, increased contrast) is checked about once
+      a second, which the idle loop's wake-up already gives. }
+    if (ASink <> nil) and (NowNs() - Checked >= 1000000000) then
+    begin
+      Checked := NowNs();
+      Now_S := Settings();
+      if (Now_S.DarkMode <> Was.DarkMode) or (Now_S.HighContrast <> Was.HighContrast) then
+      begin
+        Was := Now_S;
+        ASink.SettingsChanged(Now_S);
+      end;
+    end;
     AnyFrame := False;
     for I := 0 to FWindows.Count - 1 do
       if FWindows[I].FFrameRequested and FWindows[I].FVisible then

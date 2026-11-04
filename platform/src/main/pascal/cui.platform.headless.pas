@@ -149,6 +149,7 @@ type
     FClipboard: THeadlessClipboard;
     FPrimary: THeadlessClipboard;
     FSettings: TSystemSettings;
+    FSink: IPlatformAppSink;
     FScreen: TScreenInfo;
     FQuitRequested: Boolean;
     FDefaultScale: Float32;
@@ -676,6 +677,7 @@ var
   Next: Int64;
 begin
   FQuitRequested := False;
+  FSink := ASink;
   while not FQuitRequested do
   begin
     ProcessPending();
@@ -692,6 +694,7 @@ begin
     else if Next > FNowNs then
       FNowNs := Next;
   end;
+  FSink := nil;
 end;
 
 procedure THeadlessPlatform.Quit();
@@ -704,9 +707,12 @@ begin
   FOpenedUrls.Add(AUrl);
 end;
 
+{ While the loop runs, a change is reported as a backend reports one. }
 procedure THeadlessPlatform.SetSettings(const ASettings: TSystemSettings);
 begin
   FSettings := ASettings;
+  if FSink <> nil then
+    FSink.SettingsChanged(FSettings);
 end;
 
 function THeadlessPlatform.WindowCount(): Int;

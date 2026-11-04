@@ -338,6 +338,9 @@ type
     FPlatform: IPlatform;
     FWindows: TList<TWindow>;
   public
+    { The system's settings changed while the loop runs (dark mode,
+      increased contrast, ...): the application may switch its theme. }
+    SettingsChanged: TSignal<TSystemSettings>;
     constructor Create(APlatform: IPlatform);
     procedure AddWindow(AWindow: TWindow);
     procedure RemoveWindow(AWindow: TWindow);
@@ -1826,6 +1829,7 @@ constructor TApplication.Create(APlatform: IPlatform);
 begin
   FPlatform := APlatform;
   FWindows := TList<TWindow>.Create();
+  SettingsChanged := TSignal<TSystemSettings>.Create();
   GApplication := Self;
 end;
 
@@ -1855,11 +1859,34 @@ begin
   Result := FWindows[AIndex];
 end;
 
+type
+  { The application's side of the loop, for the backend. }
+  TAppSink = class(IPlatformAppSink)
+  public
+    [Weak] App: TApplication;
+    procedure SettingsChanged(const ASettings: TSystemSettings);
+    procedure Idle();
+  end;
+
+procedure TAppSink.SettingsChanged(const ASettings: TSystemSettings);
+begin
+  if App <> nil then
+    App.SettingsChanged.Emit(ASettings);
+end;
+
+procedure TAppSink.Idle();
+begin
+end;
+
 procedure TApplication.Run();
+var
+  Sink: TAppSink;
 begin
   if Assigned(ApplicationStarting) then
     ApplicationStarting(Self);
-  FPlatform.Run(nil);
+  Sink := TAppSink.Create();
+  Sink.App := Self;
+  FPlatform.Run(Sink);
 end;
 
 procedure TApplication.Quit();

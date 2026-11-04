@@ -48,6 +48,7 @@ type
     procedure TestPartsHighContrastLight;
     procedure TestPartsHighContrastDark;
     procedure TestHighContrastKeepsLayout;
+    procedure TestSystemSettingsChangesReachTheApplication;
   end;
 
 implementation
@@ -245,6 +246,38 @@ begin
   finally
     SetCurrentTheme(Saved);
   end;
+end;
+
+{ A backend reports a change of the system's appearance (dark mode,
+  increased contrast) while the loop runs; the application passes it on. }
+procedure TThemeTests.TestSystemSettingsChangesReachTheApplication;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  S: TSystemSettings;
+  Seen: string;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  Seen := '';
+  App.SettingsChanged.Connect(procedure (ASettings: TSystemSettings)
+    begin
+      if ASettings.HighContrast then
+        Seen := Seen + 'contrast;';
+      if ASettings.DarkMode then
+        Seen := Seen + 'dark;';
+    end);
+  P.InvokeLater(procedure ()
+    begin
+      S := P.Settings();
+      S.HighContrast := True;
+      S.DarkMode := True;
+      P.SetSettings(S);
+      App.Quit();
+    end);
+  App.Run();
+  AssertEquals('contrast;dark;', Seen);
+  AssertTrue('the platform reports it too', P.Settings().HighContrast);
 end;
 
 initialization
