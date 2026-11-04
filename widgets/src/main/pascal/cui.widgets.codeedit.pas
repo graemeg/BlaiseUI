@@ -91,6 +91,12 @@ type
 
   TCodeProblems = array of TCodeProblem;
 
+  { The tooltip for the text at APos (a debugger's value of the word
+    there) and the columns it covers on that line, AFrom to ATo.  '' with
+    a range: none yet (TWindow.RefreshTooltip shows it when it comes);
+    '' with an empty range: none. }
+  TCodeHoverFunc = reference to function(const APos: TCodePos; out AFrom, ATo: Int): string;
+
   { A region that can be folded: folded, its first line stays and the
     lines after it, to EndLine, take no row. }
   TFoldRegion = record
@@ -210,6 +216,8 @@ type
     FPairMarks: TCodeMarks;
     FDecorations: TLineDecorations;
     FProblems: TCodeProblems;
+    FHoverText: TCodeHoverFunc;
+    FLineNotes: TDictionary<Int, string>;
     { Folding: the regions (by start line), the start lines folded, and
       the row map they give (FRowLine: row to line; FLineRow: line to its
       row, a hidden line to its fold's), rebuilt when stale. }
@@ -310,6 +318,18 @@ type
     function PairMark(AIndex: Int): TCodeMark;
     { Replace the problems (any order; kept by position). }
     procedure SetProblems(const AProblems: TCodeProblems);
+    { A note after ALine's text (a debugger's inline values); '' removes
+      it.  An edit drops every note. }
+    procedure SetLineNote(ALine: Int; const AText: string);
+    function LineNote(ALine: Int): string;
+    function LineNoteCount(): Int;
+    procedure ClearLineNotes();
+    { Where APos's text starts: its row's top (widget coordinates). }
+    function PointOf(const APos: TCodePos): TPointF;
+    { Over the text: the owner's HoverText, else a problem's message; over
+      a mark on the error stripe: its problem's message. }
+    function TooltipAt(const APoint: TPointF; out ARegion: TRectF): string; override;
+    property HoverText: TCodeHoverFunc read FHoverText write FHoverText;
     procedure ClearProblems();
     function ProblemCount(): Int;
     function Problem(AIndex: Int): TCodeProblem;
@@ -932,6 +952,7 @@ end;
 constructor TCodeEditor.Create(AParent: TWidget);
 begin
   inherited Create(AParent);
+  FLineNotes := TDictionary<Int, string>.Create();
   FCache := TList<TTextLine>.Create();
   FCache.Add(nil);
   FStates := TList<Int32>.Create();
@@ -990,6 +1011,8 @@ end;
 procedure TCodeEditor.DocChanged(const AChange: TTextChange);
 begin
   ShiftFolds(AChange);
+  if FLineNotes.Count > 0 then
+    FLineNotes.Clear();
   if AChange.Reset then
   begin
     FCache.Clear();
@@ -2060,6 +2083,111 @@ begin
   Result := SizeF(400, 12 * LineHeight());
 end;
 
+const
+  { Between a line's text and its note. }
+  LineNoteGap = 24;
+
+procedure TCodeEditor.SetLineNote(ALine: Int; const AText: string);
+begin
+  if AText = '' then
+    FLineNotes.Remove(ALine)
+  else
+    FLineNotes[ALine] := AText;
+  Invalidate();
+end;
+
+function TCodeEditor.LineNote(ALine: Int): string;
+begin
+  if not FLineNotes.TryGetValue(ALine, Result) then
+    Result := '';
+end;
+
+function TCodeEditor.LineNoteCount(): Int;
+begin
+  Result := FLineNotes.Count;
+end;
+
+procedure TCodeEditor.ClearLineNotes();
+begin
+  if FLineNotes.Count = 0 then
+    Exit;
+  FLineNotes.Clear();
+  Invalidate();
+end;
+
+function TCodeEditor.PointOf(const APos: TCodePos): TPointF;
+begin
+  Result := PointF(TextLeft() + LineLayout(APos.Line).CaretX(APos.Col),
+    RowOfLine(APos.Line) * LineHeight() - FScroll.Y);
+end;
+
+function TCodeEditor.TooltipAt(const APoint: TPointF; out ARegion: TRectF): string;
+var
+  K, Line, Row, Col, AFrom, ATo, I: Int;
+  L: TTextLine;
+  TX, Y: Float32;
+  P: TCodePos;
+
+  function Span(AStart, AEnd: Int): TRectF;
+  var
+    X0, X1: Float32;
+  begin
+    X0 := TextLeft() + L.CaretX(MinI(Int32(AStart), Int32(Length(FDoc.Line(Line)))));
+    X1 := TextLeft() + L.CaretX(MinI(Int32(AEnd), Int32(Length(FDoc.Line(Line)))));
+    if X1 - X0 < 4 then
+      X1 := X0 + 4;
+    Result := RectF(X0, Y, X1 - X0, LineHeight());
+  end;
+
+begin
+  Result := '';
+  { Nothing here: any move asks again. }
+  ARegion := RectF(APoint.X - 1, APoint.Y - 1, 2, 2);
+  if APoint.X >= VBarRect().Left then
+  begin
+    K := StripeMarkAt(APoint);
+    if K >= 0 then
+    begin
+      ARegion := RectF(VBarRect().Left, StripeMarkTop(FProblems[K].Line), BarWidth, StripeMarkHeight);
+      Result := FProblems[K].Message;
+    end;
+    Exit;
+  end;
+  if APoint.X < GutterWidth() then
+    Exit(inherited TooltipAt(APoint, ARegion));
+  Row := FloorI((APoint.Y + FScroll.Y) / LineHeight());
+  if (Row < 0) or (Row >= RowCount()) then
+    Exit;
+  Line := LineOfRow(Row);
+  L := LineLayout(Line);
+  Y := Row * LineHeight() - FScroll.Y;
+  TX := APoint.X - TextLeft();
+  if (TX < 0) or (TX >= L.Width()) then
+    Exit;
+  { The character under the point, not the caret position nearest it. }
+  Col := PosAt(APoint).Col;
+  if (Col > 0) and (L.CaretX(Col) > TX) then
+    Col := PrevPos(CodePos(Line, Col)).Col;
+  P := CodePos(Line, Col);
+  if Assigned(FHoverText) then
+  begin
+    Result := FHoverText(P, AFrom, ATo);
+    if (Result <> '') or (ATo > AFrom) then
+    begin
+      ARegion := Span(AFrom, ATo);
+      if Result <> '' then
+        Exit;
+    end;
+  end;
+  for I := 0 to Length(FProblems) - 1 do
+    if (FProblems[I].Line = Line) and (Col >= FProblems[I].Col) and
+       (Col <= FProblems[I].Col + FProblems[I].Length) then
+    begin
+      ARegion := Span(FProblems[I].Col, FProblems[I].Col + FProblems[I].Length);
+      Exit(FProblems[I].Message);
+    end;
+end;
+
 procedure TCodeEditor.Paint(ACanvas: ICanvas);
 const
   MarkAlpha = 80;
@@ -2077,6 +2205,7 @@ var
   Row: Int;
   Folded: Boolean;
   Dots: TTextLine;
+  NoteText: string;
 begin
   T := Theme();
   Dark := T.Dark;
@@ -2177,6 +2306,15 @@ begin
         Round(LineHeight() - 4));
       ACanvas.FillRoundRect(PairBox, TCornerRadii.Uniform(3), PaintSolid(T.Color(crControlPressed)));
       Dots.DrawAt(ACanvas, PointF(PairBox.Left + 4, Base), PaintSolid(T.Color(crTextSecondary)));
+    end;
+    { A note after the text (and the placeholder). }
+    if FLineNotes.TryGetValue(I, NoteText) then
+    begin
+      X0 := TextLeft() + L.Width() + LineNoteGap;
+      if Folded then
+        X0 := X0 + Dots.Width() + 14;
+      Num := TTextLine.Create(T.Font(tsMonospace), NoteText);
+      Num.DrawAt(ACanvas, PointF(X0, Base), PaintSolid(T.Color(crTextSecondary)));
     end;
     { Problems: under the text. }
     for K := 0 to Length(FProblems) - 1 do

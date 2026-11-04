@@ -54,6 +54,10 @@ type
     procedure TestPairMarks;
     procedure TestPairMarksLookUnlikeTheSelection;
     procedure TestErrorStripe;
+    procedure TestHoverText;
+    procedure TestProblemTooltips;
+    procedure TestLineNotes;
+    procedure TestGoldenCodeEditorLineNotes;
     procedure TestFoldingRows;
     procedure TestFoldingCaret;
     procedure TestFoldingFollowsEdits;
@@ -735,6 +739,124 @@ begin
   D.ClickAt(PointF(X, Found + 1));
   AssertEquals('a click goes to the problem', 150, FEd.Caret.Line);
   AssertEquals(2, FEd.Caret.Col);
+end;
+
+{ The window point a little inside the text at APos. }
+function TextPoint(AEd: TCodeEditor; ALine, ACol: Int): TPointF;
+var
+  P, O: TPointF;
+begin
+  P := AEd.PointOf(CodePos(ALine, ACol));
+  O := AEd.WindowOrigin();
+  Result := PointF(O.X + P.X + 2, O.Y + P.Y + AEd.LineHeight() / 2);
+end;
+
+{ The owner answers for a word under the pointer (a debugger's value);
+  its tooltip stays over the word and goes when the pointer leaves it. }
+procedure TCodeEditTests.TestHoverText;
+var
+  D: TTestDriver;
+  Asked: string;
+begin
+  D := NewDriver();
+  FEd.Text := 'X := Count + 1;';
+  Asked := '';
+  FEd.HoverText := function (const APos: TCodePos; out AFrom, ATo: Int): string
+    begin
+      Result := '';
+      AFrom := APos.Col;
+      ATo := APos.Col;
+      Asked := Asked + IntToStr(APos.Col) + ';';
+      if (APos.Col >= 5) and (APos.Col < 10) then
+      begin
+        AFrom := 5;
+        ATo := 10;
+        Result := 'Count = 3';
+      end;
+    end;
+  D.RunFrames(1);
+  D.MoveTo(TextPoint(FEd, 0, 6));
+  D.AdvanceTime(700);
+  AssertTrue('shown', D.Window.CurrentTooltip() <> nil);
+  AssertEquals('Count = 3', D.Window.CurrentTooltip().Text());
+  D.MoveTo(TextPoint(FEd, 0, 8));
+  AssertTrue('kept over the same word', D.Window.CurrentTooltip() <> nil);
+  D.MoveTo(TextPoint(FEd, 0, 13));
+  AssertTrue('gone over another', D.Window.CurrentTooltip() = nil);
+  D.AdvanceTime(700);
+  AssertTrue('which has none', D.Window.CurrentTooltip() = nil);
+  AssertTrue('the owner was asked there', Pos('13;', Asked) >= 0);
+end;
+
+{ A problem's message over its range and over its mark on the stripe. }
+procedure TCodeEditTests.TestProblemTooltips;
+var
+  D: TTestDriver;
+  P: TCodeProblems;
+  B: TRectF;
+  Y: Float32;
+begin
+  D := NewDriver();
+  FEd.Text := 'X := ;' + #10 + 'Y := 2;';
+  SetLength(P, 1);
+  P[0] := CodeProblem(0, 5, 1, TColor.FromHex('#ff0000'), 'Expression expected');
+  FEd.SetProblems(P);
+  D.RunFrames(1);
+  D.MoveTo(TextPoint(FEd, 0, 5));
+  D.AdvanceTime(700);
+  AssertTrue('over the problem', D.Window.CurrentTooltip() <> nil);
+  AssertEquals('Expression expected', D.Window.CurrentTooltip().Text());
+  D.MoveTo(TextPoint(FEd, 1, 1));
+  D.AdvanceTime(700);
+  AssertTrue('none elsewhere', D.Window.CurrentTooltip() = nil);
+  B := FEd.WindowBounds();
+  Y := -1;
+  while (Y < B.Height) and (FEd.StripeMarkAt(PointF(B.Width - 5, Y)) < 0) do
+    Y := Y + 1;
+  AssertTrue('a mark', Y < B.Height);
+  D.MoveTo(PointF(B.Right() - 5, B.Top + Y + 1));
+  D.AdvanceTime(700);
+  AssertTrue('over the stripe mark', D.Window.CurrentTooltip() <> nil);
+  AssertEquals('Expression expected', D.Window.CurrentTooltip().Text());
+end;
+
+{ A note after a line's text (a debugger's inline values); editing the
+  text drops them. }
+procedure TCodeEditTests.TestLineNotes;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'I := 3;' + #10 + 'J := I * 2;';
+  FEd.SetLineNote(1, 'I = 3, J = 6');
+  AssertEquals('I = 3, J = 6', FEd.LineNote(1));
+  AssertEquals('', FEd.LineNote(0));
+  AssertEquals(1, FEd.LineNoteCount());
+  FEd.SetLineNote(1, '');
+  AssertEquals('an empty note removes it', 0, FEd.LineNoteCount());
+  FEd.SetLineNote(0, 'I = 3');
+  D.TypeText('x');
+  AssertEquals('an edit drops them', 0, FEd.LineNoteCount());
+  FEd.SetLineNote(0, 'I = 3');
+  FEd.ClearLineNotes();
+  AssertEquals(0, FEd.LineNoteCount());
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorLineNotes;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := 'procedure Run(N: Int);' + #10 + 'var' + #10 + '  I: Int;' + #10 + 'begin' + #10 +
+    '  I := N * 2;' + #10 + '  WriteLn(I);' + #10 + 'end;';
+  FEd.SetLineNote(0, 'N = 21');
+  FEd.SetLineNote(4, 'I = 42, N = 21');
+  FEd.SetCaret(5, 2);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-line-notes', Msg);
+  AssertTrue(Msg, Ok);
 end;
 
 function Numbered(ACount: Int): string;
