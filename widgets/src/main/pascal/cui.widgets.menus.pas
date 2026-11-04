@@ -178,6 +178,9 @@ type
 
 { Show AMenu as a context menu at APoint (local to AWidget). }
 function ShowContextMenu(AWidget: TWidget; AMenu: TMenu; const APoint: TPointF): TMenuPopup;
+{ Show AMenu below AWidget, from its left edge: a drop-down tool button's
+  menu. }
+function ShowDropDownMenu(AWidget: TWidget; AMenu: TMenu): TMenuPopup;
 
 implementation
 
@@ -863,6 +866,20 @@ begin
   Result := TMenuPopup.Create(AMenu);
   O := AWidget.WindowOrigin();
   W.ShowPopup(Result, RectF(O.X + APoint.X, O.Y + APoint.Y, 0, 0), plAt);
+end;
+
+function ShowDropDownMenu(AWidget: TWidget; AMenu: TMenu): TMenuPopup;
+var
+  W: TWindow;
+  B: TRectF;
+begin
+  Result := nil;
+  W := AWidget.Window();
+  if W = nil then
+    Exit;
+  Result := TMenuPopup.Create(AMenu);
+  B := AWidget.WindowBounds();
+  W.ShowPopup(Result, RectF(B.Left, B.Top + B.Height, B.Width, 0), plBelow);
 end;
 
 { ------------------------------------------------------------------------

@@ -19,7 +19,7 @@ uses
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.command, cui.toolkit.widget, cui.toolkit.layouts,
   cui.toolkit.testing,
-  cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.views;
+  cui.widgets.basic, cui.widgets.controls, cui.widgets.containers, cui.widgets.views, cui.widgets.menus;
 
 type
   TViewsWindow = class(TWindow)
@@ -67,6 +67,7 @@ type
     procedure TestTreeLazyItemWithoutChildren;
     procedure TestTreeItemIcon;
     procedure TestToolButtonIcon;
+    procedure TestToolButtonDropDown;
     procedure TestTableSortAndResize;
     procedure TestTableSortsDecimalsByValue;
     procedure TestTableHeadersAreAccessible;
@@ -639,6 +640,32 @@ begin
   Btn.Tooltip := 'Step Over (F8)';
   Btn.IconOnly := True;
   AssertEquals('a tooltip of its own is kept', 'Step Over (F8)', Btn.Tooltip);
+end;
+
+procedure TViewsTests.TestToolButtonDropDown;
+var
+  D: TTestDriver;
+  Btn: TToolButton;
+  Plain: Float32;
+  M: TMenu;
+  P: TMenuPopup;
+begin
+  D := NewDriver();
+  Btn := FWin.Tools.AddButton('app');
+  D.RunFrames(1);
+  Plain := Btn.WindowBounds().Width;
+  Btn.DropDown := True;
+  D.RunFrames(1);
+  AssertTrue('room for the arrow', Btn.WindowBounds().Width > Plain + 10);
+  AssertTrue('says it opens a menu', saShowMenu in D.Find(srButton, 'app').Actions);
+  M := TMenu.Create('Configurations');
+  M.Add('Edit Configurations…');
+  P := ShowDropDownMenu(Btn, M);
+  D.RunFrames(1);
+  AssertTrue('open', P.IsOpen());
+  AssertTrue('below the button', P.WindowBounds().Top >= Btn.WindowBounds().Bottom() - 1);
+  AssertEquals('at its left edge', Btn.WindowBounds().Left, P.WindowBounds().Left, 1.0);
+  AssertTrue(D.Exists(srMenuItem, 'Edit Configurations…'));
 end;
 
 procedure TViewsTests.TestTreeExpandCollapse;

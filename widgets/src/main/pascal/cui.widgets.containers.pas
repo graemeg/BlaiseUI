@@ -16,7 +16,7 @@ interface
 uses
   SysUtils, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.signals,
-  cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas, cui.graphics.hvif,
+  cui.graphics.paint, cui.graphics.stroke, cui.graphics.path, cui.graphics.canvas, cui.graphics.hvif,
   cui.text.layout,
   cui.platform, cui.platform.events,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
@@ -31,7 +31,10 @@ type
     FIcon: THvifIcon;
     FIconOnly: Boolean;
     FChecked: Boolean;
+    FDropDown: Boolean;
     procedure SetIcon(AValue: THvifIcon);
+    procedure SetDropDown(AValue: Boolean);
+    procedure PaintDropDownArrow(ACanvas: ICanvas; ACentreX, ACentreY: Float32);
     procedure SetIconOnly(AValue: Boolean);
     procedure SetChecked(AValue: Boolean);
   protected
@@ -39,6 +42,7 @@ type
     procedure Paint(ACanvas: ICanvas); override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    function PerformAction(AAction: TSemanticAction): Boolean; override;
     { Drawn at 16 x 16, before the text or (IconOnly) instead of it; the
       text stays the accessible name and, unless the button has a tooltip
       of its own, becomes its tooltip. }
@@ -46,6 +50,9 @@ type
     property IconOnly: Boolean read FIconOnly write SetIconOnly;
     { Latched, as a tool window's button while the window is open. }
     property Checked: Boolean read FChecked write SetChecked;
+    { Opens a menu when clicked (ShowDropDownMenu in Clicked): drawn with
+      a down arrow after the text, and described as showing a menu. }
+    property DropDown: Boolean read FDropDown write SetDropDown;
   end;
 
   TToolBar = class(THBox)
@@ -163,6 +170,7 @@ implementation
 
 const
   HandleSize = 6;
+  DropDownArrowWidth = 14;
 
 { ------------------------------------------------------------------------
   TToolButton, TToolBar
@@ -185,6 +193,15 @@ begin
   Invalidate();
 end;
 
+procedure TToolButton.SetDropDown(AValue: Boolean);
+begin
+  if FDropDown = AValue then
+    Exit;
+  FDropDown := AValue;
+  RequestLayout();
+  Invalidate();
+end;
+
 procedure TToolButton.SetChecked(AValue: Boolean);
 begin
   if FChecked = AValue then
@@ -198,11 +215,16 @@ var
   L: TTextLine;
 begin
   if (FIcon <> nil) and FIconOnly then
-    Exit(SizeF(28, 28));
-  L := TTextLine.Create(Theme().Font(tsBody), Text);
-  Result := SizeF(L.Width() + 16, 28);
-  if FIcon <> nil then
-    Result.Width := Result.Width + 20;
+    Result := SizeF(28, 28)
+  else
+  begin
+    L := TTextLine.Create(Theme().Font(tsBody), Text);
+    Result := SizeF(L.Width() + 16, 28);
+    if FIcon <> nil then
+      Result.Width := Result.Width + 20;
+  end;
+  if FDropDown then
+    Result.Width := Result.Width + DropDownArrowWidth;
 end;
 
 procedure TToolButton.Paint(ACanvas: ICanvas);
@@ -214,6 +236,14 @@ begin
   if FChecked then
     St := St + [wsChecked];
   R := LocalRect();
+  if FDropDown then
+  begin
+    { The hover and latch backgrounds span the arrow too. }
+    Theme().PaintToolButton(ACanvas, R, St, TTextLine.Create(Theme().Font(tsBody), ''));
+    PaintDropDownArrow(ACanvas, R.Right() - DropDownArrowWidth / 2 - 4, R.Top + R.Height / 2);
+    R := RectF(R.Left, R.Top, R.Width - DropDownArrowWidth, R.Height);
+    St := St - [wsHover, wsPressed, wsChecked, wsFocusVisible];
+  end;
   if FIcon = nil then
   begin
     Theme().PaintToolButton(ACanvas, R, St, Line());
@@ -229,11 +259,32 @@ begin
   FIcon.Draw(ACanvas, RectF(R.Left + 8, R.Top + (R.Height - 16) / 2, 16, 16));
 end;
 
+procedure TToolButton.PaintDropDownArrow(ACanvas: ICanvas; ACentreX, ACentreY: Float32);
+var
+  P: TPath;
+begin
+  P := TPath.Create();
+  P.MoveTo(ACentreX - 4, ACentreY - 2);
+  P.LineTo(ACentreX, ACentreY + 2);
+  P.LineTo(ACentreX + 4, ACentreY - 2);
+  ACanvas.StrokePath(P, PaintSolid(Theme().Color(crText)), StrokeStyle(1.5));
+end;
+
+function TToolButton.PerformAction(AAction: TSemanticAction): Boolean;
+begin
+  if FDropDown and (AAction = saShowMenu) then
+    Result := inherited PerformAction(saPress)
+  else
+    Result := inherited PerformAction(AAction);
+end;
+
 procedure TToolButton.Describe(ANode: TSemanticNode);
 begin
   inherited Describe(ANode);
   if FChecked then
     ANode.States := ANode.States + [ssChecked];
+  if FDropDown then
+    ANode.Actions := ANode.Actions + [saShowMenu];
 end;
 
 constructor TToolBar.Create(AParent: TWidget);
