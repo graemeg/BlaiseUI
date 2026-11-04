@@ -384,7 +384,7 @@ end;
 
 procedure DrawCentred(ACanvas: ICanvas; const R: TRectF; ALabel: TTextLine; const AColor: TColor);
 begin
-  ALabel.DrawAt(ACanvas, PointF((R.Width - ALabel.Width()) / 2, (R.Height - ALabel.Height()) / 2),
+  ALabel.DrawAt(ACanvas, PointF(R.Left + (R.Width - ALabel.Width()) / 2, R.Top + (R.Height - ALabel.Height()) / 2),
     PaintSolid(AColor));
 end;
 

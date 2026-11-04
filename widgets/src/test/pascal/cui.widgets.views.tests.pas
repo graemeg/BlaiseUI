@@ -68,6 +68,7 @@ type
     procedure TestTreeItemIcon;
     procedure TestToolButtonIcon;
     procedure TestToolButtonDropDown;
+    procedure TestToolButtonIconAndText;
     procedure TestTableSortAndResize;
     procedure TestTableSortsDecimalsByValue;
     procedure TestTableHeadersAreAccessible;
@@ -666,6 +667,30 @@ begin
   AssertTrue('below the button', P.WindowBounds().Top >= Btn.WindowBounds().Bottom() - 1);
   AssertEquals('at its left edge', Btn.WindowBounds().Left, P.WindowBounds().Left, 1.0);
   AssertTrue(D.Exists(srMenuItem, 'Edit Configurations…'));
+end;
+
+procedure TViewsTests.TestToolButtonIconAndText;
+var
+  D: TTestDriver;
+  Btn: TToolButton;
+  B: TRectF;
+  Shot: TPixelBuffer;
+  Bg: string;
+  X, Y, Rightmost: Int;
+begin
+  D := NewDriver();
+  Btn := FWin.Tools.AddButton('MMMM');
+  Btn.Icon := RedSquareIcon();
+  D.RunFrames(1);
+  B := Btn.WindowBounds();
+  Shot := D.Screenshot();
+  Bg := Shot.GetColor(Trunc(B.Left) + 1, Trunc(B.Top) + 1).ToHex();
+  Rightmost := -1;
+  for X := Trunc(B.Left) to Trunc(B.Right()) - 1 do
+    for Y := Trunc(B.Top) to Trunc(B.Bottom()) - 1 do
+      if Shot.GetColor(X, Y).ToHex() <> Bg then
+        Rightmost := X;
+  AssertTrue('the text sits after the icon, not under it', Rightmost > Trunc(B.Right()) - 16);
 end;
 
 procedure TViewsTests.TestTreeExpandCollapse;
