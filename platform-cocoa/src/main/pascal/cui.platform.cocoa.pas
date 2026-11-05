@@ -70,7 +70,8 @@ type
   TCocoaWindow = class(IPlatformWindow)
   private
     [Weak] FPlatform: TCocoaPlatform;
-    FSink: IPlatformWindowSink;
+    { weak: the sink (the toolkit window) owns this window }
+    [Weak] FSink: IPlatformWindowSink;
     FWindow: Id;
     FView: Id;
     FDelegate: Id;

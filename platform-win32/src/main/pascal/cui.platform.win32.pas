@@ -66,7 +66,8 @@ type
   TWin32Window = class(IPlatformWindow)
   private
     [Weak] FPlatform: TWin32Platform;
-    FSink: IPlatformWindowSink;
+    { weak: the sink (the toolkit window) owns this window }
+    [Weak] FSink: IPlatformWindowSink;
     FHwnd: Pointer;
     FTitle: string;
     FSize: TSizeF;

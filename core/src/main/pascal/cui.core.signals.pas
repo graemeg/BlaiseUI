@@ -218,7 +218,10 @@ end;
 
 function TNotifySignal.Connect(AHandler: TNotifyProc): TConnection;
 begin
-  Result := FInner.Connect(procedure(AValue: Int)
+  { [Weak Self]: a literal in a method captures Self, and this one is kept
+    in Self's own slot list, so a strong capture would keep the signal (and
+    everything its handlers hold) alive for ever. }
+  Result := FInner.Connect(procedure [Weak Self] (AValue: Int)
     begin
       AHandler();
     end);
@@ -231,7 +234,8 @@ begin
   { The wrapping closure captures the method pointer (receiver unretained)
     and a weak copy of the receiver, so it never extends its lifetime. }
   WeakReceiver := AReceiver;
-  Result := FInner.Connect(procedure(AValue: Int)
+  { [Weak Self] as in Connect: the closure lives in Self's slot list }
+  Result := FInner.Connect(procedure [Weak Self] (AValue: Int)
     begin
       if WeakReceiver <> nil then
         AHandler();

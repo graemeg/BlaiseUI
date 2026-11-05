@@ -56,6 +56,13 @@ type
     procedure TestFocusRingFullyErasedOnTab;
     procedure TestBoxLayoutStretch;
     procedure TestGridLayout;
+    { A closed window, its widgets and its commands are freed once nothing
+      else holds the window: the platform window held the window (its sink)
+      strongly, so the two kept each other alive. }
+    procedure TestClosedWindow_IsFreed;
+    { A window still open when the application goes away (it quit, or the
+      program ended) is freed with it, for the same reason. }
+    procedure TestOpenWindow_FreedWithApplication;
     procedure TestLabelLineBreaks;
     procedure TestPixelSnappingSharesEdges;
     procedure TestScrollAreaWheel;
@@ -441,6 +448,65 @@ begin
   AssertEquals('[65,5 73x40]', B.Bounds.ToString());
   AssertEquals(Float64(147), Float64(C.Bounds.Width), 0);
   AssertEquals(Float64(295), Float64(C.Bounds.Right()), 0.01);
+end;
+
+procedure TWidgetTests.TestClosedWindow_IsFreed;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  Row: TVBox;
+  Cmd: TCommand;
+  [Weak] WatchWindow: TWindow;
+  [Weak] WatchLabel: TLabel;
+  [Weak] WatchCommand: TCommand;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Closing', 200, 100);
+  Row := TVBox.Create(nil);
+  WatchLabel := TLabel.Create(Row, 'Label');
+  Cmd := TCommand.Create('&Do');
+  W.AddCommand(Cmd);
+  WatchCommand := Cmd;
+  W.SetRoot(Row);
+  W.Show();
+  WatchWindow := W;
+  Row := nil;
+  Cmd := nil;
+  W.Close();
+  W := nil;
+  AssertTrue('window freed', WatchWindow = nil);
+  AssertTrue('widget freed', WatchLabel = nil);
+  AssertTrue('command freed', WatchCommand = nil);
+end;
+
+procedure TWidgetTests.TestOpenWindow_FreedWithApplication;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  Lbl: TLabel;
+  [Weak] WatchWindow: TWindow;
+  [Weak] WatchLabel: TLabel;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Open', 200, 100);
+  Lbl := TLabel.Create(nil, 'Label');
+  W.SetRoot(Lbl);
+  W.Show();
+  WatchWindow := W;
+  WatchLabel := Lbl;
+  Lbl := nil;
+  W := nil;
+  App.Quit();
+  App := nil;
+  { Application() keeps the most recent application alive; a newer one
+    takes its place, so the first one goes away here }
+  App := TApplication.Create(P);
+  AssertTrue('window freed', WatchWindow = nil);
+  AssertTrue('widget freed', WatchLabel = nil);
 end;
 
 procedure TWidgetTests.TestGridLayout;

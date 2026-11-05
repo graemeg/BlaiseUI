@@ -87,7 +87,8 @@ type
   TWaylandWindow = class(IPlatformWindow)
   private
     [Weak] FPlatform: TWaylandPlatform;
-    FSink: IPlatformWindowSink;
+    { weak: the sink (the toolkit window) owns this window }
+    [Weak] FSink: IPlatformWindowSink;
     FSurface, FXdgSurface, FToplevel, FDecoration: TWlObject;
     FSize: TSizeF;
     FPendingSize: TSizeF;

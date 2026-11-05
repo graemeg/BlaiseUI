@@ -78,7 +78,8 @@ type
   TX11Window = class(IPlatformWindow)
   private
     [Weak] FPlatform: TX11Platform;
-    FSink: IPlatformWindowSink;
+    { weak: the sink (the toolkit window) owns this window }
+    [Weak] FSink: IPlatformWindowSink;
     FId: UInt32;
     FGC: UInt32;
     FSize: TSizeF;

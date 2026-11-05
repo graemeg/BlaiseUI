@@ -61,7 +61,8 @@ type
   THeadlessWindow = class(IPlatformWindow)
   private
     [Weak] FPlatform: THeadlessPlatform;
-    FSink: IPlatformWindowSink;
+    { weak: the sink (the toolkit window) owns this window }
+    [Weak] FSink: IPlatformWindowSink;
     FTitle: string;
     FSize: TSizeF;
     FScale: Float32;

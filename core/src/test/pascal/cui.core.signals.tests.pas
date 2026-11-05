@@ -18,6 +18,7 @@ type
   public
     Total: Int;
     procedure Handle(AValue: Int);
+    procedure Ping();
   end;
 
   TSignalTests = class(TTestCase)
@@ -33,6 +34,10 @@ type
     procedure TestDeadReceiverIsSkipped;
     procedure TestBlocked;
     procedure TestNotifySignal;
+    { A notify signal with handlers connected is freed when dropped: its
+      wrapping closures live in its own slot list, so they must not keep it
+      alive. }
+    procedure TestNotifySignal_FreedWithHandlers;
   end;
 
 implementation
@@ -40,6 +45,31 @@ implementation
 procedure TReceiver.Handle(AValue: Int);
 begin
   Total := Total + AValue;
+end;
+
+procedure TReceiver.Ping();
+begin
+  Total := Total + 1;
+end;
+
+procedure TSignalTests.TestNotifySignal_FreedWithHandlers;
+var
+  S: TNotifySignal;
+  R: TReceiver;
+  Count: Int;
+  [Weak] Watch: TNotifySignal;
+begin
+  S := TNotifySignal.Create();
+  R := TReceiver.Create();
+  Count := 0;
+  S.Connect(procedure begin Count := Count + 1 end);
+  S.ConnectMethod(R, @R.Ping);
+  S.Emit();
+  AssertEquals(1, Int64(Count));
+  AssertEquals(1, Int64(R.Total));
+  Watch := S;
+  S := nil;
+  AssertTrue('signal freed', Watch = nil);
 end;
 
 procedure TSignalTests.TestEmitInOrder;

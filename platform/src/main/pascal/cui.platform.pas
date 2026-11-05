@@ -103,6 +103,8 @@ type
   end;
 
   IPlatformWindow = interface
+    { The window does not own its sink: the sink (a toolkit window) owns the
+      platform window, so a strong reference back would keep both alive. }
     procedure SetSink(ASink: IPlatformWindowSink);
     procedure Show();
     procedure Hide();
