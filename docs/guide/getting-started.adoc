@@ -30,7 +30,7 @@ https://github.com/graemeg/blaise[Blaise], an Object Pascal compiler.
 
 You need three things:
 
-. *The Blaise compiler*, from `master` at commit `8d7e6454` or later (or a
+. *The Blaise compiler*, from `master` at commit `88b45b57` or later (or a
   pre-release bundle built from it).  Older compilers miscompile the
   toolkit.  `CLAUDE.md` in the repository root explains where to get one.
 . *PasBuild*, from its `master` branch, which builds Blaise projects made

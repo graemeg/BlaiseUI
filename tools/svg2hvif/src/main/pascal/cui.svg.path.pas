@@ -64,7 +64,7 @@ type
   TScanner = class
   public
     S: string;
-    At: Int;
+    Pos: Int;
     constructor Create(const AText: string);
     procedure SkipSeparators();
     function AtEnd(): Boolean;
@@ -76,20 +76,20 @@ type
 constructor TScanner.Create(const AText: string);
 begin
   S := AText;
-  At := 0;
+  Pos := 0;
 end;
 
 procedure TScanner.SkipSeparators();
 begin
-  while (At < Length(S)) and ((S[At] = 32) or (S[At] = 9) or (S[At] = 10) or (S[At] = 13) or
-    (S[At] = 44)) do
-    At := At + 1;
+  while (Pos < Length(S)) and ((S[Pos] = 32) or (S[Pos] = 9) or (S[Pos] = 10) or (S[Pos] = 13) or
+    (S[Pos] = 44)) do
+    Pos := Pos + 1;
 end;
 
 function TScanner.AtEnd(): Boolean;
 begin
   SkipSeparators();
-  Result := At >= Length(S);
+  Result := Pos >= Length(S);
 end;
 
 function IsDigit(B: Int): Boolean;
@@ -102,9 +102,9 @@ var
   B: Int;
 begin
   SkipSeparators();
-  if At >= Length(S) then
+  if Pos >= Length(S) then
     Exit(False);
-  B := S[At];
+  B := S[Pos];
   Result := IsDigit(B) or (B = 45) or (B = 43) or (B = 46);
 end;
 
@@ -117,49 +117,49 @@ var
 begin
   SkipSeparators();
   Neg := False;
-  if (At < Length(S)) and ((S[At] = 45) or (S[At] = 43)) then
+  if (Pos < Length(S)) and ((S[Pos] = 45) or (S[Pos] = 43)) then
   begin
-    Neg := S[At] = 45;
-    At := At + 1;
+    Neg := S[Pos] = 45;
+    Pos := Pos + 1;
   end;
   Value := 0;
   Any := False;
-  while (At < Length(S)) and IsDigit(S[At]) do
+  while (Pos < Length(S)) and IsDigit(S[Pos]) do
   begin
-    Value := Value * 10 + (S[At] - 48);
-    At := At + 1;
+    Value := Value * 10 + (S[Pos] - 48);
+    Pos := Pos + 1;
     Any := True;
   end;
-  if (At < Length(S)) and (S[At] = 46) then
+  if (Pos < Length(S)) and (S[Pos] = 46) then
   begin
-    At := At + 1;
+    Pos := Pos + 1;
     Scale := 0.1;
-    while (At < Length(S)) and IsDigit(S[At]) do
+    while (Pos < Length(S)) and IsDigit(S[Pos]) do
     begin
-      Value := Value + (S[At] - 48) * Scale;
+      Value := Value + (S[Pos] - 48) * Scale;
       Scale := Scale / 10;
-      At := At + 1;
+      Pos := Pos + 1;
       Any := True;
     end;
   end;
   if not Any then
-    raise ESvgPathError.Create('SVG: number expected at byte ' + IntToStr(At));
-  if (At < Length(S)) and ((S[At] = 101) or (S[At] = 69)) and (At + 1 < Length(S)) and
-    (IsDigit(S[At + 1]) or (((S[At + 1] = 45) or (S[At + 1] = 43)) and (At + 2 < Length(S)) and
-    IsDigit(S[At + 2]))) then
+    raise ESvgPathError.Create('SVG: number expected at byte ' + IntToStr(Pos));
+  if (Pos < Length(S)) and ((S[Pos] = 101) or (S[Pos] = 69)) and (Pos + 1 < Length(S)) and
+    (IsDigit(S[Pos + 1]) or (((S[Pos + 1] = 45) or (S[Pos + 1] = 43)) and (Pos + 2 < Length(S)) and
+    IsDigit(S[Pos + 2]))) then
   begin
-    At := At + 1;
+    Pos := Pos + 1;
     ExpNeg := False;
-    if (S[At] = 45) or (S[At] = 43) then
+    if (S[Pos] = 45) or (S[Pos] = 43) then
     begin
-      ExpNeg := S[At] = 45;
-      At := At + 1;
+      ExpNeg := S[Pos] = 45;
+      Pos := Pos + 1;
     end;
     Exp := 0;
-    while (At < Length(S)) and IsDigit(S[At]) do
+    while (Pos < Length(S)) and IsDigit(S[Pos]) do
     begin
-      Exp := Exp * 10 + (S[At] - 48);
-      At := At + 1;
+      Exp := Exp * 10 + (S[Pos] - 48);
+      Pos := Pos + 1;
     end;
     for I := 1 to Exp do
       if ExpNeg then
@@ -175,10 +175,10 @@ end;
 function TScanner.ReadFlag(): Boolean;
 begin
   SkipSeparators();
-  if (At >= Length(S)) or ((S[At] <> 48) and (S[At] <> 49)) then
-    raise ESvgPathError.Create('SVG: arc flag expected at byte ' + IntToStr(At));
-  Result := S[At] = 49;
-  At := At + 1;
+  if (Pos >= Length(S)) or ((S[Pos] <> 48) and (S[Pos] <> 49)) then
+    raise ESvgPathError.Create('SVG: arc flag expected at byte ' + IntToStr(Pos));
+  Result := S[Pos] = 49;
+  Pos := Pos + 1;
 end;
 
 function ParseNumbers(const AText: string): TList<Float64>;
@@ -402,8 +402,8 @@ begin
   begin
     if not Sc.AtNumber() then
     begin
-      Cmd := Sc.S[Sc.At];
-      Sc.At := Sc.At + 1;
+      Cmd := Sc.S[Sc.Pos];
+      Sc.Pos := Sc.Pos + 1;
     end
     else if Cmd = 0 then
       raise ESvgPathError.Create('SVG: path data must start with a command');
@@ -521,7 +521,7 @@ begin
           Y := StartY;
         end;
     else
-      raise ESvgPathError.Create('SVG: unknown path command at byte ' + IntToStr(Sc.At - 1));
+      raise ESvgPathError.Create('SVG: unknown path command at byte ' + IntToStr(Sc.Pos - 1));
     end;
     Prev := Cmd;
   end;

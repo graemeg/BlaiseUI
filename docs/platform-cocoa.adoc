@@ -52,7 +52,7 @@ blaise --source src/main/pascal/HelloWindow.pas \
 ----
 
 or `pasbuild compile -m example-hello-window --compiler <blaise>`, with
-Blaise `8d7e6454` or later.  If the demo misbehaves (wrong sizes, garbled
+Blaise `88b45b57` or later.  If the demo misbehaves (wrong sizes, garbled
 coordinates), check link:blaise-patches/README.adoc[Blaise issues] for an
 open compiler issue.
 
