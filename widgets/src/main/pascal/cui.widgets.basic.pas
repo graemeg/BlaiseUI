@@ -20,7 +20,7 @@ uses
   SysUtils, Generics.Collections,
   cui.core.geometry, cui.core.colour, cui.core.signals,
   cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
-  cui.text.layout,
+  cui.text.layout, cui.text.paragraph,
   cui.platform.events,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget;
 
@@ -34,8 +34,13 @@ type
     FColorRole: TColorRole;
     FAlign: THorizontalTextAlign;
     FLines: TList<TTextLine>;
+    FWrapWidth: Float32;
+    FParagraph: TParagraphLayout;
     procedure SetText(const AValue: string);
     procedure SetTextStyle(AValue: TTextStyle);
+    procedure SetWrapWidth(AValue: Float32);
+    { The text wrapped at WrapWidth, when that is set. }
+    function Paragraph(): TParagraphLayout;
     { One shaped line per line of the text: a #10 starts a new line. }
     function Lines(): TList<TTextLine>;
   protected
@@ -48,6 +53,9 @@ type
     property TextStyle: TTextStyle read FTextStyle write SetTextStyle;
     property ColorRole: TColorRole read FColorRole write FColorRole;
     property Align: THorizontalTextAlign read FAlign write FAlign;
+    { Above 0, the text wraps between words to stay this wide; 0 (the
+      default) keeps each line of the text whole. }
+    property WrapWidth: Float32 read FWrapWidth write SetWrapWidth;
   end;
 
   TButton = class(TWidget)
@@ -124,6 +132,7 @@ begin
     Exit;
   FText := AValue;
   FLines := nil;
+  FParagraph := nil;
   RequestLayout();
   Invalidate();
 end;
@@ -132,7 +141,25 @@ procedure TLabel.SetTextStyle(AValue: TTextStyle);
 begin
   FTextStyle := AValue;
   FLines := nil;
+  FParagraph := nil;
   RequestLayout();
+end;
+
+procedure TLabel.SetWrapWidth(AValue: Float32);
+begin
+  if FWrapWidth = AValue then
+    Exit;
+  FWrapWidth := AValue;
+  FParagraph := nil;
+  RequestLayout();
+  Invalidate();
+end;
+
+function TLabel.Paragraph(): TParagraphLayout;
+begin
+  if FParagraph = nil then
+    FParagraph := TParagraphLayout.Create(Theme().Font(FTextStyle), FText, FWrapWidth);
+  Result := FParagraph;
 end;
 
 function TLabel.Lines(): TList<TTextLine>;
@@ -158,6 +185,8 @@ var
   L: TTextLine;
   W, H: Float32;
 begin
+  if FWrapWidth > 0 then
+    Exit(SizeF(Paragraph().Width(), Paragraph().Height()));
   W := 0;
   H := 0;
   for L in Lines() do
@@ -175,11 +204,16 @@ var
   L: TTextLine;
   Ink: TPaint;
 begin
+  Ink := PaintSolid(Theme().ColorFor(FColorRole, StyleClass, States()));
+  if FWrapWidth > 0 then
+  begin
+    Paragraph().Draw(ACanvas, PointF(0, (Bounds.Height - Paragraph().Height()) / 2), Ink);
+    Exit;
+  end;
   H := 0;
   for L in Lines() do
     H := H + L.Height();
   Y := (Bounds.Height - H) / 2;
-  Ink := PaintSolid(Theme().ColorFor(FColorRole, StyleClass, States()));
   for L in Lines() do
   begin
     case FAlign of

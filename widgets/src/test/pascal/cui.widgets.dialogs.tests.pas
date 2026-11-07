@@ -16,7 +16,7 @@ uses
   cui.graphics.golden,
   cui.text.font, cui.text.layout, cui.text.defaultfonts,
   cui.platform, cui.platform.events, cui.platform.headless,
-  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.layouts, cui.toolkit.testing,
+  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.widget, cui.toolkit.layouts, cui.toolkit.testing,
   cui.widgets.basic, cui.widgets.dialogs;
 
 type
@@ -31,6 +31,7 @@ type
     procedure TestWindowKnowsItsApplication;
     procedure TestMessageDialogEnterAndEscape;
     procedure TestMessageDialogButtonsAndSemantics;
+    procedure TestALongMessageWrapsInsideTheWindow;
     procedure TestInputQuery;
     procedure TestApplyKeepsTheDialogOpen;
     procedure TestFileDialogNavigatesAndFilters;
@@ -111,6 +112,26 @@ begin
   AssertTrue('text is a label', D.Exists(srLabel, 'This cannot be undone.'));
   D.Click(srButton, 'No');
   AssertTrue('No', R = drNo);
+end;
+
+{ A long message wraps at the dialog's width rather than running past the
+  window's edge. }
+procedure TDialogTests.TestALongMessageWrapsInsideTheWindow;
+var
+  D: TTestDriver;
+  Text: string;
+  Msg, Dlg: TSemanticNode;
+begin
+  D := NewDriver();
+  Text := 'Facet 0.1.0, a Minecraft launcher for PrismLauncher and MultiMC data folders, written in '
+    + 'Blaise with Blaise Canvas UI. Licensed under the GPL, version 3.';
+  ShowMessage(FWin, 'About', Text, [dbOK], nil);
+  D.RunFrames(1);
+  Dlg := D.Find(srDialog, 'About');
+  Msg := D.Find(srLabel, Text);
+  AssertTrue('the dialog fits the window', Dlg.Bounds.Width <= 520);
+  AssertTrue('the text fits the dialog', Msg.Bounds.Right() <= Dlg.Bounds.Right());
+  AssertTrue('on several lines', Msg.Bounds.Height > 1.5 * CurrentTheme().Font(tsBody).LineHeight());
 end;
 
 procedure TDialogTests.TestApplyKeepsTheDialogOpen;

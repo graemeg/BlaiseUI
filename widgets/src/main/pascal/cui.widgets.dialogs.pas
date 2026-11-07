@@ -325,6 +325,7 @@ begin
   Result := TDialog.Create(ATitle);
   L := TLabel.Create(Result.Content(), AText);
   L.Layout.MinSize := SizeF(240, 0);
+  L.WrapWidth := 420;
   if AButtons = [] then
     AButtons := [dbOK];
   if dbNo in AButtons then
