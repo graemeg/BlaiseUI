@@ -15,7 +15,8 @@
   stroke-linejoin, stroke-miterlimit, stroke-opacity and opacity, given as
   attributes or in style=""; transform (matrix, translate, scale, rotate,
   skewX, skewY).  Definitions (defs, clipPath, mask, gradients, symbols)
-  are not drawn; clipping is ignored; a gradient fill uses its first stop.
+  are not drawn; clipping is ignored; a gradient fill uses its first stop,
+  taken through href / xlink:href when the gradient has no stops of its own.
   Even-odd fills are reoriented for HVIF's non-zero rule (cui.svg.path).
   Group opacity multiplies into its children's colours. }
 
@@ -56,7 +57,11 @@ type
   public
     Writer: THvifWriter;
     Gradients: TDictionary<string, TColor>;
+    { Gradients without stops of their own: id -> the id their href names. }
+    GradientLinks: TDictionary<string, string>;
+    LinkedIds: TList<string>;
     procedure CollectGradients(E: TXMLElement);
+    procedure ResolveGradientLinks();
     procedure Walk(E: TXMLElement; const AStyle: TSvgStyle; const AMatrix: TMatrix2D);
     procedure Emit(APaths: TList<THvifPath>; const AStyle: TSvgStyle; const AMatrix: TMatrix2D);
     function ParsePaint(const AValue: string; out ANone: Boolean; var AColor: TColor): Boolean;
@@ -194,18 +199,58 @@ var
   I: Int;
   Kids: TList<TXMLElement>;
   C: TColor;
-  Name: string;
+  Name, Href: string;
 begin
   Name := E.Name;
   if ((Name = 'linearGradient') or (Name = 'radialGradient')) and (E.GetAttribute('id') <> '') then
   begin
     Kids := E.Elements('stop');
-    if (Kids.Count > 0) and ParseColor(Attr(Kids[0], 'stop-color'), C) then
-      Gradients[E.GetAttribute('id')] := C;
+    if Kids.Count > 0 then
+    begin
+      if ParseColor(Attr(Kids[0], 'stop-color'), C) then
+        Gradients[E.GetAttribute('id')] := C;
+    end
+    else
+    begin
+      { The reader keeps a prefixed name as written. }
+      Href := Trimmed(E.GetAttribute('xlink:href'));
+      if Href = '' then
+        Href := Trimmed(E.GetAttribute('href'));
+      if Pos('#', Href) = 0 then
+      begin
+        GradientLinks[E.GetAttribute('id')] := Copy(Href, 1, Length(Href) - 1);
+        LinkedIds.Add(E.GetAttribute('id'));
+      end;
+    end;
   end;
   Kids := E.Elements();
   for I := 0 to Kids.Count - 1 do
     CollectGradients(Kids[I]);
+end;
+
+{ A gradient that takes its stops from another through href (as Inkscape
+  writes them) gets that one's colour, following chains in any document
+  order; a chain that loops, or ends without stops, gives no colour. }
+procedure TConverter.ResolveGradientLinks();
+var
+  I, Steps: Int;
+  Id, Target: string;
+  C: TColor;
+begin
+  for I := 0 to LinkedIds.Count - 1 do
+  begin
+    Id := LinkedIds[I];
+    Target := GradientLinks[Id];
+    Steps := 0;
+    while (not Gradients.ContainsKey(Target)) and GradientLinks.ContainsKey(Target) and
+      (Steps <= LinkedIds.Count) do
+    begin
+      Target := GradientLinks[Target];
+      Steps := Steps + 1;
+    end;
+    if Gradients.TryGetValue(Target, C) then
+      Gradients[Id] := C;
+  end;
 end;
 
 { The transform list ATransform; for "A B" points go through B, then A. }
@@ -498,7 +543,10 @@ begin
   C := TConverter.Create();
   C.Writer := THvifWriter.Create();
   C.Gradients := TDictionary<string, TColor>.Create();
+  C.GradientLinks := TDictionary<string, string>.Create();
+  C.LinkedIds := TList<string>.Create();
   C.CollectGradients(Root);
+  C.ResolveGradientLinks();
   C.Walk(Root, S, M);
   try
     Result := C.Writer.ToBytes();

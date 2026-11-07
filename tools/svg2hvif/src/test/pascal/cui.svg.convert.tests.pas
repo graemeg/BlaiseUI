@@ -29,6 +29,9 @@ type
     procedure TestStyleAttributeWins;
     procedure TestDefinitionsAreNotDrawn;
     procedure TestGradientUsesItsFirstStop;
+    procedure TestLinkedGradientUsesItsTargetsFirstStop;
+    procedure TestLinkedGradientChainInAnyOrder;
+    procedure TestLinkedGradientCycleHasNoFill;
     procedure TestOpacityMultiplies;
     procedure TestRejectsNonSvg;
   end;
@@ -147,6 +150,49 @@ begin
     '<stop offset="1" stop-color="#445566"/></linearGradient></defs>' +
     '<rect width="4" height="4" fill="url(#g)"/></svg>'));
   AssertEquals('#112233ff', I.Style(0).Color.ToHex());
+end;
+
+procedure TSvgConvertTests.TestLinkedGradientUsesItsTargetsFirstStop;
+var
+  I: THvifIcon;
+begin
+  { Inkscape's pairs: one gradient holds the stops, the one the shape uses
+    only its coordinates and xlink:href to the first. }
+  I := THvifIcon.Parse(SvgToHvif('<svg width="16" height="16" viewBox="0 0 16 16" fill="none" ' +
+    'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs>' +
+    '<linearGradient id="stops"><stop offset="0" style="stop-color:#77563b;stop-opacity:1;"/>' +
+    '<stop offset="1" stop-color="#445566"/></linearGradient>' +
+    '<linearGradient xlink:href="#stops" id="used" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="0"/>' +
+    '</defs><rect width="4" height="4" style="fill:url(#used)"/></svg>'));
+  AssertEquals('one filled rectangle', 1, I.ShapeCount());
+  AssertEquals('#77563bff', I.Style(0).Color.ToHex());
+end;
+
+procedure TSvgConvertTests.TestLinkedGradientChainInAnyOrder;
+var
+  I: THvifIcon;
+begin
+  { top -> mid -> stops, each link written before the gradient it names. }
+  I := THvifIcon.Parse(SvgToHvif('<svg width="16" height="16" viewBox="0 0 16 16" fill="none" ' +
+    'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs>' +
+    '<radialGradient id="top" href="#mid" cx="2" cy="2" r="2"/>' +
+    '<linearGradient id="mid" xlink:href="#stops"/>' +
+    '<linearGradient id="stops"><stop offset="0" stop-color="#112233"/></linearGradient>' +
+    '</defs><rect width="4" height="4" fill="url(#top)"/></svg>'));
+  AssertEquals('one filled rectangle', 1, I.ShapeCount());
+  AssertEquals('#112233ff', I.Style(0).Color.ToHex());
+end;
+
+procedure TSvgConvertTests.TestLinkedGradientCycleHasNoFill;
+var
+  I: THvifIcon;
+begin
+  I := THvifIcon.Parse(SvgToHvif('<svg width="16" height="16" viewBox="0 0 16 16" fill="none" ' +
+    'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs>' +
+    '<linearGradient id="a" xlink:href="#b"/><linearGradient id="b" xlink:href="#a"/>' +
+    '<linearGradient id="self" href="#self"/></defs>' +
+    '<rect width="4" height="4" fill="url(#a)"/><rect width="4" height="4" fill="url(#self)"/></svg>'));
+  AssertEquals('no fill, so nothing drawn', 0, I.ShapeCount());
 end;
 
 procedure TSvgConvertTests.TestOpacityMultiplies;
