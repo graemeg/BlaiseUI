@@ -226,9 +226,14 @@ type
     it.  For application keymaps (chords, double-tapped modifiers). }
   TKeyPreview = reference to function(const E: TKeyEvent): Boolean;
 
+  { Asked before the user closes a window from its title bar; False keeps
+    it open. }
+  TCloseQuery = reference to function(): Boolean;
+
   TWindow = class(IPlatformWindowSink)
   private
     FKeyPreview: TKeyPreview;
+    FCloseQuery: TCloseQuery;
     [Weak] FApp: TApplication;
     FPlatformWindow: IPlatformWindow;
     FRoot: TWidget;
@@ -337,6 +342,10 @@ type
     { Every key event, presses and releases of modifier keys included, goes
       here first (see TKeyPreview). }
     property KeyPreview: TKeyPreview read FKeyPreview write FKeyPreview;
+    { Asked when the user closes the window from its title bar; False keeps
+      it open.  Close() itself does not ask.  Nil
+      closes without asking. }
+    property CloseQuery: TCloseQuery read FCloseQuery write FCloseQuery;
     { Threads for large repaints: 0 picks the processor count (up to 4);
       1 renders on the UI thread only.  The pixels are identical either way. }
     property RenderThreads: Int read FRenderThreads write FRenderThreads;
@@ -1093,6 +1102,9 @@ begin
   if FClosed then
     Exit;
   FClosed := True;
+  { The query usually holds the window: drop it, or the two keep each
+    other alive. }
+  FCloseQuery := nil;
   FPlatformWindow.Close();
   { Break any closure cycles held by command signals. }
   for I := 0 to FCommands.Count - 1 do
@@ -1707,6 +1719,8 @@ end;
 
 procedure TWindow.CloseRequested();
 begin
+  if Assigned(FCloseQuery) and not FCloseQuery() then
+    Exit;
   Close();
 end;
 

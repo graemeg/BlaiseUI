@@ -63,6 +63,8 @@ type
     { A window still open when the application goes away (it quit, or the
       program ended) is freed with it, for the same reason. }
     procedure TestOpenWindow_FreedWithApplication;
+    { Closing from the title bar asks CloseQuery first; Close() does not. }
+    procedure TestCloseQueryCanRefuseTheTitleBarClose;
     procedure TestLabelLineBreaks;
     procedure TestPixelSnappingSharesEdges;
     procedure TestScrollAreaWheel;
@@ -479,6 +481,44 @@ begin
   AssertTrue('window freed', WatchWindow = nil);
   AssertTrue('widget freed', WatchLabel = nil);
   AssertTrue('command freed', WatchCommand = nil);
+end;
+
+procedure TWidgetTests.TestCloseQueryCanRefuseTheTitleBarClose;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W, Other: TWindow;
+  Asked: Int;
+  Allow: Boolean;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  Other := TWindow.Create(App, 'Other', 200, 100);
+  W := TWindow.Create(App, 'Asking', 200, 100);
+  W.SetRoot(TVBox.Create(nil));
+  W.Show();
+  Asked := 0;
+  Allow := False;
+  W.CloseQuery := function(): Boolean
+    begin
+      Inc(Asked);
+      Result := Allow;
+    end;
+  W.CloseRequested();
+  AssertEquals('asked', 1, Int64(Asked));
+  AssertFalse('refused: still open', W.IsClosed);
+  Allow := True;
+  W.CloseRequested();
+  AssertTrue('allowed: closed', W.IsClosed);
+  AssertEquals('asked again', 2, Int64(Asked));
+  Other.CloseQuery := function(): Boolean
+    begin
+      Inc(Asked);
+      Result := False;
+    end;
+  Other.Close();
+  AssertTrue('Close() closes without asking', Other.IsClosed);
+  AssertEquals('not asked', 2, Int64(Asked));
 end;
 
 procedure TWidgetTests.TestOpenWindow_FreedWithApplication;
