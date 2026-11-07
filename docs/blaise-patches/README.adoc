@@ -98,6 +98,15 @@ begin
 end.
 ----
 
+A second form, *suspected* (not yet isolated), found the same day in Facet
+Launcher's `ui` module: with `FTask: TBackgroundTask<TInstance>` as a field
+of a class in a unit's interface, PasBuild's generated `bootstrap_program`
+for the library failed with `Unknown type 'TTaskProgress' ('TTaskProgress'
+is declared in unit 'cui.toolkit.tasks', which is not in the uses clause)`:
+the specialisation is compiled in a scope that does not see the generic's
+own unit.  Using the specialisation only in the implementation (the field
+declared `TObject` and cast there) compiles.
+
 *Workaround in the toolkit:* in `cui.toolkit.tasks`, `TBackgroundTask<T>`
 keeps its fields and `Start` in a second `public` section marked internal,
 and `TTaskContext` offers `SetDeliver` instead of the generic writing its
