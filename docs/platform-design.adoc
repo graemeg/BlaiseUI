@@ -241,8 +241,8 @@ macOS run loop.
 
 [source,pascal]
 ----
-Task := TBackgroundTask<TThumbnail>.Run(
-  function(const Ctx: TTaskContext): TThumbnail
+Task := TBackgroundTask<TThumbnail>.Run(App.Platform,
+  function(Ctx: TTaskContext): TThumbnail
   begin
     Result := DecodeThumbnail(Path, Ctx);   { worker thread; checks Ctx.Cancelled }
   end);
@@ -251,8 +251,14 @@ Task.Completed.Connect(...);                { UI thread; result or exception }
 Task.Cancel();
 ----
 
-It runs on a shared worker pool and delivers progress and completion through
-`InvokeLater`.
+Implemented in `cui.toolkit.tasks` (toolkit module).  Each task runs on a
+`TThread` of its own (a shared pool is not needed yet) and delivers progress
+and its outcome through `InvokeLater`, as the `Progress`, `Succeeded`,
+`Failed` and `Finished` signals.  Progress the UI thread has not drained yet
+is merged, so a fast worker never builds a backlog.  An exception escaping
+the work arrives as a `TTaskError` (class name and message).  The task keeps
+itself alive until `Finished` is delivered, and its thread is released on
+the UI thread, so releasing it never waits.
 
 [[fibre-modal]]
 === Modal dialogs

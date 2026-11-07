@@ -13,7 +13,8 @@ program TestRunner;
 uses
   blaise.testing,
   blaise.testing.runner.text,
-  cui.toolkit.tests;
+  cui.toolkit.tests,
+  cui.toolkit.tasks.tests;
 
 begin
   Halt(RunAll());

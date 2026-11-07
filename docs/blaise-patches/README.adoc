@@ -8,9 +8,9 @@ the toolkit.  It is shared by every session working on the toolkit: record
 an issue here when it is found, so that other sessions know about it and
 the Blaise maintainers can reproduce it.
 
-*Open issues:* none.  Every issue reported so far is fixed upstream as of
-Blaise `master` `88b45b57` (2026-11-05), which is the minimum compiler for
-the toolkit, and the toolkit carries no workarounds.  Fixed entries are
+*Open issues:* one, a generic class's private members (below).  Every
+earlier issue is fixed upstream as of Blaise `master` `88b45b57`
+(2026-11-05), which is the minimum compiler for the toolkit.  Fixed entries are
 removed from this document; their history is in its git log (for example
 commit `c3a2610` for the last one) and in the fixing Blaise commits.
 
@@ -30,6 +30,78 @@ Add one section per issue, open issues first, containing:
 When Blaise fixes an issue, remove the workaround, raise the minimum
 compiler in `CLAUDE.md` and `docs/handoff.adoc` if the toolkit now depends
 on the fix, and delete the entry.
+
+== Open: a generic's private members are checked from the specialising unit
+
+*Status:* worked around; found 2026-11-07 with Blaise `master` `e854f4e4`,
+macOS arm64.
+
+A generic class whose own method uses one of its private members, or a
+private member of another class in the same unit, fails to compile once the
+generic is specialised in another unit:
+
+----
+Semantic error: 'Fill' is not accessible from here at line 25 col 3 in Main
+----
+
+The access sits in the generic's unit, where private members are visible;
+the check appears to run against the unit that specialises the generic.
+
+Reproduction, two files:
+
+[source,pascal]
+----
+unit genbox;
+
+interface
+
+type
+  TBox<T> = class
+  private
+    FValue: T;
+    procedure Fill(AValue: T);
+  public
+    static function Make(AValue: T): TBox<T>;
+    function Value(): T;
+  end;
+
+implementation
+
+procedure TBox<T>.Fill(AValue: T);
+begin
+  FValue := AValue;
+end;
+
+static function TBox<T>.Make(AValue: T): TBox<T>;
+begin
+  Result := TBox<T>.Create();
+  Result.Fill(AValue);
+end;
+
+function TBox<T>.Value(): T;
+begin
+  Result := FValue;
+end;
+
+end.
+----
+
+[source,pascal]
+----
+program Main;
+
+uses
+  genbox;
+
+begin
+  WriteLn(TBox<Int>.Make(42).Value());   { expected: 42 }
+end.
+----
+
+*Workaround in the toolkit:* in `cui.toolkit.tasks`, `TBackgroundTask<T>`
+keeps its fields and `Start` in a second `public` section marked internal,
+and `TTaskContext` offers `SetDeliver` instead of the generic writing its
+private `FDeliver`.  Once fixed, make those members private again.
 
 == Porting note: pointer arithmetic is byte-addressed
 
