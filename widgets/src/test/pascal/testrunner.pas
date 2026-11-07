@@ -20,6 +20,7 @@ uses
   cui.widgets.edit.tests,
   cui.widgets.controls.tests,
   cui.widgets.views.tests,
+  cui.widgets.iconview.tests,
   cui.widgets.dialogs.tests,
   cui.widgets.codeedit.tests,
   cui.widgets.atspi.tests,

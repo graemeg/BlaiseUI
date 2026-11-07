@@ -409,6 +409,13 @@ Lists, trees and tables do not create a widget per item.
 * *Delegates* paint items and create a temporary *editor* widget for in-place
   editing.  This keeps fpGUI's custom-draw flexibility (`OnDrawCell`) with a
   clearer contract.
+* `TIconView` (`cui.widgets.iconview`) is the icon grid: tiles of an icon
+  (HVIF or raster) above a two-line name, flowing to the view's width in
+  groups under collapsible headers, as a launcher's instance view or a file
+  manager's icon mode.  It keeps its own items and groups rather than a
+  model, has one current item across all groups, moves it with the arrow
+  keys through the grid as shown, and signals `Activated`,
+  `ContextRequested` and `GroupToggled`.
 * Selection is a separate `TSelectionModel`, so several views can share one.
 * Sorting and filtering are *proxy models* wrapping a source model.
 * Each visible item contributes a virtual node to the semantic tree (see
