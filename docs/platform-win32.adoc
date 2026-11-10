@@ -75,7 +75,7 @@ platform contract.
   `IRangeValueProvider`, `IExpandCollapseProvider`,
   `ISelectionItemProvider`).
 * *Mechanics:* a Blaise record per interface holding a pointer to a static
-  vtable of `stdcall` routines (`QueryInterface`, `AddRef`, `Release`, then
+  vtable of `cdecl` routines (`QueryInterface`, `AddRef`, `Release`, then
   the interface's methods in declaration order); a provider object owns one
   record per interface it exposes and maps `this` back to itself by offset.
   `WM_GETOBJECT` with `UiaRootObjectId` returns

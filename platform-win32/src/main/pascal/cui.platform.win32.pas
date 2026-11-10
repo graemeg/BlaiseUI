@@ -168,7 +168,7 @@ function FromWide(P: Pointer; ACount: Int): string;
 implementation
 
 { ------------------------------------------------------------------------
-  Win32 API (x64: one calling convention; stdcall is accepted and ignored)
+  Win32 API (x64: one calling convention, the C one, written cdecl)
   ------------------------------------------------------------------------ }
 
 type
@@ -250,79 +250,79 @@ type
     MaxTrackSize: array[0..1] of Int32;
   end;
 
-function GetModuleHandleW(AName: Pointer): Pointer; stdcall; external 'kernel32' name 'GetModuleHandleW';
-function GetCurrentThreadId(): UInt32; stdcall; external 'kernel32' name 'GetCurrentThreadId';
-function QueryPerformanceCounter(ACount: Pointer): Int32; stdcall; external 'kernel32' name 'QueryPerformanceCounter';
-function QueryPerformanceFrequency(AFreq: Pointer): Int32; stdcall; external 'kernel32' name 'QueryPerformanceFrequency';
-function GlobalAlloc(AFlags: UInt32; ABytes: UInt64): Pointer; stdcall; external 'kernel32' name 'GlobalAlloc';
-function GlobalLock(AMem: Pointer): Pointer; stdcall; external 'kernel32' name 'GlobalLock';
-function GlobalUnlock(AMem: Pointer): Int32; stdcall; external 'kernel32' name 'GlobalUnlock';
+function GetModuleHandleW(AName: Pointer): Pointer; cdecl; external 'kernel32' name 'GetModuleHandleW';
+function GetCurrentThreadId(): UInt32; cdecl; external 'kernel32' name 'GetCurrentThreadId';
+function QueryPerformanceCounter(ACount: Pointer): Int32; cdecl; external 'kernel32' name 'QueryPerformanceCounter';
+function QueryPerformanceFrequency(AFreq: Pointer): Int32; cdecl; external 'kernel32' name 'QueryPerformanceFrequency';
+function GlobalAlloc(AFlags: UInt32; ABytes: UInt64): Pointer; cdecl; external 'kernel32' name 'GlobalAlloc';
+function GlobalLock(AMem: Pointer): Pointer; cdecl; external 'kernel32' name 'GlobalLock';
+function GlobalUnlock(AMem: Pointer): Int32; cdecl; external 'kernel32' name 'GlobalUnlock';
 
-function RegisterClassExW(const AClass: TWndClassEx): UInt16; stdcall; external 'user32' name 'RegisterClassExW';
+function RegisterClassExW(const AClass: TWndClassEx): UInt16; cdecl; external 'user32' name 'RegisterClassExW';
 function CreateWindowExW(AExStyle: UInt32; AClassName, AWindowName: Pointer; AStyle: UInt32;
-  AX, AY, AWidth, AHeight: Int32; AParent, AMenu, AInstance, AParam: Pointer): Pointer; stdcall;
+  AX, AY, AWidth, AHeight: Int32; AParent, AMenu, AInstance, AParam: Pointer): Pointer; cdecl;
   external 'user32' name 'CreateWindowExW';
-function DefWindowProcW(AHwnd: Pointer; AMsg: UInt32; AWParam: UInt64; ALParam: Int64): Int64; stdcall;
+function DefWindowProcW(AHwnd: Pointer; AMsg: UInt32; AWParam: UInt64; ALParam: Int64): Int64; cdecl;
   external 'user32' name 'DefWindowProcW';
-function DestroyWindow(AHwnd: Pointer): Int32; stdcall; external 'user32' name 'DestroyWindow';
-function ShowWindow(AHwnd: Pointer; ACmd: Int32): Int32; stdcall; external 'user32' name 'ShowWindow';
-function SetWindowTextW(AHwnd: Pointer; AText: Pointer): Int32; stdcall; external 'user32' name 'SetWindowTextW';
-function GetClientRect(AHwnd: Pointer; var ARect: TWinRect): Int32; stdcall; external 'user32' name 'GetClientRect';
-function SetWindowPos(AHwnd, AAfter: Pointer; AX, AY, ACx, ACy: Int32; AFlags: UInt32): Int32; stdcall;
+function DestroyWindow(AHwnd: Pointer): Int32; cdecl; external 'user32' name 'DestroyWindow';
+function ShowWindow(AHwnd: Pointer; ACmd: Int32): Int32; cdecl; external 'user32' name 'ShowWindow';
+function SetWindowTextW(AHwnd: Pointer; AText: Pointer): Int32; cdecl; external 'user32' name 'SetWindowTextW';
+function GetClientRect(AHwnd: Pointer; var ARect: TWinRect): Int32; cdecl; external 'user32' name 'GetClientRect';
+function SetWindowPos(AHwnd, AAfter: Pointer; AX, AY, ACx, ACy: Int32; AFlags: UInt32): Int32; cdecl;
   external 'user32' name 'SetWindowPos';
 function AdjustWindowRectExForDpi(var ARect: TWinRect; AStyle: UInt32; AMenu: Int32; AExStyle: UInt32;
-  ADpi: UInt32): Int32; stdcall; external 'user32' name 'AdjustWindowRectExForDpi';
-function GetDpiForWindow(AHwnd: Pointer): UInt32; stdcall; external 'user32' name 'GetDpiForWindow';
-function GetDpiForSystem(): UInt32; stdcall; external 'user32' name 'GetDpiForSystem';
-function SetProcessDpiAwarenessContext(AContext: Int64): Int32; stdcall;
+  ADpi: UInt32): Int32; cdecl; external 'user32' name 'AdjustWindowRectExForDpi';
+function GetDpiForWindow(AHwnd: Pointer): UInt32; cdecl; external 'user32' name 'GetDpiForWindow';
+function GetDpiForSystem(): UInt32; cdecl; external 'user32' name 'GetDpiForSystem';
+function SetProcessDpiAwarenessContext(AContext: Int64): Int32; cdecl;
   external 'user32' name 'SetProcessDpiAwarenessContext';
-function PeekMessageW(var AMsg: TMsg; AHwnd: Pointer; AMin, AMax, ARemove: UInt32): Int32; stdcall;
+function PeekMessageW(var AMsg: TMsg; AHwnd: Pointer; AMin, AMax, ARemove: UInt32): Int32; cdecl;
   external 'user32' name 'PeekMessageW';
-function TranslateMessage(const AMsg: TMsg): Int32; stdcall; external 'user32' name 'TranslateMessage';
-function DispatchMessageW(const AMsg: TMsg): Int64; stdcall; external 'user32' name 'DispatchMessageW';
+function TranslateMessage(const AMsg: TMsg): Int32; cdecl; external 'user32' name 'TranslateMessage';
+function DispatchMessageW(const AMsg: TMsg): Int64; cdecl; external 'user32' name 'DispatchMessageW';
 function MsgWaitForMultipleObjects(ACount: UInt32; AHandles: Pointer; AWaitAll: Int32; ATimeout: UInt32;
-  AWakeMask: UInt32): UInt32; stdcall; external 'user32' name 'MsgWaitForMultipleObjects';
-function PostThreadMessageW(AThread: UInt32; AMsg: UInt32; AWParam: UInt64; ALParam: Int64): Int32; stdcall;
+  AWakeMask: UInt32): UInt32; cdecl; external 'user32' name 'MsgWaitForMultipleObjects';
+function PostThreadMessageW(AThread: UInt32; AMsg: UInt32; AWParam: UInt64; ALParam: Int64): Int32; cdecl;
   external 'user32' name 'PostThreadMessageW';
-function InvalidateRect(AHwnd: Pointer; ARect: Pointer; AErase: Int32): Int32; stdcall;
+function InvalidateRect(AHwnd: Pointer; ARect: Pointer; AErase: Int32): Int32; cdecl;
   external 'user32' name 'InvalidateRect';
-function BeginPaint(AHwnd: Pointer; var APaint: TPaintStruct): Pointer; stdcall; external 'user32' name 'BeginPaint';
-function EndPaint(AHwnd: Pointer; const APaint: TPaintStruct): Int32; stdcall; external 'user32' name 'EndPaint';
-function LoadCursorW(AInstance: Pointer; AName: UInt64): Pointer; stdcall; external 'user32' name 'LoadCursorW';
-function Win32SetCursor(ACursor: Pointer): Pointer; stdcall; external 'user32' name 'SetCursor';
-function SetCapture(AHwnd: Pointer): Pointer; stdcall; external 'user32' name 'SetCapture';
-function ReleaseCapture(): Int32; stdcall; external 'user32' name 'ReleaseCapture';
-function TrackMouseEvent(var AEvent: TTrackMouseEvent): Int32; stdcall; external 'user32' name 'TrackMouseEvent';
-function GetKeyState(AVk: Int32): Int16; stdcall; external 'user32' name 'GetKeyState';
-function MapVirtualKeyW(ACode, AMapType: UInt32): UInt32; stdcall; external 'user32' name 'MapVirtualKeyW';
-function GetDoubleClickTime(): UInt32; stdcall; external 'user32' name 'GetDoubleClickTime';
-function GetCaretBlinkTime(): UInt32; stdcall; external 'user32' name 'GetCaretBlinkTime';
-function GetSystemMetrics(AIndex: Int32): Int32; stdcall; external 'user32' name 'GetSystemMetrics';
-function OpenClipboard(AHwnd: Pointer): Int32; stdcall; external 'user32' name 'OpenClipboard';
-function CloseClipboard(): Int32; stdcall; external 'user32' name 'CloseClipboard';
-function EmptyClipboard(): Int32; stdcall; external 'user32' name 'EmptyClipboard';
-function GetClipboardData(AFormat: UInt32): Pointer; stdcall; external 'user32' name 'GetClipboardData';
-function SetClipboardData(AFormat: UInt32; AMem: Pointer): Pointer; stdcall; external 'user32' name 'SetClipboardData';
-function IsClipboardFormatAvailable(AFormat: UInt32): Int32; stdcall;
+function BeginPaint(AHwnd: Pointer; var APaint: TPaintStruct): Pointer; cdecl; external 'user32' name 'BeginPaint';
+function EndPaint(AHwnd: Pointer; const APaint: TPaintStruct): Int32; cdecl; external 'user32' name 'EndPaint';
+function LoadCursorW(AInstance: Pointer; AName: UInt64): Pointer; cdecl; external 'user32' name 'LoadCursorW';
+function Win32SetCursor(ACursor: Pointer): Pointer; cdecl; external 'user32' name 'SetCursor';
+function SetCapture(AHwnd: Pointer): Pointer; cdecl; external 'user32' name 'SetCapture';
+function ReleaseCapture(): Int32; cdecl; external 'user32' name 'ReleaseCapture';
+function TrackMouseEvent(var AEvent: TTrackMouseEvent): Int32; cdecl; external 'user32' name 'TrackMouseEvent';
+function GetKeyState(AVk: Int32): Int16; cdecl; external 'user32' name 'GetKeyState';
+function MapVirtualKeyW(ACode, AMapType: UInt32): UInt32; cdecl; external 'user32' name 'MapVirtualKeyW';
+function GetDoubleClickTime(): UInt32; cdecl; external 'user32' name 'GetDoubleClickTime';
+function GetCaretBlinkTime(): UInt32; cdecl; external 'user32' name 'GetCaretBlinkTime';
+function GetSystemMetrics(AIndex: Int32): Int32; cdecl; external 'user32' name 'GetSystemMetrics';
+function OpenClipboard(AHwnd: Pointer): Int32; cdecl; external 'user32' name 'OpenClipboard';
+function CloseClipboard(): Int32; cdecl; external 'user32' name 'CloseClipboard';
+function EmptyClipboard(): Int32; cdecl; external 'user32' name 'EmptyClipboard';
+function GetClipboardData(AFormat: UInt32): Pointer; cdecl; external 'user32' name 'GetClipboardData';
+function SetClipboardData(AFormat: UInt32; AMem: Pointer): Pointer; cdecl; external 'user32' name 'SetClipboardData';
+function IsClipboardFormatAvailable(AFormat: UInt32): Int32; cdecl;
   external 'user32' name 'IsClipboardFormatAvailable';
-function SendMessageW(AHwnd: Pointer; AMsg: UInt32; AWParam: UInt64; ALParam: Int64): Int64; stdcall;
+function SendMessageW(AHwnd: Pointer; AMsg: UInt32; AWParam: UInt64; ALParam: Int64): Int64; cdecl;
   external 'user32' name 'SendMessageW';
-function EnableWindow(AHwnd: Pointer; AEnable: Int32): Int32; stdcall; external 'user32' name 'EnableWindow';
+function EnableWindow(AHwnd: Pointer; AEnable: Int32): Int32; cdecl; external 'user32' name 'EnableWindow';
 
 function StretchDIBits(AHdc: Pointer; AXDest, AYDest, ADestWidth, ADestHeight, AXSrc, AYSrc, ASrcWidth,
-  ASrcHeight: Int32; ABits: Pointer; const AInfo: TBitmapInfoHeader; AUsage, ARop: UInt32): Int32; stdcall;
+  ASrcHeight: Int32; ABits: Pointer; const AInfo: TBitmapInfoHeader; AUsage, ARop: UInt32): Int32; cdecl;
   external 'gdi32' name 'StretchDIBits';
 
-function ImmGetContext(AHwnd: Pointer): Pointer; stdcall; external 'imm32' name 'ImmGetContext';
-function ImmReleaseContext(AHwnd, AContext: Pointer): Int32; stdcall; external 'imm32' name 'ImmReleaseContext';
-function ImmGetCompositionStringW(AContext: Pointer; AIndex: UInt32; ABuf: Pointer; ALen: UInt32): Int32; stdcall;
+function ImmGetContext(AHwnd: Pointer): Pointer; cdecl; external 'imm32' name 'ImmGetContext';
+function ImmReleaseContext(AHwnd, AContext: Pointer): Int32; cdecl; external 'imm32' name 'ImmReleaseContext';
+function ImmGetCompositionStringW(AContext: Pointer; AIndex: UInt32; ABuf: Pointer; ALen: UInt32): Int32; cdecl;
   external 'imm32' name 'ImmGetCompositionStringW';
-function ImmSetCompositionWindow(AContext: Pointer; const AForm: TCompositionForm): Int32; stdcall;
+function ImmSetCompositionWindow(AContext: Pointer; const AForm: TCompositionForm): Int32; cdecl;
   external 'imm32' name 'ImmSetCompositionWindow';
-function ImmSetCandidateWindow(AContext: Pointer; const AForm: TCandidateForm): Int32; stdcall;
+function ImmSetCandidateWindow(AContext: Pointer; const AForm: TCandidateForm): Int32; cdecl;
   external 'imm32' name 'ImmSetCandidateWindow';
 
-function ShellExecuteW(AHwnd: Pointer; AOp, AFile, AParams, ADir: Pointer; AShow: Int32): Pointer; stdcall;
+function ShellExecuteW(AHwnd: Pointer; AOp, AFile, AParams, ADir: Pointer; AShow: Int32): Pointer; cdecl;
   external 'shell32' name 'ShellExecuteW';
 
 const
@@ -572,7 +572,7 @@ end;
   Window procedure
   ------------------------------------------------------------------------ }
 
-function WndProc(AHwnd: Pointer; AMsg: UInt32; AWParam: UInt64; ALParam: Int64): Int64; stdcall;
+function WndProc(AHwnd: Pointer; AMsg: UInt32; AWParam: UInt64; ALParam: Int64): Int64; cdecl;
 var
   W: TWin32Window;
   R: Int64;

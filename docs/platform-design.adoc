@@ -405,7 +405,7 @@ Waits for the Blaise Windows target.
   toolkit strings stay UTF-8.
 * IMM32 for input methods.
 * OLE drag and drop with COM interfaces built as hand-made vtable records of
-  `stdcall` function pointers, since Blaise interfaces have no COM layout.
+  `cdecl` function pointers, since Blaise interfaces have no COM layout.
   fpGUI's `fpg_oledragdrop` is the reference for behaviour.
 * UI Automation for accessibility, with the same COM approach.
 
