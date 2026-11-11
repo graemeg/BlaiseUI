@@ -429,6 +429,10 @@ macOS, `IFileDialog` on Windows, and the desktop portal's `FileChooser` on
 Linux.  Inside a Flatpak sandbox the portal is mandatory, so it is used
 automatically there.
 
+The toolkit's dialog has three modes: `fdOpen`, `fdSave` and `fdFolder`.  A
+folder chooser lists only folders; Choose gives the selected folder, or the one
+shown when none is selected.
+
 === Clipboard and drag and drop
 
 Data is offered and read as MIME-typed items.  Wayland and X11 clipboards are

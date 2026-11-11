@@ -35,6 +35,8 @@ type
     procedure TestInputQuery;
     procedure TestApplyKeepsTheDialogOpen;
     procedure TestFileDialogNavigatesAndFilters;
+    procedure TestFolderDialogListsFoldersOnlyAndChoosesOne;
+    procedure TestFolderDialogChoosesTheCurrentFolderWhenNoneIsSelected;
     procedure TestColourConversions;
     procedure TestColourDialog;
     procedure TestFontDialog;
@@ -222,6 +224,63 @@ begin
   D.Click(srButton, 'Open');
   AssertTrue('opened', Ok);
   AssertTrue('full path', Pos('/images/greeter-1x.png', Got) > 0);
+end;
+
+procedure TDialogTests.TestFolderDialogListsFoldersOnlyAndChoosesOne;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Ok: Boolean;
+  Got: string;
+begin
+  D := NewDriver();
+  Ok := False;
+  F := ShowFileDialog(FWin, fdFolder, 'Choose a folder', ModuleTestResource('filedialog'), '*',
+    procedure (AOk: Boolean; const APath: string)
+    begin
+      Ok := AOk;
+      Got := APath;
+    end);
+  D.RunFrames(1);
+  AssertEquals('the parent and the one folder', 2, F.EntryCount());
+  AssertEquals('../', F.Entry(0));
+  AssertEquals('images/', F.Entry(1));
+  { Inside, the files are left out: only the way back is listed. }
+  D.Perform(srListItem, 'images/', saPress);
+  AssertTrue('navigated', Pos('/images', F.Directory) > 0);
+  AssertEquals('no files in a folder chooser', 1, F.EntryCount());
+  D.Perform(srListItem, '../', saPress);
+  AssertEquals('back', 2, F.EntryCount());
+  D.Perform(srListItem, 'images/', saFocus);
+  AssertEquals('selecting a folder names it', 'images', F.NameEdit.Text);
+  AssertTrue('Choose, not Open', D.Exists(srButton, 'Choose'));
+  D.Click(srButton, 'Choose');
+  AssertTrue('chosen', Ok);
+  AssertTrue('the selected folder', Pos('/filedialog/images', Got) > 0);
+  AssertTrue('without a trailing slash', Got[Length(Got) - 1] <> Ord('/'));
+end;
+
+procedure TDialogTests.TestFolderDialogChoosesTheCurrentFolderWhenNoneIsSelected;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Ok: Boolean;
+  Got: string;
+begin
+  D := NewDriver();
+  Ok := False;
+  F := ShowFileDialog(FWin, fdFolder, 'Choose a folder', ModuleTestResource('filedialog'), '*',
+    procedure (AOk: Boolean; const APath: string)
+    begin
+      Ok := AOk;
+      Got := APath;
+    end);
+  D.RunFrames(1);
+  D.Perform(srListItem, 'images/', saPress);
+  D.Click(srButton, 'Choose');
+  AssertTrue('chosen', Ok);
+  AssertEquals('the folder navigated into', F.Directory, Got);
+  AssertTrue(Pos('/filedialog/images', Got) > 0);
 end;
 
 procedure TDialogTests.TestColourConversions;

@@ -76,7 +76,9 @@ type
     property Edit: TEdit read FEdit;
   end;
 
-  TFileDialogMode = (fdOpen, fdSave);
+  { fdFolder chooses a folder: only folders are listed, and Choose gives the
+    one selected, or else the one shown. }
+  TFileDialogMode = (fdOpen, fdSave, fdFolder);
 
   TFileDialog = class(TDialog)
   private
@@ -454,10 +456,15 @@ begin
   FList.Activated.ConnectMethod(Self, @EntryActivated);
   FList.Selection.Changed.ConnectMethod(Self, @EntrySelected);
   FName := TEdit.Create(Content(), '');
-  FName.AccessibleName := 'File name';
+  if AMode = fdFolder then
+    FName.AccessibleName := 'Folder name'
+  else
+    FName.AccessibleName := 'File name';
   AddButton('Cancel', drCancel);
   if AMode = fdSave then
     AddButton('Save', drOK, True)
+  else if AMode = fdFolder then
+    AddButton('Choose', drOK, True)
   else
     AddButton('Open', drOK, True);
   ChangeDirectory(ADirectory);
@@ -466,6 +473,8 @@ end;
 procedure TFileDialog.ChangeDirectory(const ADirectory: string);
 begin
   FDirectory := ExpandFileName(ADirectory);
+  if (FMode = fdFolder) and (FName <> nil) then
+    FName.Text := '';
   Refresh();
 end;
 
@@ -489,7 +498,7 @@ begin
         Continue;
       if _PathKind(JoinPath(FDirectory, Name), 1) = KindDirectory then
         Dirs.Add(Name + '/')
-      else if GlobMatch(Name, FFilter) then
+      else if (FMode <> fdFolder) and GlobMatch(Name, FFilter) then
         Files.Add(Name);
     end;
   Dirs.Sort((A, B) -> CompareText(A, B));
@@ -523,7 +532,9 @@ begin
     Exit;
   T := FModel.Text(R);
   if (Length(T) > 0) and (T[Length(T) - 1] <> Ord('/')) then
-    FName.Text := T;
+    FName.Text := T
+  else if (FMode = fdFolder) and (T <> '../') then
+    FName.Text := Copy(T, 0, Length(T) - 1);
 end;
 
 procedure TFileDialog.EntryActivated(ARow: Int);
@@ -545,7 +556,11 @@ end;
 function TFileDialog.SelectedPath(): string;
 begin
   if FName.Text = '' then
+  begin
+    if FMode = fdFolder then
+      Exit(FDirectory);
     Exit('');
+  end;
   if FName.Text[0] = Ord('/') then
     Result := FName.Text
   else
@@ -559,6 +574,8 @@ begin
   P := SelectedPath();
   if P = '' then
     Exit(False);
+  if FMode = fdFolder then
+    Exit(_PathKind(P, 1) = KindDirectory);
   { A typed directory name navigates instead of closing. }
   if _PathKind(P, 1) = KindDirectory then
   begin
