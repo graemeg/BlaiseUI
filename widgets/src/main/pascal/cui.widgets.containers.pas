@@ -78,6 +78,7 @@ type
     FCurrent: Int;
     FLines: TList<TTextLine>;
     FClosable: Boolean;
+    FTabsVisible: Boolean;
     FHoverClose: Int;
     { How far the tab strip is scrolled (tabs that do not all fit). }
     FScroll: Float32;
@@ -100,6 +101,7 @@ type
     function CloseAt(const P: TPointF): Int;
     procedure SetCurrent(AValue: Int);
     procedure SetClosable(AValue: Boolean);
+    procedure SetTabsVisible(AValue: Boolean);
     function TabAction(AIndex: Int): TSemanticActionProc;
     function CloseAction(AIndex: Int): TSemanticActionProc;
   protected
@@ -135,6 +137,10 @@ type
     property Current: Int read FCurrent write SetCurrent;
     { Show a close button on every tab (see CloseRequested). }
     property Closable: Boolean read FClosable write SetClosable;
+    { False hides the row of tabs, for pages that something else chooses
+      between (a side bar): the page takes the row's place, and the tabs
+      neither take clicks nor keys, nor are they described. }
+    property TabsVisible: Boolean read FTabsVisible write SetTabsVisible;
   end;
 
   { Two panes side by side (horizontal) or stacked (vertical) with a
@@ -378,6 +384,7 @@ begin
   FPages := TList<TWidget>.Create();
   FLines := TList<TTextLine>.Create();
   FCurrent := -1;
+  FTabsVisible := True;
   FHoverClose := -1;
   CurrentChanged := TSignal<Int>.Create();
   CloseRequested := TSignal<Int>.Create();
@@ -502,7 +509,20 @@ end;
 
 function TTabControl.HeaderHeight(): Float32;
 begin
-  Result := 32;
+  if FTabsVisible then
+    Result := 32
+  else
+    Result := 0;
+end;
+
+procedure TTabControl.SetTabsVisible(AValue: Boolean);
+begin
+  if FTabsVisible = AValue then
+    Exit;
+  FTabsVisible := AValue;
+  Focusable := AValue;
+  RequestLayout();
+  Invalidate();
 end;
 
 function TTabControl.TabRect(AIndex: Int): TRectF;
@@ -670,6 +690,8 @@ begin
   T := Theme();
   St := States();
   T.PaintTabPane(ACanvas, RectF(0, HeaderHeight(), Bounds.Width, Bounds.Height - HeaderHeight()));
+  if not FTabsVisible then
+    Exit;
   ACanvas.Save();
   ACanvas.ClipRect(RectF(0, 0, StripRight(), HeaderHeight() + 1));
   for I := 0 to FPages.Count - 1 do
@@ -697,6 +719,8 @@ function TTabControl.PointerDown(const E: TPointerEvent): Boolean;
 var
   I: Int;
 begin
+  if not FTabsVisible then
+    Exit(False);
   if (E.Button = mbMiddle) and FClosable then
   begin
     I := TabAt(E.Position);
@@ -751,7 +775,7 @@ function TTabControl.Wheel(const E: TWheelEvent): Boolean;
 var
   Old: Float32;
 begin
-  if (E.Position.Y >= HeaderHeight()) or not Overflows() then
+  if (not FTabsVisible) or (E.Position.Y >= HeaderHeight()) or not Overflows() then
     Exit(False);
   Old := FScroll;
   FScroll := FScroll + E.Delta.Y + E.Delta.X;
@@ -763,6 +787,8 @@ end;
 
 function TTabControl.KeyDown(const E: TKeyEvent): Boolean;
 begin
+  if not FTabsVisible then
+    Exit(False);
   Result := True;
   if (E.Key = kcTab) and (mdControl in E.Modifiers) then
   begin
@@ -817,6 +843,8 @@ var
   O: TPointF;
 begin
   ANode.Role := srTabList;
+  if not FTabsVisible then
+    Exit;
   O := WindowOrigin();
   for I := 0 to FPages.Count - 1 do
   begin
