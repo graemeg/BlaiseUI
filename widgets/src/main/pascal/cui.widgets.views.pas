@@ -159,6 +159,7 @@ type
     FDragHorizontal: Boolean;   { which bar FDraggingBar drags }
     FBarGrab: Float32;
     FAccessibleName: string;
+    FContextPoint: TPointF;
     procedure SelectionChanged();
     procedure SetSelection(AValue: TSelectionModel);
     function BodyHeight(): Float32;
@@ -206,6 +207,10 @@ type
   public
     { Double-click or Enter on a row. }
     Activated: TSignal<Int>;
+    { A right click on a row (selected first, unless it already is) or the
+      Menu key on the current row, with the row; -1 for a click below the
+      rows.  ContextPoint is where, to show a menu at. }
+    ContextRequested: TSignal<Int>;
     constructor Create(AParent: TWidget);
     procedure ScrollToRow(ARow: Int);
     procedure SelectRow(ARow: Int);
@@ -217,6 +222,7 @@ type
     property ScrollY: Float32 read FScrollY;
     property ScrollX: Float32 read FScrollX;
     property AccessibleName: string read FAccessibleName write FAccessibleName;
+    property ContextPoint: TPointF read FContextPoint;
   end;
 
   TListView = class(TRowView)
@@ -272,6 +278,7 @@ type
   private
     FSortKey: TCellSortKey;
     FHeaderSort: Boolean;
+    FCheckColumn: Int;
     FModel: ITableModel;
     FModelConn: TConnection;
     FWidths: TList<Float32>;
@@ -288,6 +295,8 @@ type
     procedure TableChanged(C: TModelChange);
     function HeaderAction(AColumn: Int): TSemanticActionProc;
     procedure SortByHeader(AColumn: Int);
+    function CheckAction(AModelRow: Int): TSemanticActionProc;
+    function IsChecked(AModelRow: Int): Boolean;
   protected
     function RowCount(): Int; override;
     function RowText(ARow: Int): string; override;
@@ -299,10 +308,14 @@ type
     procedure DescribeRow(ARow: Int; ANode: TSemanticNode); override;
     procedure DescribeHeader(ANode: TSemanticNode; const AOrigin: TPointF); override;
     procedure HeaderClicked(AX: Float32); override;
+    function RowClicked(ARow: Int; AX: Float32): Boolean; override;
     function PointerDown(const E: TPointerEvent): Boolean; override;
     function PointerMove(const E: TPointerEvent): Boolean; override;
     function PointerUp(const E: TPointerEvent): Boolean; override;
   public
+    { Emitted with the model row when its check box is clicked (or pressed
+      by an assistive technology); the owner changes the model. }
+    Toggled: TSignal<Int>;
     constructor Create(AParent: TWidget);
     procedure SortBy(AColumn: Int; AAscending: Boolean);
     function ModelRow(AViewRow: Int): Int;
@@ -317,6 +330,10 @@ type
     { Whether a click on a header sorts by its column (the default); off for
       a list whose order means something, such as a server list. }
     property HeaderSort: Boolean read FHeaderSort write FHeaderSort;
+    { The column drawn as check boxes instead of text: a cell is checked
+      when its text is '1' (so the column also sorts, unchecked first).
+      -1: none.  Clicking a box emits Toggled and selects nothing. }
+    property CheckColumn: Int read FCheckColumn write FCheckColumn;
   end;
 
 implementation
@@ -656,6 +673,7 @@ constructor TRowView.Create(AParent: TWidget);
 begin
   inherited Create(AParent);
   Activated := TSignal<Int>.Create();
+  ContextRequested := TSignal<Int>.Create();
   Focusable := True;
   SetClipChildren(True);
   Layout.HAlign := alStretch;
@@ -945,6 +963,15 @@ var
   Thumb: TRectF;
   Multi: Boolean;
 begin
+  if (E.Button = mbRight) and (E.Position.Y >= HeaderHeight()) then
+  begin
+    Row := RowAt(E.Position.Y);
+    if (Row >= 0) and not FSelection.IsSelected(Row) then
+      FSelection.Select(Row);
+    FContextPoint := E.Position;
+    ContextRequested.Emit(Row);
+    Exit(True);
+  end;
   if E.Button <> mbLeft then
     Exit(False);
   { A thumb drags from where it was grabbed; a press in its track centres
@@ -1079,6 +1106,16 @@ begin
         if (FMode = smMulti) and (Cur >= 0) then
           FSelection.Toggle(Cur);
         Exit(True);
+      end;
+    kcMenu:
+      begin
+        if Cur >= 0 then
+        begin
+          FContextPoint := PointF(Bounds.Width / 2,
+            HeaderHeight() + (Cur + 1) * RowHeight() - FScrollY);
+          ContextRequested.Emit(Cur);
+        end;
+        Exit(Cur >= 0);
       end;
   else
     Exit(False);
@@ -1447,6 +1484,8 @@ begin
   FSortAscending := True;
   FHeaderSort := True;
   FResizing := -1;
+  FCheckColumn := -1;
+  Toggled := TSignal<Int>.Create();
 end;
 
 procedure TTableView.SetModel(AValue: ITableModel);
@@ -1720,6 +1759,13 @@ begin
   for I := 0 to FModel.ColumnCount() - 1 do
   begin
     X := ColumnLeft(I);
+    if I = FCheckColumn then
+    begin
+      T.PaintCheckBox(ACanvas, RectF(X + (FWidths[I] - T.Metric(mtCheckSize)) / 2,
+        R.Top + (R.Height - T.Metric(mtCheckSize)) / 2, T.Metric(mtCheckSize), T.Metric(mtCheckSize)),
+        IsChecked(FOrder[ARow]), '', []);
+      Continue;
+    end;
     L := TTextLine.Create(T.Font(tsBody), FModel.Cell(FOrder[ARow], I));
     ACanvas.Save();
     ACanvas.ClipRect(RectF(X, R.Top, FWidths[I] - 4, R.Height));
@@ -1744,9 +1790,49 @@ begin
     C.Role := srCell;
     C.Name := FModel.Cell(FOrder[ARow], I);
     C.Description := FModel.ColumnTitle(I);
+    if I = FCheckColumn then
+    begin
+      C.Role := srCheckBox;
+      C.Name := FModel.ColumnTitle(I);
+      C.Description := '';
+      C.Actions := [saToggle];
+      C.OnAction := CheckAction(FOrder[ARow]);
+      if IsChecked(FOrder[ARow]) then
+        C.States := C.States + [ssChecked];
+    end;
     C.Bounds := RectF(ANode.Bounds.Left + ColumnLeft(I) - ScrollX, ANode.Bounds.Top, FWidths[I],
       ANode.Bounds.Height);
     ANode.Children.Add(C);
+  end;
+end;
+
+function TTableView.IsChecked(AModelRow: Int): Boolean;
+begin
+  Result := (FCheckColumn >= 0) and (FCheckColumn < FModel.ColumnCount())
+    and (FModel.Cell(AModelRow, FCheckColumn) = '1');
+end;
+
+function TTableView.CheckAction(AModelRow: Int): TSemanticActionProc;
+begin
+  Result := function [Weak Self] (AAction: TSemanticAction): Boolean
+    begin
+      Result := False;
+      if (Self = nil) or (AAction <> saToggle) then
+        Exit;
+      Self.Toggled.Emit(AModelRow);
+      Result := True;
+    end;
+end;
+
+function TTableView.RowClicked(ARow: Int; AX: Float32): Boolean;
+begin
+  Result := False;
+  if (FCheckColumn < 0) or (FModel = nil) or (FCheckColumn >= FModel.ColumnCount()) then
+    Exit;
+  if (AX >= ColumnLeft(FCheckColumn)) and (AX < ColumnLeft(FCheckColumn) + FWidths[FCheckColumn]) then
+  begin
+    Toggled.Emit(FOrder[ARow]);
+    Result := True;
   end;
 end;
 

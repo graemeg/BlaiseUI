@@ -78,6 +78,8 @@ type
     procedure TestTableSortsDecimalsByValue;
     procedure TestTableSortsByTheSortKeyWhenSet;
     procedure TestTableKeepsItsOrderWhenHeaderSortIsOff;
+    procedure TestTableCheckColumnToggles;
+    procedure TestListContextRequested;
     procedure TestTableHeadersAreAccessible;
     procedure TestGoldenViews;
     procedure TestGoldenViewsBanded;
@@ -981,6 +983,92 @@ begin
   AssertEquals('10 B|1.5 KiB|2.0 MiB|', Order);
   T.SortBy(0, False);
   AssertEquals('descending starts with the largest', '2.0 MiB', M.Cell(T.ModelRow(0), 0));
+end;
+
+procedure TViewsTests.TestTableCheckColumnToggles;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  D: TTestDriver;
+  M: TStringTableModel;
+  T: TTableView;
+  B: TRectF;
+  Toggled: string;
+  Cell: TSemanticNode;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Check', 400, 200);
+  M := TStringTableModel.Create(['On', 'Name']);
+  M.AddRow(['1', 'Alpha']);
+  M.AddRow(['0', 'Beta']);
+  T := TTableView.Create(nil);
+  T.AccessibleName := 'Checks';
+  T.Model := M;
+  T.SelectionMode := smMulti;
+  T.CheckColumn := 0;
+  T.SetColumnWidth(0, 40);
+  Toggled := '';
+  T.Toggled.Connect(procedure(ARow: Int) begin Toggled := Toggled + IntToStr(ARow) + ' '; end);
+  W.SetRoot(T);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  D.RunFrames(1);
+  AssertEquals('the column is the check column', 0, T.CheckColumn);
+  B := T.WindowBounds();
+  { Row 0 is at 26 (the header) to 50: a click on its check box toggles
+    without selecting the row. }
+  D.ClickAt(PointF(B.Left + 20, B.Top + 26 + 12));
+  AssertEquals('model row 0 toggled', '0 ', Toggled);
+  AssertEquals('the row is not selected', 0, T.Selection.SelectedCount());
+  D.ClickAt(PointF(B.Left + 20, B.Top + 26 + 24 + 12));
+  AssertEquals('0 1 ', Toggled);
+  { A click elsewhere selects as before. }
+  D.ClickAt(PointF(B.Left + 100, B.Top + 26 + 12));
+  AssertEquals('0 1 ', Toggled);
+  AssertEquals(1, T.Selection.SelectedCount());
+  Cell := D.Find(srTable, 'Checks').Children[2].Children[0];
+  AssertEquals('check cell role', Ord(srCheckBox), Ord(Cell.Role));
+  AssertTrue('checked', ssChecked in Cell.States);
+  Cell := D.Find(srTable, 'Checks').Children[3].Children[0];
+  AssertFalse('unchecked', ssChecked in Cell.States);
+end;
+
+procedure TViewsTests.TestListContextRequested;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  D: TTestDriver;
+  M: TStringListModel;
+  L: TListView;
+  B: TRectF;
+  Rows: string;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Context', 300, 200);
+  M := TStringListModel.Create();
+  M.Add('one');
+  M.Add('two');
+  L := TListView.Create(nil);
+  L.Model := M;
+  L.SelectionMode := smMulti;
+  Rows := '';
+  L.ContextRequested.Connect(procedure(ARow: Int) begin Rows := Rows + IntToStr(ARow) + ' '; end);
+  W.SetRoot(L);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  D.RunFrames(1);
+  B := L.WindowBounds();
+  D.RightClickAt(PointF(B.Left + 20, B.Top + 30));
+  AssertEquals('the second row', '1 ', Rows);
+  AssertTrue('selected by the click', L.Selection.IsSelected(1));
+  AssertEquals(20.0, Float64(L.ContextPoint.X), 0.5);
+  { Below the rows: -1. }
+  D.RightClickAt(PointF(B.Left + 20, B.Top + 150));
+  AssertEquals('1 -1 ', Rows);
+  { The Menu key asks for the current row. }
+  L.SelectRow(0);
+  D.PressKey(kcMenu, []);
+  AssertEquals('1 -1 0 ', Rows);
 end;
 
 procedure TViewsTests.TestTableKeepsItsOrderWhenHeaderSortIsOff;
