@@ -271,6 +271,7 @@ type
   TTableView = class(TRowView)
   private
     FSortKey: TCellSortKey;
+    FHeaderSort: Boolean;
     FModel: ITableModel;
     FModelConn: TConnection;
     FWidths: TList<Float32>;
@@ -313,6 +314,9 @@ type
       can show a size or a date while sorting by its number; the rows are
       model rows.  Nil: the cells. }
     property SortKey: TCellSortKey read FSortKey write FSortKey;
+    { Whether a click on a header sorts by its column (the default); off for
+      a list whose order means something, such as a server list. }
+    property HeaderSort: Boolean read FHeaderSort write FHeaderSort;
   end;
 
 implementation
@@ -1441,6 +1445,7 @@ begin
   FOrder := TList<Int>.Create();
   FSortColumn := -1;
   FSortAscending := True;
+  FHeaderSort := True;
   FResizing := -1;
 end;
 
@@ -1789,6 +1794,8 @@ end;
   by it, as clicking a header does. }
 procedure TTableView.SortByHeader(AColumn: Int);
 begin
+  if not FHeaderSort then
+    Exit;
   if AColumn = FSortColumn then
     SortBy(AColumn, not FSortAscending)
   else

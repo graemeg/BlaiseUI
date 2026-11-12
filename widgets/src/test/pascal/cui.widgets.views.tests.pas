@@ -77,6 +77,7 @@ type
     procedure TestTableSortAndResize;
     procedure TestTableSortsDecimalsByValue;
     procedure TestTableSortsByTheSortKeyWhenSet;
+    procedure TestTableKeepsItsOrderWhenHeaderSortIsOff;
     procedure TestTableHeadersAreAccessible;
     procedure TestGoldenViews;
     procedure TestGoldenViewsBanded;
@@ -980,6 +981,22 @@ begin
   AssertEquals('10 B|1.5 KiB|2.0 MiB|', Order);
   T.SortBy(0, False);
   AssertEquals('descending starts with the largest', '2.0 MiB', M.Cell(T.ModelRow(0), 0));
+end;
+
+procedure TViewsTests.TestTableKeepsItsOrderWhenHeaderSortIsOff;
+var
+  D: TTestDriver;
+  B: TRectF;
+begin
+  D := NewDriver();
+  D.Perform(srTab, 'Table', saPress);
+  B := FWin.Table.WindowBounds();
+  FWin.Table.HeaderSort := False;
+  D.ClickAt(PointF(B.Left + 20, B.Top + 12));
+  AssertEquals('a click on a header sorts nothing', -1, FWin.Table.SortColumn);
+  FWin.Table.HeaderSort := True;
+  D.ClickAt(PointF(B.Left + 20, B.Top + 12));
+  AssertEquals('and sorts again when it is on', 0, FWin.Table.SortColumn);
 end;
 
 procedure TViewsTests.TestTableHeadersAreAccessible;
