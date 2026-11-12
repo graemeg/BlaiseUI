@@ -16,7 +16,8 @@ uses
   cui.graphics.raster.tests,
   cui.graphics.canvas.tests,
   cui.graphics.hvif.tests,
-  cui.graphics.hvif.writer.tests;
+  cui.graphics.hvif.writer.tests,
+  cui.graphics.webp.tests;
 
 begin
   Halt(RunAll());
