@@ -39,6 +39,7 @@ type
     procedure TestUndoRedoCoalescesTyping;
     procedure TestEditMovesByGrapheme;
     procedure TestEditRejectsNewlinesButMemoKeepsThem;
+    procedure TestEnterInAnEditIsSubmitted;
     procedure TestMemoSemantics;
     procedure TestCompositionShownThenCommitted;
     procedure TestTextInputStateFollowsCaret;
@@ -231,6 +232,26 @@ begin
   D := NewMemo(240, 120);
   D.TypeText('a' + #10 + 'b');
   AssertEquals('a' + #10 + 'b', FMemo.Text);
+end;
+
+procedure TEditorTests.TestEnterInAnEditIsSubmitted;
+var
+  D: TTestDriver;
+  Submits: Int;
+begin
+  D := NewEdit();
+  Submits := 0;
+  FEdit.Submitted.Connect(procedure() begin Inc(Submits); end);
+  D.TypeText('abc');
+  AssertEquals('typing submits nothing', 0, Submits);
+  D.PressKey(kcEnter, []);
+  AssertEquals(1, Submits);
+  AssertEquals('the text is kept', 'abc', FEdit.Text);
+  D := NewMemo(240, 120);
+  Submits := 0;
+  FMemo.Submitted.Connect(procedure() begin Inc(Submits); end);
+  D.PressKey(kcEnter, []);
+  AssertEquals('a memo takes Enter as a line break', 0, Submits);
 end;
 
 procedure TEditorTests.TestMemoSemantics;

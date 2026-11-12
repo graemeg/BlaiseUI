@@ -117,6 +117,9 @@ type
     function DisplayCaret(): Int;
   public
     TextChanged: TSignal<string>;
+    { Enter pressed in a single-line field (the key is still passed on, so a
+      dialog's default button acts too). }
+    Submitted: TNotifySignal;
     constructor Create(AParent: TWidget; const AText: string = '');
     function ParagraphLayout(): TParagraphLayout;
     procedure SelectAll();
@@ -181,6 +184,7 @@ begin
   FAnchor := FCaret;
   FPreferredX := -1;
   TextChanged := TSignal<string>.Create();
+  Submitted := TNotifySignal.Create();
   Focusable := True;
 end;
 
@@ -822,7 +826,11 @@ begin
       if FMultiLine and not FReadOnly then
         ReplaceSelection(#10)
       else
+      begin
+        if not FMultiLine then
+          Submitted.Emit();
         Result := False;
+      end;
     kcBackspace:
       if not FReadOnly then
       begin
