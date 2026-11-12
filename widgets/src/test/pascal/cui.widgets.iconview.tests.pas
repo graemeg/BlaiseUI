@@ -33,6 +33,7 @@ type
     function Vanilla(AIndex: Int): TIconItem;
     function Centre(AItem: TIconItem): TPointF;
     function CurrentText(): string;
+    function SelectedText(): string;
   published
     procedure TestTilesFlowInRowsUnderTheirGroupHeaders;
     procedure TestResizingReflowsTheTiles;
@@ -43,6 +44,12 @@ type
     procedure TestTheCurrentItemScrollsIntoView;
     procedure TestTilesAndHeadersAreDescribed;
     procedure TestTooltipsComeFromTheItemUnderThePointer;
+    procedure TestMultiSelectToggleAndRangeWithTheMouse;
+    procedure TestMultiSelectRangeAndAllWithTheKeyboard;
+    procedure TestMultiSelectKeepsTheSelectionOnARightClickInsideIt;
+    procedure TestACollapsedGroupLosesItsSelection;
+    procedure TestWithoutMultiSelectOnlyTheCurrentItemIsSelected;
+    procedure TestIconHeightMakesTheTilesTaller;
     procedure TestGoldenIconView;
   end;
 
@@ -116,6 +123,22 @@ begin
     Result := '(none)'
   else
     Result := FView.CurrentItem().Text;
+end;
+
+{ The names of the selected items, in grid order. }
+function TIconViewTests.SelectedText(): string;
+var
+  Items: TList<TIconItem>;
+  I: Int;
+begin
+  Items := FView.SelectedItems();
+  Result := '';
+  for I := 0 to Items.Count - 1 do
+  begin
+    if I > 0 then
+      Result := Result + '|';
+    Result := Result + Items[I].Text;
+  end;
 end;
 
 procedure TIconViewTests.TestTilesFlowInRowsUnderTheirGroupHeaders;
@@ -293,6 +316,121 @@ begin
   AssertEquals('Minecraft 1.21.1', FView.TooltipAt(Centre(Vanilla(0)), Region));
   AssertEquals(Float64(FView.ItemRect(Vanilla(0)).Left), Float64(Region.Left), 0);
   AssertEquals('', FView.TooltipAt(Centre(Vanilla(1)), Region));
+end;
+
+procedure TIconViewTests.TestMultiSelectToggleAndRangeWithTheMouse;
+var
+  D: TTestDriver;
+begin
+  D := Driver(440, 400);
+  FView.MultiSelect := True;
+  D.ClickAt(Centre(Modded(1)));
+  AssertEquals('Fabric Optimised', SelectedText());
+  D.ClickWith(Centre(Modded(3)), [mdControl]);
+  AssertEquals('Ctrl adds', 'Fabric Optimised|Sodium test', SelectedText());
+  D.ClickWith(Centre(Modded(1)), [mdSuper]);
+  AssertEquals('Cmd toggles off', 'Sodium test', SelectedText());
+  AssertEquals(1, FView.SelectedCount());
+  D.ClickAt(Centre(Modded(0)));
+  D.ClickWith(Centre(Vanilla(0)), [mdShift]);
+  AssertEquals('Shift selects the range across groups',
+    'All the Mods 10|Fabric Optimised|Create Above and Beyond|Sodium test|' + ModdedNames[4] + '|Skyblock|1.21.1',
+    SelectedText());
+  AssertTrue(FView.IsSelected(Modded(2)));
+  AssertFalse(FView.IsSelected(Vanilla(1)));
+  D.ClickWith(Centre(Modded(4)), [mdShift]);
+  AssertEquals('the range runs from the item chosen without Shift',
+    'All the Mods 10|Fabric Optimised|Create Above and Beyond|Sodium test|' + ModdedNames[4], SelectedText());
+  D.ClickAt(Centre(Modded(2)));
+  AssertEquals('a plain click selects one again', 'Create Above and Beyond', SelectedText());
+  D.ClickAt(PointF(430, 390));
+  AssertEquals('empty space clears', '', SelectedText());
+  AssertEquals(0, FView.SelectedCount());
+end;
+
+procedure TIconViewTests.TestMultiSelectRangeAndAllWithTheKeyboard;
+var
+  D: TTestDriver;
+begin
+  D := Driver(440, 400);
+  FView.MultiSelect := True;
+  D.ClickAt(Centre(Modded(0)));
+  D.Focus(srList, 'Instances');
+  D.PressKey(kcRight, [mdShift]);
+  D.PressKey(kcRight, [mdShift]);
+  AssertEquals('Shift and an arrow extend', 'All the Mods 10|Fabric Optimised|Create Above and Beyond',
+    SelectedText());
+  D.PressKey(kcLeft, [mdShift]);
+  AssertEquals('and shrink', 'All the Mods 10|Fabric Optimised', SelectedText());
+  D.PressKey(kcRight, []);
+  AssertEquals('an arrow alone selects the one it moves to', 'Create Above and Beyond', SelectedText());
+  D.PressKey(kcSpace, []);
+  AssertEquals('Space toggles the current item', '', SelectedText());
+  D.PressKey(kcSpace, []);
+  AssertEquals('Create Above and Beyond', SelectedText());
+  D.PressChar('a', [mdControl]);
+  AssertEquals('Ctrl+A selects everything shown', 8, FView.SelectedCount());
+end;
+
+procedure TIconViewTests.TestMultiSelectKeepsTheSelectionOnARightClickInsideIt;
+var
+  D: TTestDriver;
+begin
+  D := Driver(440, 400);
+  FView.MultiSelect := True;
+  D.ClickAt(Centre(Modded(0)));
+  D.ClickWith(Centre(Modded(1)), [mdShift]);
+  FEvents.Clear();
+  D.RightClickAt(Centre(Modded(1)));
+  AssertEquals('both stay selected', 'All the Mods 10|Fabric Optimised', SelectedText());
+  AssertTrue(JoinList(FEvents, '|'), FEvents.IndexOf('menu Fabric Optimised') >= 0);
+  D.RightClickAt(Centre(Modded(3)));
+  AssertEquals('outside, it selects the item alone', 'Sodium test', SelectedText());
+end;
+
+procedure TIconViewTests.TestACollapsedGroupLosesItsSelection;
+var
+  D: TTestDriver;
+begin
+  D := Driver(440, 400);
+  FView.MultiSelect := True;
+  D.ClickAt(Centre(Modded(0)));
+  D.ClickWith(Centre(Vanilla(0)), [mdControl]);
+  AssertEquals(2, FView.SelectedCount());
+  FView.SetCollapsed(FVanilla, True);
+  AssertEquals('All the Mods 10', SelectedText());
+end;
+
+procedure TIconViewTests.TestWithoutMultiSelectOnlyTheCurrentItemIsSelected;
+var
+  D: TTestDriver;
+begin
+  D := Driver(440, 400);
+  D.ClickAt(Centre(Modded(0)));
+  D.ClickWith(Centre(Modded(2)), [mdControl]);
+  AssertEquals('Ctrl does nothing special', 'Create Above and Beyond', SelectedText());
+  AssertEquals(1, FView.SelectedCount());
+  AssertTrue(FView.IsSelected(Modded(2)));
+  AssertFalse(FView.IsSelected(Modded(0)));
+  D.ClickAt(PointF(430, 390));
+  AssertEquals(0, FView.SelectedCount());
+end;
+
+procedure TIconViewTests.TestIconHeightMakesTheTilesTaller;
+var
+  D: TTestDriver;
+  Before, After: Float32;
+begin
+  D := Driver(440, 400);
+  Before := FView.ItemRect(Modded(0)).Height;
+  FView.IconSize := 96;
+  FView.IconHeight := 54;
+  FView.TileWidth := 120;
+  D.RunFrames(1);
+  After := FView.ItemRect(Modded(0)).Height;
+  { 54 instead of 48 for the picture. }
+  AssertEquals(Float64(Before + 6), Float64(After), 0.01);
+  AssertEquals(Float64(120), Float64(FView.ItemRect(Modded(0)).Width), 0.01);
 end;
 
 procedure TIconViewTests.TestGoldenIconView;

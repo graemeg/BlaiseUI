@@ -52,6 +52,8 @@ type
     { Pointer input at the centre of a node, or at a window position. }
     procedure Click(ARole: TSemanticRole; const AName: string);
     procedure ClickAt(const AWindowPoint: TPointF; AClicks: Int = 1);
+    { A click with modifier keys held (Ctrl, Shift...). }
+    procedure ClickWith(const AWindowPoint: TPointF; AModifiers: TModifiers);
     { A press and release of the right button, which asks for a context
       menu. }
     procedure RightClickAt(const AWindowPoint: TPointF);
@@ -161,6 +163,25 @@ begin
   Headless().InjectPointer(E);
   E := PointerEvent(ppUp, AWindowPoint, mbRight);
   E.ClickCount := 1;
+  E.TimestampNs := FPlatform.NowNs();
+  Headless().InjectPointer(E);
+  FPlatform.ProcessPending();
+end;
+
+procedure TTestDriver.ClickWith(const AWindowPoint: TPointF; AModifiers: TModifiers);
+var
+  E: TPointerEvent;
+begin
+  Headless().InjectMouseMove(AWindowPoint);
+  E := PointerEvent(ppDown, AWindowPoint, mbLeft);
+  E.Buttons := [mbLeft];
+  E.ClickCount := 1;
+  E.Modifiers := AModifiers;
+  E.TimestampNs := FPlatform.NowNs();
+  Headless().InjectPointer(E);
+  E := PointerEvent(ppUp, AWindowPoint, mbLeft);
+  E.ClickCount := 1;
+  E.Modifiers := AModifiers;
   E.TimestampNs := FPlatform.NowNs();
   Headless().InjectPointer(E);
   FPlatform.ProcessPending();

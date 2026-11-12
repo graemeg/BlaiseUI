@@ -80,7 +80,13 @@ type
     FDraggingBar: Boolean;
     FBarGrab: Float32;
     FIconSize: Float32;
+    FIconHeight: Float32;
     FTileWidth: Float32;
+    FMulti: Boolean;
+    { With MultiSelect: the selected items; FAnchor is where a Shift range
+      starts. }
+    FPicked: TList<TIconItem>;
+    FAnchor: TIconItem;
     FAccessibleName: string;
     FContextPoint: TPointF;
     procedure Relayout();
@@ -98,6 +104,11 @@ type
     procedure PaintTile(ACanvas: ICanvas; AIndex: Int; const R: TRectF);
     procedure PaintHeader(ACanvas: ICanvas; AGroup: Int; const R: TRectF);
     procedure SetIconSize(AValue: Float32);
+    procedure SetIconHeight(AValue: Float32);
+    procedure SetMultiSelect(AValue: Boolean);
+    function IconBoxHeight(): Float32;
+    function IndexSelected(AIndex: Int): Boolean;
+    procedure Choose(AIndex: Int; AExtend, AToggle: Boolean);
     procedure SetTileWidth(AValue: Float32);
     function ItemNodeAction(AIndex: Int): TSemanticActionProc;
     function HeaderNodeAction(AGroup: Int): TSemanticActionProc;
@@ -133,6 +144,18 @@ type
     procedure SetCollapsed(AGroup: TIconGroup; ACollapsed: Boolean);
     { The current item, nil when there is none. }
     function CurrentItem(): TIconItem;
+    { Whether items can be selected together: Ctrl or Cmd and click toggle
+      one, Shift and click or an arrow key extends a range from the item
+      last chosen without Shift, Space toggles the current item and Ctrl+A
+      selects all.  Off by default: the current item is the selection. }
+    property MultiSelect: Boolean read FMulti write SetMultiSelect;
+    function IsSelected(AItem: TIconItem): Boolean;
+    function SelectedCount(): Int;
+    { The selected items in the order of the grid; the current item alone
+      without MultiSelect. }
+    function SelectedItems(): TList<TIconItem>;
+    procedure SelectAll();
+    procedure ClearSelection();
     { Makes AItem current (nil for none) and scrolls it into view. }
     procedure SelectItem(AItem: TIconItem);
     procedure ScrollToItem(AItem: TIconItem);
@@ -144,6 +167,9 @@ type
     function ItemRect(AItem: TIconItem): TRectF;
     function TooltipAt(const APoint: TPointF; out ARegion: TRectF): string; override;
     property IconSize: Float32 read FIconSize write SetIconSize;
+    { The height of the icon's box when it is not the width (wide pictures
+      such as thumbnails); 0, the default, is IconSize. }
+    property IconHeight: Float32 read FIconHeight write SetIconHeight;
     property TileWidth: Float32 read FTileWidth write SetTileWidth;
     property ScrollY: Float32 read FScrollY;
     property ContextPoint: TPointF read FContextPoint;
@@ -299,6 +325,7 @@ begin
   ContextRequested := TSignal<TIconItem>.Create();
   GroupToggled := TSignal<TIconGroup>.Create();
   FCurrent := -1;
+  FPicked := TList<TIconItem>.Create();
   FIconSize := 48;
   FTileWidth := 96;
   FLaidOutWidth := -1;
@@ -338,6 +365,21 @@ begin
   Invalidate();
 end;
 
+procedure TIconView.SetIconHeight(AValue: Float32);
+begin
+  FIconHeight := AValue;
+  FLaidOutWidth := -1;
+  Invalidate();
+end;
+
+function TIconView.IconBoxHeight(): Float32;
+begin
+  if FIconHeight > 0 then
+    Result := FIconHeight
+  else
+    Result := FIconSize;
+end;
+
 procedure TIconView.SetTileWidth(AValue: Float32);
 begin
   FTileWidth := AValue;
@@ -347,7 +389,7 @@ end;
 
 function TIconView.TileHeight(): Float32;
 begin
-  Result := Pad + FIconSize + TextGap + 2 * Theme().Font(tsBody).LineHeight() + Pad;
+  Result := Pad + IconBoxHeight() + TextGap + 2 * Theme().Font(tsBody).LineHeight() + Pad;
 end;
 
 function TIconView.Columns(): Int;
@@ -360,6 +402,8 @@ end;
 procedure TIconView.ItemsChanged();
 var
   Current: TIconItem;
+  I, Index: Int;
+  Dropped: Boolean;
 begin
   Current := CurrentItem();
   Relayout();
@@ -370,6 +414,23 @@ begin
   if (FCurrent >= 0) and not VisibleIndex(FCurrent) then
     FCurrent := -1;
   if (Current <> nil) and (FCurrent < 0) then
+    SelectionChanged.Emit();
+  { Items that are gone, or hidden in a collapsed group, are not selected. }
+  I := FPicked.Count - 1;
+  Dropped := False;
+  while I >= 0 do
+  begin
+    Index := FItems.IndexOf(FPicked[I]);
+    if not VisibleIndex(Index) then
+    begin
+      FPicked.Delete(I);
+      Dropped := True;
+    end;
+    Dec(I);
+  end;
+  if (FAnchor <> nil) and not VisibleIndex(FItems.IndexOf(FAnchor)) then
+    FAnchor := nil;
+  if Dropped and ((Current = nil) or (FCurrent >= 0)) then
     SelectionChanged.Emit();
   ClampScroll();
   Invalidate();
@@ -459,6 +520,177 @@ begin
   SelectionChanged.Emit();
 end;
 
+procedure TIconView.SetMultiSelect(AValue: Boolean);
+begin
+  if FMulti = AValue then
+    Exit;
+  FMulti := AValue;
+  FPicked.Clear();
+  FAnchor := nil;
+  if FMulti and (FCurrent >= 0) and (FCurrent < FItems.Count) then
+  begin
+    FPicked.Add(FItems[FCurrent]);
+    FAnchor := FItems[FCurrent];
+  end;
+  Invalidate();
+end;
+
+function TIconView.IndexSelected(AIndex: Int): Boolean;
+begin
+  if (AIndex < 0) or (AIndex >= FItems.Count) then
+    Exit(False);
+  if FMulti then
+    Result := FPicked.IndexOf(FItems[AIndex]) >= 0
+  else
+    Result := AIndex = FCurrent;
+end;
+
+function TIconView.IsSelected(AItem: TIconItem): Boolean;
+begin
+  EnsureLayout();
+  Result := (AItem <> nil) and IndexSelected(FItems.IndexOf(AItem));
+end;
+
+function TIconView.SelectedCount(): Int;
+begin
+  if FMulti then
+    Result := FPicked.Count
+  else if FCurrent >= 0 then
+    Result := 1
+  else
+    Result := 0;
+end;
+
+function TIconView.SelectedItems(): TList<TIconItem>;
+var
+  I: Int;
+begin
+  EnsureLayout();
+  Result := TList<TIconItem>.Create();
+  for I := 0 to FItems.Count - 1 do
+    if IndexSelected(I) then
+      Result.Add(FItems[I]);
+end;
+
+procedure TIconView.SelectAll();
+var
+  I: Int;
+  Before: Int;
+begin
+  EnsureLayout();
+  if not FMulti then
+    Exit;
+  Before := FPicked.Count;
+  FPicked.Clear();
+  for I := 0 to FItems.Count - 1 do
+    if VisibleIndex(I) then
+      FPicked.Add(FItems[I]);
+  Invalidate();
+  if FPicked.Count <> Before then
+    SelectionChanged.Emit();
+end;
+
+procedure TIconView.ClearSelection();
+begin
+  EnsureLayout();
+  if FMulti then
+  begin
+    if (FPicked.Count = 0) and (FCurrent < 0) then
+      Exit;
+    FPicked.Clear();
+    FAnchor := nil;
+    FCurrent := -1;
+    Invalidate();
+    SelectionChanged.Emit();
+  end
+  else
+    SetCurrent(-1);
+end;
+
+{ Moves the current item to AIndex (-1: none) and changes what is selected:
+  without MultiSelect that is the item alone; with it, the item alone, or
+  added or removed (AToggle), or the range from the anchor to it (AExtend). }
+procedure TIconView.Choose(AIndex: Int; AExtend, AToggle: Boolean);
+var
+  Old: TList<TIconItem>;
+  Item: TIconItem;
+  I, From, Upto, Step, AnchorIndex: Int;
+  Same: Boolean;
+begin
+  if not FMulti then
+  begin
+    SetCurrent(AIndex);
+    Exit;
+  end;
+  Old := TList<TIconItem>.Create();
+  Old.AddRange(FPicked);
+  if (AIndex >= 0) and (AIndex < FItems.Count) then
+    Item := FItems[AIndex]
+  else
+    Item := nil;
+  if Item = nil then
+  begin
+    if not AToggle and not AExtend then
+    begin
+      FPicked.Clear();
+      FAnchor := nil;
+    end;
+  end
+  else if AToggle then
+  begin
+    I := FPicked.IndexOf(Item);
+    if I >= 0 then
+      FPicked.Delete(I)
+    else
+      FPicked.Add(Item);
+    FAnchor := Item;
+  end
+  else if AExtend then
+  begin
+    if FAnchor = nil then
+    begin
+      if FCurrent >= 0 then
+        FAnchor := FItems[FCurrent]
+      else
+        FAnchor := Item;
+    end;
+    AnchorIndex := FItems.IndexOf(FAnchor);
+    if AnchorIndex < 0 then
+      AnchorIndex := AIndex;
+    FPicked.Clear();
+    From := AnchorIndex;
+    Upto := AIndex;
+    if From <= Upto then
+      Step := 1
+    else
+      Step := -1;
+    I := From;
+    while True do
+    begin
+      if VisibleIndex(I) then
+        FPicked.Add(FItems[I]);
+      if I = Upto then
+        Break;
+      I := I + Step;
+    end;
+  end
+  else
+  begin
+    FPicked.Clear();
+    FPicked.Add(Item);
+    FAnchor := Item;
+  end;
+  Same := (FCurrent = AIndex) and (Old.Count = FPicked.Count);
+  if Same then
+    for I := 0 to Old.Count - 1 do
+      if FPicked.IndexOf(Old[I]) < 0 then
+        Same := False;
+  FCurrent := AIndex;
+  Invalidate();
+  if not Same then
+    SelectionChanged.Emit();
+end;
+
 procedure TIconView.SelectItem(AItem: TIconItem);
 var
   Index: Int;
@@ -475,7 +707,7 @@ begin
     ItemsChanged();
     Index := FItems.IndexOf(AItem);
   end;
-  SetCurrent(Index);
+  Choose(Index, False, False);
   ScrollToItem(AItem);
 end;
 
@@ -596,7 +828,7 @@ var
 begin
   T := Theme();
   It := FItems[AIndex];
-  Sel := AIndex = FCurrent;
+  Sel := IndexSelected(AIndex);
   Focused := HasFocus();
   Font := T.Font(tsBody);
   MaxW := R.Width - 2 * TextGap;
@@ -611,25 +843,25 @@ begin
     if wsFocusVisible in States() then
       ACanvas.StrokeRect(Box.Inflate(-1.5, -1.5), PaintSolid(T.Color(crFocusRing)), StrokeStyle(1));
   end;
-  IconRect := RectF(R.Left + (R.Width - FIconSize) / 2, R.Top + Pad, FIconSize, FIconSize);
+  IconRect := RectF(R.Left + (R.Width - FIconSize) / 2, R.Top + Pad, FIconSize, IconBoxHeight());
   if It.Icon <> nil then
     It.Icon.Draw(ACanvas, IconRect)
   else if It.Image <> nil then
   begin
-    { Scaled to fit the icon square, keeping its proportions. }
+    { Scaled to fit the icon box, keeping its proportions. }
     S := It.Image.LogicalSize();
     if (S.Width > 0) and (S.Height > 0) then
     begin
       Scale := FIconSize / S.Width;
-      if S.Height * Scale > FIconSize then
-        Scale := FIconSize / S.Height;
+      if S.Height * Scale > IconBoxHeight() then
+        Scale := IconBoxHeight() / S.Height;
       ACanvas.DrawImage(It.Image, RectF(0, 0, It.Image.Width(), It.Image.Height()),
-        RectF(IconRect.Left + (FIconSize - S.Width * Scale) / 2, IconRect.Top + (FIconSize - S.Height * Scale) / 2,
+        RectF(IconRect.Left + (FIconSize - S.Width * Scale) / 2, IconRect.Top + (IconBoxHeight() - S.Height * Scale) / 2,
           S.Width * Scale, S.Height * Scale), smBilinear);
     end;
   end;
   Ink := T.RowTextColor(Sel, Focused);
-  TextTop := R.Top + Pad + FIconSize + TextGap;
+  TextTop := R.Top + Pad + IconBoxHeight() + TextGap;
   L := TTextLine.Create(Font, Line1);
   L.DrawAt(ACanvas, PointF(R.Left + (R.Width - L.Width()) / 2, TextTop), PaintSolid(Ink));
   if Line2 <> '' then
@@ -712,7 +944,14 @@ begin
   begin
     Index := ItemAt(E.Position);
     if Index >= 0 then
-      SetCurrent(Index);
+    begin
+      { A right click inside a selection keeps it, as a file manager does. }
+      if FMulti and IndexSelected(Index) then
+        FCurrent := Index
+      else
+        Choose(Index, False, False);
+      Invalidate();
+    end;
     FContextPoint := E.Position;
     if Index >= 0 then
       ContextRequested.Emit(FItems[Index])
@@ -730,7 +969,7 @@ begin
     Exit(True);
   end;
   Index := ItemAt(E.Position);
-  SetCurrent(Index);
+  Choose(Index, mdShift in E.Modifiers, (mdControl in E.Modifiers) or (mdSuper in E.Modifiers));
   if (Index >= 0) and (E.ClickCount = 2) then
     Activated.Emit(FItems[Index]);
   Result := True;
@@ -850,10 +1089,22 @@ begin
         Next := Step(E.Key);
         if Next >= 0 then
         begin
-          SetCurrent(Next);
+          Choose(Next, mdShift in E.Modifiers, False);
           ScrollToItem(FItems[Next]);
         end;
         Result := True;
+      end;
+    kcCharacter:
+      begin
+        Result := FMulti and (E.KeyText = 'a') and ((mdControl in E.Modifiers) or (mdSuper in E.Modifiers));
+        if Result then
+          SelectAll();
+      end;
+    kcSpace:
+      begin
+        Result := FMulti and (FCurrent >= 0);
+        if Result then
+          Choose(FCurrent, False, True);
       end;
     kcEnter:
       begin
@@ -982,7 +1233,7 @@ begin
     N.Name := FItems[I].Text;
     N.Actions := [saPress, saFocus, saScrollIntoView, saShowMenu];
     N.OnAction := ItemNodeAction(I);
-    if I = FCurrent then
+    if IndexSelected(I) then
       N.States := N.States + [ssSelected];
     N.Bounds := R.Offset(O.X, O.Y);
     ANode.Children.Add(N);
