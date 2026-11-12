@@ -290,6 +290,9 @@ procedure TDialog.ShowIn(AWindow: TWindow);
 var
   F: TWidget;
 begin
+  { A window that has gone (a panel keeps its host weakly) shows nothing. }
+  if AWindow = nil then
+    Exit;
   AWindow.ShowPopup(Self, RectF(0, 0, 0, 0), plCentre);
   { Focus the first field, or else the default button, so Enter accepts. }
   F := FirstFocusable(FContent);

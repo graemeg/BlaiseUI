@@ -82,6 +82,7 @@ type
     procedure TestClosedWindowWhoseButtonCapturesIt_IsFreed;
     procedure TestClosedWindowWhosePanelButtonCapturesThePanel_IsFreed;
     procedure TestClosedDialogWhoseButtonsCaptureIt_IsFreed;
+    procedure TestADialogOnAWindowThatIsGoneShowsNothing;
     { A window still open when the application goes away (it quit, or the
       program ended) is freed with it, for the same reason. }
     procedure TestOpenWindow_FreedWithApplication;
@@ -572,6 +573,19 @@ begin
   D.Click(srButton, 'OK');
   D.RunFrames(2);
   AssertTrue('dialog freed', WatchDialog = nil);
+end;
+
+{ A panel keeps its window weakly, so that the two do not hold each other
+  for ever: once the window is gone, a late answer from a background task
+  asking it for a dialog gets nothing, and must not crash. }
+procedure TWidgetTests.TestADialogOnAWindowThatIsGoneShowsNothing;
+var
+  Called: Boolean;
+begin
+  Called := False;
+  ShowMessage(nil, 'Title', 'Text', [dbOK], procedure(AResult: TDialogResult) begin Called := True; end);
+  InputQuery(nil, 'Title', 'Prompt', 'x', procedure(AOk: Boolean; const AText: string) begin Called := True; end);
+  AssertFalse(Called);
 end;
 
 procedure TWidgetTests.TestClosedWindow_IsFreed;
