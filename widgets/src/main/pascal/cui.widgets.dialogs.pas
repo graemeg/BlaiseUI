@@ -249,9 +249,11 @@ end;
 procedure TDialog.Done(AResult: TDialogResult);
 var
   Keep: TDialog;
+  Host: TWindow;
 begin
   { Closing drops the window's reference, which may be the last one. }
   Keep := Self;
+  Host := Window();
   if AResult = drApply then
   begin
     if Accept() and Assigned(FOnResult) then
@@ -267,6 +269,11 @@ begin
     FOnResult(AResult);
   { The callback usually captures the dialog: drop it to break the cycle. }
   FOnResult := nil;
+  { The closures of the dialog's content usually capture the dialog or a
+    panel of its own; the dialog is in no window now, so no window's close
+    will break those cycles: let go of its widgets once this event is over. }
+  if (Host <> nil) and (Host.Application <> nil) then
+    Host.Application.RetireWidget(Self);
 end;
 
 function FirstFocusable(W: TWidget): TWidget;

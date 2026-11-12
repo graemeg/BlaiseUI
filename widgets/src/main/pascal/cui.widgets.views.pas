@@ -1953,6 +1953,10 @@ end;
 procedure TRowView.ReleaseHandlers();
 begin
   inherited ReleaseHandlers();
+  { The selection belongs to the view, and handlers on it usually call the
+    window that owns the view. }
+  if FSelection <> nil then
+    FSelection.Changed.DisconnectAll();
   if Activated <> nil then
     Activated.DisconnectAll();
   if ContextRequested <> nil then

@@ -84,6 +84,7 @@ type
     FHeldModifiers: UInt32;
     FTextInputState: TTextInputState;
     FMarked: Boolean;
+    FClosed: Boolean;
     function DeviceWidth(): Int32;
     function DeviceHeight(): Int32;
     procedure UpdateSizeFromView();
@@ -146,12 +147,18 @@ type
     FClipboard: TCocoaClipboard;
     FQuit: Boolean;
     FRunMode: Id;
+    FSweepClosed: Boolean;
     procedure RegisterClasses();
     procedure PumpOnce(ATimeoutSeconds: Float64);
+    procedure SweepClosedWindows();
   public
     constructor Create();
     function Name(): string;
     function CreateWindow(const AOptions: TWindowOptions): IPlatformWindow;
+    { Called by a window that has closed: it is dropped from the list at the
+      top of the next turn of the loop (not now, as the loop may be walking
+      the list). }
+    procedure ForgetClosedWindows();
     function ScreenCount(): Int32;
     function Screen(AIndex: Int32): TScreenInfo;
     function Clipboard(AKind: TClipboardKind): IPlatformClipboard;
@@ -844,8 +851,20 @@ end;
 
 procedure TCocoaWindow.Close();
 begin
-  SendV(FWindow, 'close');
+  if FClosed then
+    Exit;
+  FClosed := True;
   FVisible := False;
+  { No more calls to the delegate from a window that is closing. }
+  SendV1(FWindow, 'setDelegate:', nil);
+  SendV(FWindow, 'close');
+  { The layer holds the last picture shown, as large as the window. }
+  SendV1(Send(FView, 'layer'), 'setContents:', nil);
+  FBuffer := TPixelBuffer.Create(0, 0);
+  { The native window, its view and its delegate are not released: doing so
+    crashed the next window created (a theme widget AppKit still held), and a
+    closed one costs little once its picture and buffer are gone. }
+  FPlatform.ForgetClosedWindows();
 end;
 
 function ModifiersOf(AEvent: Id): TModifiers;
@@ -1060,6 +1079,8 @@ end;
 
 function TCocoaWindow.RunFrame(): Boolean;
 begin
+  if FClosed then
+    Exit(False);
   if not FFrameRequested or not FVisible then
     Exit(False);
   FFrameRequested := False;
@@ -1175,6 +1196,23 @@ begin
   W := TCocoaWindow.Create(Self, AOptions);
   FWindows.Add(W);
   Result := W;
+end;
+
+procedure TCocoaPlatform.ForgetClosedWindows();
+begin
+  FSweepClosed := True;
+end;
+
+procedure TCocoaPlatform.SweepClosedWindows();
+var
+  I: Int;
+begin
+  if not FSweepClosed then
+    Exit;
+  FSweepClosed := False;
+  for I := FWindows.Count - 1 downto 0 do
+    if FWindows[I].FClosed then
+      FWindows.Delete(I);
 end;
 
 function TCocoaPlatform.ScreenCount(): Int32;
@@ -1295,6 +1333,7 @@ begin
         ASink.SettingsChanged(Now_S);
       end;
     end;
+    SweepClosedWindows();
     AnyFrame := False;
     for I := 0 to FWindows.Count - 1 do
       if FWindows[I].FFrameRequested and FWindows[I].FVisible then

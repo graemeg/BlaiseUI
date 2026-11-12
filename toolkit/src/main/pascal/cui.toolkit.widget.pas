@@ -379,6 +379,14 @@ type
   private
     FPlatform: IPlatform;
     FWindows: TList<TWindow>;
+    { Closed windows, kept alive until the event that closed them is over. }
+    FRetired: TList<TWindow>;
+    { Widgets that are finished with (a dialog that is done), released once
+      the event that finished them is over. }
+    FRetiredWidgets: TList<TWidget>;
+    FRetireScheduled: Boolean;
+    procedure ScheduleRelease();
+    procedure ReleaseRetired();
   public
     { The system's settings changed while the loop runs (dark mode,
       increased contrast, ...): the application may switch its theme. }
@@ -386,6 +394,16 @@ type
     constructor Create(APlatform: IPlatform);
     procedure AddWindow(AWindow: TWindow);
     procedure RemoveWindow(AWindow: TWindow);
+    { Holds a window that has closed until the current event has been
+      handled: it usually closes from the handler of its own button, and
+      freeing it there would free the objects whose methods are still
+      running. }
+    procedure Retire(AWindow: TWindow);
+    { Lets go of a widget that is finished with, and of everything in it, once
+      the current event has been handled (ReleaseDescendants): a dialog that
+      is done is no longer in any window, so a window's close never reaches
+      it, and the closures of its widgets would keep it alive for ever. }
+    procedure RetireWidget(AWidget: TWidget);
     function WindowCount(): Int;
     function Window(AIndex: Int): TWindow;
     procedure Run();
@@ -1137,6 +1155,7 @@ end;
 procedure TWindow.Close();
 var
   I: Int;
+  App: TApplication;
 begin
   if FClosed then
     Exit;
@@ -1161,7 +1180,11 @@ begin
   Closed.DisconnectAll();
   ActiveChanged.DisconnectAll();
   FKeyPreview := nil;
-  FApp.RemoveWindow(Self);
+  { Retired first: removing it from the list may drop the last reference,
+    and the window must outlive the event that closed it. }
+  App := FApp;
+  App.Retire(Self);
+  App.RemoveWindow(Self);
 end;
 
 procedure TWindow.InvalidateRect(const AWindowRect: TRectF);
@@ -1941,8 +1964,51 @@ constructor TApplication.Create(APlatform: IPlatform);
 begin
   FPlatform := APlatform;
   FWindows := TList<TWindow>.Create();
+  FRetired := TList<TWindow>.Create();
+  FRetiredWidgets := TList<TWidget>.Create();
   SettingsChanged := TSignal<TSystemSettings>.Create();
   GApplication := Self;
+end;
+
+procedure TApplication.Retire(AWindow: TWindow);
+begin
+  FRetired.Add(AWindow);
+  ScheduleRelease();
+end;
+
+procedure TApplication.RetireWidget(AWidget: TWidget);
+begin
+  if AWidget = nil then
+    Exit;
+  FRetiredWidgets.Add(AWidget);
+  ScheduleRelease();
+end;
+
+procedure TApplication.ScheduleRelease();
+var
+  Self_: TApplication;
+begin
+  if FRetireScheduled then
+    Exit;
+  FRetireScheduled := True;
+  Self_ := Self;
+  FPlatform.InvokeLater(procedure() begin Self_.ReleaseRetired(); end);
+end;
+
+procedure TApplication.ReleaseRetired();
+var
+  Widgets: TList<TWidget>;
+  W: TWidget;
+begin
+  FRetireScheduled := False;
+  { Swapped out first: releasing may finish other dialogs, which retire
+    them again for the next round. }
+  Widgets := FRetiredWidgets;
+  FRetiredWidgets := TList<TWidget>.Create();
+  for W in Widgets do
+    W.ReleaseDescendants();
+  Widgets.Clear();
+  FRetired.Clear();
 end;
 
 procedure TApplication.AddWindow(AWindow: TWindow);

@@ -17,7 +17,7 @@ uses
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
   cui.toolkit.layouts, cui.toolkit.testing,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.scrollarea, cui.widgets.dialogs;
+  cui.widgets.basic, cui.widgets.edit, cui.widgets.scrollarea, cui.widgets.dialogs, cui.widgets.containers;
 
 type
   { The greeter from docs/testing-design.adoc. }
@@ -52,6 +52,21 @@ type
     procedure Hit();
   end;
 
+  { A page in a tab control whose callback field holds a closure over the
+    window: the instance window's pages. }
+  TCallbackPage = class(TVBox)
+  public
+    Callback: TProc;
+  end;
+
+  TTabbedWindow = class(TWindow)
+  public
+    Tabs: TTabControl;
+    Hits: Int;
+    constructor Create(AApp: TApplication);
+    procedure Hit();
+  end;
+
   TWidgetTests = class(TTestCase)
   private
     FPlatform: THeadlessPlatform;
@@ -82,6 +97,8 @@ type
     procedure TestClosedWindowWhoseButtonCapturesIt_IsFreed;
     procedure TestClosedWindowWhosePanelButtonCapturesThePanel_IsFreed;
     procedure TestClosedDialogWhoseButtonsCaptureIt_IsFreed;
+    procedure TestFinishedDialogWhoseContentCapturesIt_IsFreed;
+    procedure TestClosedWindowWhoseTabPageCallbackCapturesIt_IsFreed;
     procedure TestADialogOnAWindowThatIsGoneShowsNothing;
     { A window still open when the application goes away (it quit, or the
       program ended) is freed with it, for the same reason. }
@@ -510,6 +527,41 @@ begin
   Inc(Hits);
 end;
 
+constructor TTabbedWindow.Create(AApp: TApplication);
+var
+  Self_: TTabbedWindow;
+  Page: TCallbackPage;
+begin
+  inherited Create(AApp, 'Tabbed', 200, 100);
+  Self_ := Self;
+  Tabs := TTabControl.Create(nil);
+  Page := TCallbackPage.Create(nil);
+  Page.Callback := procedure() begin Self_.Hit(); end;
+  Tabs.AddTab('One', Page);
+  SetRoot(Tabs);
+end;
+
+procedure TTabbedWindow.Hit();
+begin
+  Inc(Hits);
+end;
+
+procedure TWidgetTests.TestClosedWindowWhoseTabPageCallbackCapturesIt_IsFreed;
+var
+  P: THeadlessPlatform;
+  W: TTabbedWindow;
+  [Weak] WatchWindow: TTabbedWindow;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TTabbedWindow.Create(TApplication.Create(P));
+  W.Show();
+  WatchWindow := W;
+  W.Close();
+  W := nil;
+  P.ProcessPending();
+  AssertTrue('window freed', WatchWindow = nil);
+end;
+
 procedure TWidgetTests.TestClosedWindowWhoseButtonCapturesIt_IsFreed;
 var
   P: THeadlessPlatform;
@@ -524,6 +576,8 @@ begin
   WatchButton := W.Button;
   W.Close();
   W := nil;
+  { Held until the event that closed it is over. }
+  P.ProcessPending();
   AssertTrue('window freed', WatchWindow = nil);
   AssertTrue('button freed', WatchButton = nil);
 end;
@@ -549,6 +603,8 @@ begin
   Panel := nil;
   W.Close();
   W := nil;
+  { Held until the event that closed it is over. }
+  P.ProcessPending();
   AssertTrue('window freed', WatchWindow = nil);
   AssertTrue('panel freed', WatchPanel = nil);
 end;
@@ -573,6 +629,48 @@ begin
   D.Click(srButton, 'OK');
   D.RunFrames(2);
   AssertTrue('dialog freed', WatchDialog = nil);
+end;
+
+{ A dialog's content usually calls back into the dialog or into a panel of
+  its own (a button's handler over Self_): once the dialog has finished, that
+  cycle must not keep it alive while its window stays open. }
+function ShowCapturingDialog(AWindow: TWindow): TDialog;
+var
+  Dlg: TDialog;
+  Panel: TCapturingPanel;
+  Self_: TDialog;
+begin
+  Dlg := TDialog.Create('Capturing');
+  Self_ := Dlg;
+  Panel := TCapturingPanel.Create(Dlg.Content());
+  Panel.Button.Clicked.Connect(procedure() begin Self_.Invalidate(); end);
+  Dlg.AddButton('OK', drOK, True);
+  Dlg.ShowIn(AWindow);
+  Result := Dlg;
+end;
+
+procedure TWidgetTests.TestFinishedDialogWhoseContentCapturesIt_IsFreed;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  D: TTestDriver;
+  [Weak] WatchDialog: TDialog;
+  [Weak] WatchPanel: TWidget;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Dialogs', 400, 300);
+  W.SetRoot(TVBox.Create(nil));
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  WatchDialog := ShowCapturingDialog(W);
+  WatchPanel := WatchDialog.Content().Child(0);
+  D.RunFrames(2);
+  D.Click(srButton, 'OK');
+  D.RunFrames(2);
+  P.ProcessPending();
+  AssertTrue('dialog freed', WatchDialog = nil);
+  AssertTrue('its panel freed', WatchPanel = nil);
+  AssertFalse('the window is still open', W.IsClosed);
 end;
 
 { A panel keeps its window weakly, so that the two do not hold each other
@@ -614,6 +712,8 @@ begin
   Cmd := nil;
   W.Close();
   W := nil;
+  { Held until the event that closed it is over. }
+  P.ProcessPending();
   AssertTrue('window freed', WatchWindow = nil);
   AssertTrue('widget freed', WatchLabel = nil);
   AssertTrue('command freed', WatchCommand = nil);

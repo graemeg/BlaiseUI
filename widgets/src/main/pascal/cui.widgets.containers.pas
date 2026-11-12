@@ -1108,6 +1108,9 @@ end;
 procedure TTabControl.ReleaseHandlers();
 begin
   inherited ReleaseHandlers();
+  { The pages are held here as well as among the children: a page's
+    callbacks usually call the window that owns the tabs. }
+  FPages.Clear();
   if CurrentChanged <> nil then
     CurrentChanged.DisconnectAll();
   if CloseRequested <> nil then
