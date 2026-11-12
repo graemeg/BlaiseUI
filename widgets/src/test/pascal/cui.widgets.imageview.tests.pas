@@ -13,7 +13,7 @@ interface
 uses
   blaise.testing, SysUtils,
   cui.core.geometry, cui.core.colour, cui.core.pixels,
-  cui.graphics.image,
+  cui.graphics.image, cui.graphics.hvif, cui.graphics.hvif.writer,
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.widget, cui.toolkit.layouts, cui.toolkit.testing,
   cui.widgets.imageview;
@@ -33,6 +33,7 @@ type
     procedure TestSmallPicturesAreEnlargedCrisplyWithoutSmoothing;
     procedure TestClickingEmitsClicked;
     procedure TestWithoutAnImageNothingIsDrawn;
+    procedure TestAnIconIsDrawnInTheLargestSquare;
   end;
 
 implementation
@@ -145,6 +146,55 @@ begin
   FView.Image := nil;
   D.RunFrames(1);
   AssertEquals(0, Trunc(FView.Bounds.Width));
+end;
+
+{ A red square filling the icon. }
+function RedSquareIcon(): THvifIcon;
+var
+  W: THvifWriter;
+  P: THvifPath;
+  Paths: array of Int;
+  I: Int;
+begin
+  P.Closed := True;
+  SetLength(P.Points, 4);
+  for I := 0 to 3 do
+  begin
+    P.Points[I].X := 64 * Ord((I = 1) or (I = 2));
+    P.Points[I].Y := 64 * Ord(I >= 2);
+    P.Points[I].InX := P.Points[I].X;
+    P.Points[I].InY := P.Points[I].Y;
+    P.Points[I].OutX := P.Points[I].X;
+    P.Points[I].OutY := P.Points[I].Y;
+  end;
+  W := THvifWriter.Create();
+  SetLength(Paths, 1);
+  Paths[0] := W.AddPath(P);
+  W.AddFillShape(W.AddSolidStyle(TColor.FromHex('#ff0000')), Paths);
+  Result := THvifIcon.Parse(W.ToBytes());
+end;
+
+procedure TImageViewTests.TestAnIconIsDrawnInTheLargestSquare;
+var
+  D: TTestDriver;
+  Shot: TPixelBuffer;
+  R: TRectF;
+begin
+  D := NewDriver(40, 20, 100, 60);
+  FView.Image := nil;
+  FView.Icon := RedSquareIcon();
+  D.RunFrames(1);
+  R := FView.PictureRect();
+  AssertEquals(60, Trunc(R.Width));
+  AssertEquals(60, Trunc(R.Height));
+  AssertEquals(20, Trunc(R.Left));
+  Shot := D.Screenshot();
+  AssertEquals('inside the square', 255, Int(Shot.GetColor(50, 30).R));
+  AssertTrue('outside it', Int(Shot.GetColor(5, 30).B) > 0);
+  FView.Icon := nil;
+  D.RunFrames(1);
+  Shot := D.Screenshot();
+  AssertTrue('nothing again', Int(Shot.GetColor(50, 30).B) > 0);
 end;
 
 initialization

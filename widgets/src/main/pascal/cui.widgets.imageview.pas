@@ -15,7 +15,11 @@
   image's logical size, so a box is set with Layout.MinSize or MaxSize.
 
   Clicked is emitted when the primary button is pressed and released over
-  the view: a thumbnail that opens its picture at full size. }
+  the view: a thumbnail that opens its picture at full size.
+
+  A vector icon (THvifIcon) can be shown instead of an image: it is drawn
+  in the largest square that fits the box, centred, and has no natural size
+  of its own beyond 32 by 32. }
 
 unit cui.widgets.imageview;
 
@@ -24,7 +28,7 @@ interface
 uses
   SysUtils,
   cui.core.geometry, cui.core.signals,
-  cui.graphics.paint, cui.graphics.image, cui.graphics.canvas, cui.graphics.compose,
+  cui.graphics.paint, cui.graphics.image, cui.graphics.hvif, cui.graphics.canvas, cui.graphics.compose,
   cui.platform.events,
   cui.toolkit.types, cui.toolkit.widget;
 
@@ -34,11 +38,13 @@ type
   TImageView = class(TWidget)
   private
     FImage: TImage;
+    FIcon: THvifIcon;
     FSmooth: Boolean;
     FScaling: TImageScaling;
     FAccessibleName: string;
     FPressed: Boolean;
     procedure SetImage(AValue: TImage);
+    procedure SetIcon(AValue: THvifIcon);
     procedure SetSmooth(AValue: Boolean);
     procedure SetScaling(AValue: TImageScaling);
   protected
@@ -54,6 +60,8 @@ type
     function PictureRect(): TRectF;
     { nil shows nothing. }
     property Image: TImage read FImage write SetImage;
+    { Drawn instead of the image when set; nil for none. }
+    property Icon: THvifIcon read FIcon write SetIcon;
     property Smooth: Boolean read FSmooth write SetSmooth;
     property Scaling: TImageScaling read FScaling write SetScaling;
     property AccessibleName: string read FAccessibleName write FAccessibleName;
@@ -71,6 +79,13 @@ end;
 procedure TImageView.SetImage(AValue: TImage);
 begin
   FImage := AValue;
+  RequestLayout();
+  Invalidate();
+end;
+
+procedure TImageView.SetIcon(AValue: THvifIcon);
+begin
+  FIcon := AValue;
   RequestLayout();
   Invalidate();
 end;
@@ -95,6 +110,8 @@ function TImageView.MeasureContent(const AConstraints: TSizeConstraints): TSizeF
 var
   Size: TSizeF;
 begin
+  if FIcon <> nil then
+    Exit(SizeF(32, 32));
   if FImage = nil then
     Exit(SizeF(0, 0));
   Size := FImage.LogicalSize();
@@ -107,6 +124,11 @@ var
   Factor, W, H: Float32;
 begin
   Result := LocalRect();
+  if FIcon <> nil then
+  begin
+    W := MinF(Bounds.Width, Bounds.Height);
+    Exit(RectF((Bounds.Width - W) / 2, (Bounds.Height - W) / 2, W, W));
+  end;
   if (FImage = nil) or (FScaling = isStretch) then
     Exit;
   Size := FImage.LogicalSize();
@@ -122,6 +144,11 @@ procedure TImageView.Paint(ACanvas: ICanvas);
 var
   Sampling: TSampling;
 begin
+  if FIcon <> nil then
+  begin
+    FIcon.Draw(ACanvas, PictureRect());
+    Exit;
+  end;
   if (FImage = nil) or (FImage.Width() = 0) or (FImage.Height() = 0) then
     Exit;
   if FSmooth then
