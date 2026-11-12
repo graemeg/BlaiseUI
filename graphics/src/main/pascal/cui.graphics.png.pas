@@ -83,7 +83,7 @@ end;
   at AOffset; returns the offset after the pass. }
 function Unfilter(var AData: TBytes; AOffset, ARows, ARowBytes, ABpp: Int): Int;
 var
-  Y, X, Start, Prev: Int;
+  Y, X, Start, Prev, RowPos, PrevPos: Int;
   F: UInt8;
   A, B, C, V: Int32;
 begin
@@ -94,22 +94,37 @@ begin
     if Start + ARowBytes >= Length(AData) then
       raise EPngError.Create('PNG: image data too short');
     F := AData[Start];
-    for X := 0 to ARowBytes - 1 do
-    begin
-      if X >= ABpp then A := AData[Start + 1 + X - ABpp] else A := 0;
-      if Prev >= 0 then B := AData[Prev + 1 + X] else B := 0;
-      if (Prev >= 0) and (X >= ABpp) then C := AData[Prev + 1 + X - ABpp] else C := 0;
-      V := AData[Start + 1 + X];
-      case F of
-        0: ;
-        1: V := V + A;
-        2: V := V + B;
-        3: V := V + (A + B) div 2;
-        4: V := V + Paeth(A, B, C);
-      else
-        raise EPngError.Create('PNG: invalid filter type');
-      end;
-      AData[Start + 1 + X] := UInt8(V and $FF);
+    RowPos := Start + 1;
+    PrevPos := Prev + 1;
+    { One loop for each filter: the choice is made once for the row. }
+    case F of
+      0: ;
+      1:
+        for X := ABpp to ARowBytes - 1 do
+          AData[RowPos + X] := UInt8((Int32(AData[RowPos + X]) + AData[RowPos + X - ABpp]) and $FF);
+      2:
+        if Prev >= 0 then
+          for X := 0 to ARowBytes - 1 do
+            AData[RowPos + X] := UInt8((Int32(AData[RowPos + X]) + AData[PrevPos + X]) and $FF);
+      3:
+        for X := 0 to ARowBytes - 1 do
+        begin
+          if X >= ABpp then A := AData[RowPos + X - ABpp] else A := 0;
+          if Prev >= 0 then B := AData[PrevPos + X] else B := 0;
+          V := Int32(AData[RowPos + X]) + (A + B) div 2;
+          AData[RowPos + X] := UInt8(V and $FF);
+        end;
+      4:
+        for X := 0 to ARowBytes - 1 do
+        begin
+          if X >= ABpp then A := AData[RowPos + X - ABpp] else A := 0;
+          if Prev >= 0 then B := AData[PrevPos + X] else B := 0;
+          if (Prev >= 0) and (X >= ABpp) then C := AData[PrevPos + X - ABpp] else C := 0;
+          V := Int32(AData[RowPos + X]) + Paeth(A, B, C);
+          AData[RowPos + X] := UInt8(V and $FF);
+        end;
+    else
+      raise EPngError.Create('PNG: invalid filter type');
     end;
     Prev := Start;
   end;

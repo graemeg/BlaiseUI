@@ -87,16 +87,31 @@ begin
 end;
 
 function Adler32(const AData: TBytes): UInt32;
+const
+  { The most bytes that can be added before the sums must be reduced, as zlib's
+    NMAX: the sums then still fit 32 bits. }
+  Block = 5552;
 var
   A, B: UInt32;
-  I: Int;
+  I, Stop, Count: Int;
 begin
   A := 1;
   B := 0;
-  for I := 0 to Length(AData) - 1 do
+  Count := Length(AData);
+  I := 0;
+  while I < Count do
   begin
-    A := (A + AData[I]) mod 65521;
-    B := (B + A) mod 65521;
+    Stop := I + Block;
+    if Stop > Count then
+      Stop := Count;
+    while I < Stop do
+    begin
+      A := A + AData[I];
+      B := B + A;
+      I := I + 1;
+    end;
+    A := A mod 65521;
+    B := B mod 65521;
   end;
   Result := (B shl 16) or A;
 end;
@@ -107,6 +122,9 @@ end;
 
 const
   MaxBits = 15;
+  { Codes up to this long are decoded with one table lookup. }
+  FastBits = 9;
+  FastSize = 512;
   MaxLCodes = 286;
   MaxDCodes = 30;
   FixLCodes = 288;
@@ -128,6 +146,10 @@ type
   public
     Count: array[0..15] of Int32;
     Symbol: array of Int32;
+    { By the next FastBits bits of the input, as they come (first bit lowest):
+      the symbol shifted left by 4 or'd with the code's length, or 0 for a code
+      that is longer. }
+    Fast: array of Int32;
     constructor Create(ASymbols: Int);
   end;
 
@@ -152,6 +174,43 @@ type
 constructor THuffman.Create(ASymbols: Int);
 begin
   SetLength(Symbol, ASymbols);
+end;
+
+{ The table of the short codes: a code's bits arrive first bit first, so the
+  table is indexed by the code reversed. }
+procedure BuildFast(H: THuffman);
+var
+  Len, K, Index, J, Rev, Step, Entry, B, Code: Int32;
+begin
+  SetLength(H.Fast, FastSize);
+  for J := 0 to FastSize - 1 do
+    H.Fast[J] := 0;
+  Code := 0;
+  Index := 0;
+  for Len := 1 to MaxBits do
+  begin
+    for K := 0 to H.Count[Len] - 1 do
+    begin
+      if Len <= FastBits then
+      begin
+        Rev := 0;
+        for B := 0 to Len - 1 do
+          if (Code and (1 shl B)) <> 0 then
+            Rev := Rev or (1 shl (Len - 1 - B));
+        Entry := (H.Symbol[Index] shl 4) or Len;
+        Step := 1 shl Len;
+        J := Rev;
+        while J < FastSize do
+        begin
+          H.Fast[J] := Entry;
+          J := J + Step;
+        end;
+      end;
+      Code := Code + 1;
+      Index := Index + 1;
+    end;
+    Code := Code shl 1;
+  end;
 end;
 
 { Build the canonical decoding tables from code lengths.  Returns 0 for a
@@ -186,6 +245,7 @@ begin
       H.Symbol[Offs[ALength[Symbol]]] := Symbol;
       Offs[ALength[Symbol]] := Offs[ALength[Symbol]] + 1;
     end;
+  BuildFast(H);
   Result := Left;
 end;
 
@@ -220,8 +280,28 @@ end;
 
 function TInflater.Decode(H: THuffman): Int32;
 var
-  Code, First, Count, Index, Len: Int32;
+  Code, First, Count, Index, Len, Entry: Int32;
 begin
+  if Length(H.Fast) > 0 then
+  begin
+    while (FBitCnt < FastBits) and (FPos < FEnd) do
+    begin
+      FBitBuf := FBitBuf or (UInt32(FIn[FPos]) shl FBitCnt);
+      FPos := FPos + 1;
+      FBitCnt := FBitCnt + 8;
+    end;
+    Entry := H.Fast[Int32(FBitBuf and (FastSize - 1))];
+    if Entry <> 0 then
+    begin
+      Len := Entry and 15;
+      if Len <= FBitCnt then
+      begin
+        FBitBuf := FBitBuf shr Len;
+        FBitCnt := FBitCnt - Len;
+        Exit(Entry shr 4);
+      end;
+    end;
+  end;
   Code := 0;
   First := 0;
   Index := 0;
