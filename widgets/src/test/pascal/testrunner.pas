@@ -22,6 +22,7 @@ uses
   cui.widgets.views.tests,
   cui.widgets.iconview.tests,
   cui.widgets.sidebar.tests,
+  cui.widgets.cardlist.tests,
   cui.widgets.dialogs.tests,
   cui.widgets.codeedit.tests,
   cui.widgets.atspi.tests,
