@@ -73,6 +73,9 @@ type
     FItems: TList<TIconItem>;
     FTiles: TList<TRectF>;
     FHeaders: TList<TRectF>;
+    { Each group's top and bottom in content coordinates. }
+    FGroupTops: TList<Float32>;
+    FGroupBottoms: TList<Float32>;
     FContentHeight: Float32;
     FLaidOutWidth: Float32;
     FCurrent: Int;
@@ -89,6 +92,7 @@ type
     FAnchor: TIconItem;
     FAccessibleName: string;
     FContextPoint: TPointF;
+    FContextGroup: TIconGroup;
     procedure Relayout();
     procedure EnsureLayout();
     function TileHeight(): Float32;
@@ -176,6 +180,12 @@ type
     property TileWidth: Float32 read FTileWidth write SetTileWidth;
     property ScrollY: Float32 read FScrollY;
     property ContextPoint: TPointF read FContextPoint;
+    { The group the last context request was over: its header, its tiles or
+      the space below its last row; nil on none (a request from the keyboard
+      is over the current item's group). }
+    property ContextGroup: TIconGroup read FContextGroup;
+    { The group at the point (the view's coordinates); nil when none. }
+    function GroupAt(const P: TPointF): TIconGroup;
     property AccessibleName: string read FAccessibleName write FAccessibleName;
   end;
 
@@ -323,6 +333,8 @@ begin
   FItems := TList<TIconItem>.Create();
   FTiles := TList<TRectF>.Create();
   FHeaders := TList<TRectF>.Create();
+  FGroupTops := TList<Float32>.Create();
+  FGroupBottoms := TList<Float32>.Create();
   SelectionChanged := TNotifySignal.Create();
   Activated := TSignal<TIconItem>.Create();
   ContextRequested := TSignal<TIconItem>.Create();
@@ -448,6 +460,8 @@ begin
   FItems.Clear();
   FTiles.Clear();
   FHeaders.Clear();
+  FGroupTops.Clear();
+  FGroupBottoms.Clear();
   Cols := Columns();
   TH := TileHeight();
   X0 := Pad;
@@ -455,6 +469,7 @@ begin
   for G := 0 to FGroups.Count - 1 do
   begin
     Group := FGroups[G];
+    FGroupTops.Add(Y);
     if Group.HasHeader() then
     begin
       FHeaders.Add(RectF(0, Y, Bounds.Width - BarWidth - 2, HeaderHeight));
@@ -482,9 +497,23 @@ begin
     if Col > 0 then
       Y := Y + TH;
     Y := Y + Pad;
+    FGroupBottoms.Add(Y);
   end;
   FContentHeight := Y;
   FLaidOutWidth := Bounds.Width;
+end;
+
+function TIconView.GroupAt(const P: TPointF): TIconGroup;
+var
+  G: Int;
+  Y: Float32;
+begin
+  EnsureLayout();
+  Y := P.Y + FScrollY;
+  for G := 0 to FGroups.Count - 1 do
+    if (G < FGroupBottoms.Count) and (Y >= FGroupTops[G]) and (Y < FGroupBottoms[G]) then
+      Exit(FGroups[G]);
+  Result := nil;
 end;
 
 procedure TIconView.EnsureLayout();
@@ -982,6 +1011,7 @@ begin
       Invalidate();
     end;
     FContextPoint := E.Position;
+    FContextGroup := GroupAt(E.Position);
     if Index >= 0 then
       ContextRequested.Emit(FItems[Index])
     else
@@ -1149,6 +1179,7 @@ begin
         begin
           R := ItemRect(Current);
           FContextPoint := PointF(R.Center().X, R.Bottom());
+          FContextGroup := Current.Group;
           ContextRequested.Emit(Current);
         end;
         Result := Current <> nil;
@@ -1192,6 +1223,7 @@ begin
       begin
         Self.SelectItem(Self.FItems[AIndex]);
         Self.FContextPoint := Self.ItemRect(Self.FItems[AIndex]).Center();
+        Self.FContextGroup := Self.FItems[AIndex].Group;
         Self.ContextRequested.Emit(Self.FItems[AIndex]);
         Result := True;
       end;

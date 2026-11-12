@@ -41,6 +41,7 @@ type
     procedure TestArrowKeysFollowTheGridAcrossGroups;
     procedure TestCollapsingAGroupHidesItsTilesAndItsSelection;
     procedure TestARightClickSelectsAndAsksForAMenu;
+    procedure TestAContextRequestKnowsTheGroupItWasOver;
     procedure TestTheCurrentItemScrollsIntoView;
     procedure TestTilesAndHeadersAreDescribed;
     procedure TestTooltipsComeFromTheItemUnderThePointer;
@@ -274,6 +275,30 @@ begin
   FEvents.Clear();
   RightClick(D, FPlatform, PointF(430, 390));
   AssertEquals('on empty space: no item', 'menu nil', JoinList(FEvents, '|'));
+end;
+
+procedure TIconViewTests.TestAContextRequestKnowsTheGroupItWasOver;
+var
+  D: TTestDriver;
+  R: TRectF;
+begin
+  D := Driver(440, 400);
+  AssertTrue('none yet', FView.ContextGroup = nil);
+  RightClick(D, FPlatform, Centre(Vanilla(0)));
+  AssertTrue('on a tile', FView.ContextGroup = FVanilla);
+  { On a group's header: no item, but its group. }
+  RightClick(D, FPlatform, PointF(200, 10));
+  AssertTrue('on the first header', FView.ContextGroup = FModded);
+  R := FView.ItemRect(Vanilla(0));
+  RightClick(D, FPlatform, PointF(R.Left + 300, R.Top + 10));
+  AssertTrue('beside the last row of a group', FView.ContextGroup = FVanilla);
+  RightClick(D, FPlatform, PointF(430, 395));
+  AssertTrue('below every group', FView.ContextGroup = nil);
+  AssertTrue('GroupAt', FView.GroupAt(PointF(5, 10)) = FModded);
+  { From the keyboard: the current item's group. }
+  D.ClickAt(Centre(Modded(1)));
+  D.PressKey(kcMenu, []);
+  AssertTrue('keyboard', FView.ContextGroup = FModded);
 end;
 
 procedure TIconViewTests.TestTheCurrentItemScrollsIntoView;
