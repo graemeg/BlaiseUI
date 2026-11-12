@@ -1,0 +1,96 @@
+{
+  Blaise Canvas UI
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+
+{ Tests of TCocoaWindow's lifetime: a closed window gives back its native
+  window and view.  They open real windows, so they are ignored where Cocoa
+  is not available. }
+
+unit cui.platform.cocoa.window.tests;
+
+interface
+
+uses
+  blaise.testing,
+  cui.platform, cui.platform.cocoa.objc, cui.platform.cocoa;
+
+type
+  TCocoaWindowTests = class(TTestCase)
+  private
+    function Available(): Boolean;
+  published
+    procedure TestAClosedWindowFreesItsNativeWindowAndView;
+  end;
+
+implementation
+
+type
+  TInitWeak = function(ALocation: Pointer; AObject: Id): Id;
+  TLoadWeakRetained = function(ALocation: Pointer): Id;
+  TDestroyWeak = procedure(ALocation: Pointer);
+
+{ dlsym's RTLD_DEFAULT handle on macOS is -2. }
+function _dlsym(AHandle: Pointer; ASymbol: PChar): Pointer; external name 'dlsym';
+
+function TCocoaWindowTests.Available(): Boolean;
+var
+  Err: string;
+begin
+  Result := LoadCocoa(Err);
+  if not Result then
+    Ignore('Cocoa unavailable: ' + Err);
+end;
+
+{ The window is closed from a timer, as a window closed by the program
+  rather than by its close button is: the native window used to stay for
+  ever, kept by references autoreleased with no pool to drain them, with its
+  layers and the window server's records of it. }
+procedure TCocoaWindowTests.TestAClosedWindowFreesItsNativeWindowAndView;
+var
+  P: TCocoaPlatform;
+  W: IPlatformWindow;
+  InitWeak: TInitWeak;
+  LoadWeak: TLoadWeakRetained;
+  DestroyWeak: TDestroyWeak;
+  WeakWindow, WeakView, Live, Pool: Id;
+begin
+  if not Available() then Exit;
+  InitWeak := TInitWeak(_dlsym(Pointer(-2), PChar('objc_initWeak')));
+  LoadWeak := TLoadWeakRetained(_dlsym(Pointer(-2), PChar('objc_loadWeakRetained')));
+  DestroyWeak := TDestroyWeak(_dlsym(Pointer(-2), PChar('objc_destroyWeak')));
+  { The window is made before the loop runs, so it needs a pool of its own,
+    as a program's first window does. }
+  Pool := Send(Send(Cls('NSAutoreleasePool'), 'alloc'), 'init');
+  P := CreateCocoaPlatform();
+  W := P.CreateWindow(DefaultWindowOptions('Closed', 200, 120));
+  W.Show();
+  W.SetTitle('Closing');
+  WeakView := nil;
+  WeakWindow := nil;
+  InitWeak(@WeakView, Id(W.NativeHandle()));
+  InitWeak(@WeakWindow, Send(Id(W.NativeHandle()), 'window'));
+  P.StartTimer(50, procedure() begin W.Close(); end);
+  P.StartTimer(300, procedure() begin P.Quit(); end);
+  P.Run(nil);
+  W := nil;
+  SendV(Pool, 'drain');
+  Live := LoadWeak(@WeakWindow);
+  AssertTrue('the native window is freed', Live = nil);
+  if Live <> nil then
+    SendV(Live, 'release');
+  Live := LoadWeak(@WeakView);
+  AssertTrue('the view is freed', Live = nil);
+  if Live <> nil then
+    SendV(Live, 'release');
+  DestroyWeak(@WeakWindow);
+  DestroyWeak(@WeakView);
+end;
+
+initialization
+  RegisterTest(TCocoaWindowTests);
+
+end.

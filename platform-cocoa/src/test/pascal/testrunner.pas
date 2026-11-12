@@ -15,7 +15,8 @@ uses
   blaise.testing,
   blaise.testing.runner.text,
   cui.platform.cocoa.objc.tests,
-  cui.platform.cocoa.keys.tests;
+  cui.platform.cocoa.keys.tests,
+  cui.platform.cocoa.window.tests;
 
 begin
   Halt(RunAll());

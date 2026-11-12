@@ -128,6 +128,9 @@ type
     procedure HandleFocus(AFocused: Boolean);
     procedure HandleCloseRequest();
     function RunFrame(): Boolean;
+    { Give back the native window, its view and its delegate (a closed
+      window only). }
+    procedure ReleaseNative();
     property View: Id read FView;
     property NSWindow: Id read FWindow;
   end;
@@ -861,10 +864,21 @@ begin
   { The layer holds the last picture shown, as large as the window. }
   SendV1(Send(FView, 'layer'), 'setContents:', nil);
   FBuffer := TPixelBuffer.Create(0, 0);
-  { The native window, its view and its delegate are not released: doing so
-    crashed the next window created (a theme widget AppKit still held), and a
-    closed one costs little once its picture and buffer are gone. }
+  { The native objects are released by the platform on a later turn of the
+    loop (ReleaseNative), once AppKit is done with the closing window. }
   FPlatform.ForgetClosedWindows();
+end;
+
+procedure TCocoaWindow.ReleaseNative();
+begin
+  if not FClosed or (FWindow = nil) then
+    Exit;
+  SendV(FWindow, 'release');
+  FWindow := nil;
+  SendV(FView, 'release');
+  FView := nil;
+  SendV(FDelegate, 'release');
+  FDelegate := nil;
 end;
 
 function ModifiersOf(AEvent: Id): TModifiers;
@@ -1212,7 +1226,10 @@ begin
   FSweepClosed := False;
   for I := FWindows.Count - 1 downto 0 do
     if FWindows[I].FClosed then
+    begin
+      FWindows[I].ReleaseNative();
       FWindows.Delete(I);
+    end;
 end;
 
 function TCocoaPlatform.ScreenCount(): Int32;
@@ -1314,6 +1331,7 @@ var
   I: Int;
   AnyFrame: Boolean;
   Was, Now_S: TSystemSettings;
+  Pool: Id;
 begin
   SendBool(FApp, 'activateIgnoringOtherApps:', True);
   FQuit := False;
@@ -1321,6 +1339,11 @@ begin
   Checked := NowNs();
   while not FQuit do
   begin
+    { Timers, InvokeLater work and frames run here, outside the event pump's
+      pool: without a pool of their own, whatever AppKit autoreleases for
+      them (a window's references to itself, a frame's layer contents) was
+      never released. }
+    Pool := Send(Send(Cls('NSAutoreleasePool'), 'alloc'), 'init');
     { The appearance (dark mode, increased contrast) is checked about once
       a second, which the idle loop's wake-up already gives. }
     if (ASink <> nil) and (NowNs() - Checked >= 1000000000) then
@@ -1363,6 +1386,7 @@ begin
         display-link driven frame clock replaces this. }
       PumpOnce(0.016);
     end;
+    SendV(Pool, 'drain');
   end;
 end;
 
