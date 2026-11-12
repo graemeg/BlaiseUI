@@ -91,15 +91,66 @@ type
     procedure SetDeliver(AProc: TProc);
   end;
 
-  { A thread that runs a closure. }
-  TTaskThread = class(TThread)
+  { One piece of work for a worker thread: a closure, and whether it has
+    returned. }
+  TTaskJob = class
   private
     FBody: TProc;
+    FDone: Boolean;
+  public
+    constructor Create(ABody: TProc);
+    procedure Run();
+  end;
+
+  { The worker threads that tasks run on.  They are started when a task finds
+    none idle, and reused while work keeps coming: a burst of tasks (a window
+    of news pictures) shares a few threads instead of starting one each.
+    Blaise's primitives (a critical section and nothing to wait on) leave no
+    way to wake an idle worker, so it looks for work every 2 ms for a short
+    while, then every 20 ms, and ends after a few seconds without work, so
+    that an idle program uses no processor time.  (Ending threads once leaked
+    the memory they had used, until Blaise's allocator was fixed to give back
+    an ended thread's cache of large blocks.) }
+  TTaskPool = class
+  private
+    FLock: TCriticalSection;
+    FQueue: TList<TTaskJob>;
+    FWorkers: TList<TThread>;
+    { Workers that have ended for lack of work.  Kept until they have
+      finished, and released from Submit: releasing a TThread joins it, which
+      a worker cannot do to itself. }
+    FExited: TList<TThread>;
+    FBusy: Int;
+    FStopping: Boolean;
+    procedure ReleaseExited();
+  public
+    constructor Create();
+    procedure Submit(AJob: TTaskJob);
+    { The next job, nil when there is none; counts the caller as busy until
+      Finished. }
+    function Take(): TTaskJob;
+    procedure Finished();
+    function Stopping(): Boolean;
+    procedure MarkDone(AJob: TTaskJob);
+    function IsDone(AJob: TTaskJob): Boolean;
+    function WorkerCount(): Int;
+    function IsQuiet(): Boolean;
+    { Whether AWorker may end, having found no work for long enough: False
+      when work has arrived meanwhile.  The answer is given under the lock
+      that Submit counts idle workers under, so no job is left waiting. }
+    function Retire(AWorker: TThread): Boolean;
+    procedure Stop();
+  end;
+
+  TPoolWorker = class(TThread)
+  private
+    FPool: TTaskPool;
   protected
     procedure Execute; override;
   public
-    constructor Create(ABody: TProc);
+    constructor Create(APool: TTaskPool);
   end;
+
 
   TTaskWork<T> = reference to function(ACtx: TTaskContext): T;
 
@@ -109,12 +160,19 @@ type
       members from the unit that specialises it (docs/blaise-patches). }
     FPlatform: IPlatform;
     FContext: TTaskContext;
-    FThread: TTaskThread;
+    FJob: TTaskJob;
     FRunning: Boolean;
     FSelf: TObject;
     FValue: T;
     FError: TTaskError;
     procedure Start(AWork: TTaskWork<T>);
+    { Each of the task's three closures is made in a method of its own: the
+      closures of one routine share an environment, and with them a cycle
+      through the task, its context and the work (which captures whatever
+      started the task) would keep all of it alive for ever. }
+    function ProgressDelivery(): TProc;
+    function FinishStep(): TProc;
+    function WorkerBody(AWork: TTaskWork<T>): TProc;
   public
     Progress: TSignal<TTaskProgress>;
     Succeeded: TSignal<T>;
@@ -133,6 +191,20 @@ type
       freezes the window while it waits. }
     procedure WaitForWork();
   end;
+
+{ How many worker threads there are (for tests). }
+function TaskWorkerCount(): Int;
+
+{ How long a worker waits for work before it ends (3 s; for tests). }
+procedure SetTaskWorkerIdleExit(AMs: Int);
+
+{ The program's pool of task workers (public for the generic task class). }
+function SharedTaskPool(): TTaskPool;
+
+{ Blocks until no task is waiting or running (their outcomes are still
+  delivered by the event loop): for tests that check what a finished task
+  has let go of. }
+procedure WaitForTasks();
 
 implementation
 
@@ -208,15 +280,230 @@ begin
   FDeliver := AProc;
 end;
 
-constructor TTaskThread.Create(ABody: TProc);
+const
+  { Tasks wait for a worker beyond this many at once. }
+  MaxWorkers = 32;
+  { An idle worker looks for work every HotSleepMs for HotIdleMs, then every
+    ColdSleepMs, and ends after IdleExitMs without work. }
+  HotSleepMs = 2;
+  HotIdleMs = 100;
+  ColdSleepMs = 20;
+
+var
+  IdleExitMs: Int = 3000;
+
+var
+  GPool: TTaskPool;
+
+function SharedTaskPool(): TTaskPool;
+begin
+  if GPool = nil then
+    GPool := TTaskPool.Create();
+  Result := GPool;
+end;
+
+procedure WaitForTasks();
+begin
+  while not SharedTaskPool().IsQuiet() do
+    Sleep(1);
+end;
+
+procedure SetTaskWorkerIdleExit(AMs: Int);
+begin
+  IdleExitMs := AMs;
+end;
+
+function TaskWorkerCount(): Int;
+begin
+  Result := SharedTaskPool().WorkerCount();
+end;
+
+constructor TTaskJob.Create(ABody: TProc);
 begin
   FBody := ABody;
+end;
+
+procedure TTaskJob.Run();
+begin
+  try
+    FBody();
+  finally
+    { The body usually captures whatever started the task: let go of it as
+      soon as it has run, whatever still holds the job. }
+    FBody := nil;
+  end;
+end;
+
+constructor TTaskPool.Create();
+begin
+  FLock := TCriticalSection.Create();
+  FQueue := TList<TTaskJob>.Create();
+  FWorkers := TList<TThread>.Create();
+  FExited := TList<TThread>.Create();
+end;
+
+procedure TTaskPool.ReleaseExited();
+var
+  I: Int;
+begin
+  for I := FExited.Count - 1 downto 0 do
+    if FExited[I].Finished then
+      FExited.Delete(I);
+end;
+
+function TTaskPool.Retire(AWorker: TThread): Boolean;
+var
+  I: Int;
+begin
+  FLock.Enter();
+  try
+    Result := (FQueue.Count = 0) and not FStopping;
+    if Result then
+    begin
+      I := FWorkers.IndexOf(AWorker);
+      if I >= 0 then
+        FWorkers.Delete(I);
+      FExited.Add(AWorker);
+    end;
+  finally
+    FLock.Leave();
+  end;
+end;
+
+procedure TTaskPool.Submit(AJob: TTaskJob);
+var
+  Start: Boolean;
+begin
+  FLock.Enter();
+  try
+    ReleaseExited();
+    FQueue.Add(AJob);
+    { A worker is needed when every one is busy or already spoken for by a
+      job in the queue. }
+    Start := (FWorkers.Count - FBusy < FQueue.Count) and (FWorkers.Count < MaxWorkers);
+    if Start then
+      FWorkers.Add(TPoolWorker.Create(Self));
+  finally
+    FLock.Leave();
+  end;
+end;
+
+function TTaskPool.Take(): TTaskJob;
+begin
+  Result := nil;
+  FLock.Enter();
+  try
+    if FQueue.Count > 0 then
+    begin
+      Result := FQueue[0];
+      FQueue.Delete(0);
+      FBusy := FBusy + 1;
+    end;
+  finally
+    FLock.Leave();
+  end;
+end;
+
+procedure TTaskPool.Finished();
+begin
+  FLock.Enter();
+  FBusy := FBusy - 1;
+  FLock.Leave();
+end;
+
+function TTaskPool.Stopping(): Boolean;
+begin
+  FLock.Enter();
+  Result := FStopping;
+  FLock.Leave();
+end;
+
+procedure TTaskPool.MarkDone(AJob: TTaskJob);
+begin
+  FLock.Enter();
+  AJob.FDone := True;
+  FLock.Leave();
+end;
+
+function TTaskPool.IsDone(AJob: TTaskJob): Boolean;
+begin
+  FLock.Enter();
+  Result := AJob.FDone;
+  FLock.Leave();
+end;
+
+function TTaskPool.IsQuiet(): Boolean;
+begin
+  FLock.Enter();
+  Result := (FQueue.Count = 0) and (FBusy = 0);
+  FLock.Leave();
+end;
+
+function TTaskPool.WorkerCount(): Int;
+begin
+  FLock.Enter();
+  Result := FWorkers.Count;
+  FLock.Leave();
+end;
+
+procedure TTaskPool.Stop();
+var
+  I: Int;
+begin
+  FLock.Enter();
+  FStopping := True;
+  FLock.Leave();
+  for I := 0 to FWorkers.Count - 1 do
+    FWorkers[I].WaitFor();
+  for I := 0 to FExited.Count - 1 do
+    FExited[I].WaitFor();
+end;
+
+constructor TPoolWorker.Create(APool: TTaskPool);
+begin
+  FPool := APool;
   inherited Create(False);
 end;
 
-procedure TTaskThread.Execute;
+procedure TPoolWorker.Execute;
+var
+  Job: TTaskJob;
+  Idle: Int;
 begin
-  FBody();
+  Idle := 0;
+  while True do
+  begin
+    Job := FPool.Take();
+    if Job <> nil then
+    begin
+      Idle := 0;
+      try
+        Job.Run();
+      finally
+        FPool.MarkDone(Job);
+        FPool.Finished();
+      end;
+      Job := nil;
+    end
+    else if FPool.Stopping() then
+      Break
+    else if Idle >= IdleExitMs then
+    begin
+      if FPool.Retire(Self) then
+        Break;
+      Idle := 0;
+    end
+    else if Idle < HotIdleMs then
+    begin
+      Sleep(HotSleepMs);
+      Idle := Idle + HotSleepMs;
+    end
+    else
+    begin
+      Sleep(ColdSleepMs);
+      Idle := Idle + ColdSleepMs;
+    end;
+  end;
 end;
 
 constructor TBackgroundTask<T>.Create(APlatform: IPlatform);
@@ -236,29 +523,42 @@ begin
 end;
 
 procedure TBackgroundTask<T>.Start(AWork: TTaskWork<T>);
-var
-  Task: TBackgroundTask<T>;
-  Context: TTaskContext;
-  Platform: IPlatform;
-  Finish: TProc;
 begin
-  Task := Self;
-  Context := FContext;
-  Platform := FPlatform;
   { Kept alive until Finished is delivered, however the caller holds it. }
   FSelf := Self;
   FRunning := True;
-  Context.SetDeliver(procedure()
+  FContext.SetDeliver(ProgressDelivery());
+  FJob := TTaskJob.Create(WorkerBody(AWork));
+  SharedTaskPool().Submit(FJob);
+end;
+
+function TBackgroundTask<T>.ProgressDelivery(): TProc;
+var
+  Task: TBackgroundTask<T>;
+  Context: TTaskContext;
+begin
+  Task := Self;
+  Context := FContext;
+  Result := procedure()
     var
       Latest: TTaskProgress;
     begin
       Latest := Context.TakeLatest();
       if Latest <> nil then
         Task.Progress.Emit(Latest);
-    end);
-  { On the UI thread, once the work has returned: the worker wrote FValue or
-    FError before posting this, and InvokeLater's queue orders the two. }
-  Finish := procedure()
+    end;
+end;
+
+{ On the UI thread, once the work has returned: the worker wrote FValue or
+  FError before posting this, and InvokeLater's queue orders the two. }
+function TBackgroundTask<T>.FinishStep(): TProc;
+var
+  Task: TBackgroundTask<T>;
+  Context: TTaskContext;
+begin
+  Task := Self;
+  Context := FContext;
+  Result := procedure()
     var
       Latest: TTaskProgress;
     begin
@@ -272,12 +572,30 @@ begin
         Task.Failed.Emit(Task.FError);
       Task.FRunning := False;
       Task.Finished.Emit();
-      { The worker has returned; releasing its thread now only joins a thread
-        that is ending, on the UI thread, never on itself. }
-      Task.FThread := nil;
+      { Handlers usually capture whatever started the task, which often keeps
+        the task in a field: letting them go breaks that cycle. }
+      Task.Progress.DisconnectAll();
+      Task.Succeeded.DisconnectAll();
+      Task.Failed.DisconnectAll();
+      Task.Finished.DisconnectAll();
+      Context.SetDeliver(nil);
+      Task.FJob := nil;
       Task.FSelf := nil;
     end;
-  FThread := TTaskThread.Create(procedure()
+end;
+
+function TBackgroundTask<T>.WorkerBody(AWork: TTaskWork<T>): TProc;
+var
+  Task: TBackgroundTask<T>;
+  Context: TTaskContext;
+  Platform: IPlatform;
+  Finish: TProc;
+begin
+  Task := Self;
+  Context := FContext;
+  Platform := FPlatform;
+  Finish := FinishStep();
+  Result := procedure()
     begin
       try
         Task.FValue := AWork(Context);
@@ -286,7 +604,7 @@ begin
           Task.FError := TTaskError.Create(E.ClassName, E.Message);
       end;
       Platform.InvokeLater(Finish);
-    end);
+    end;
 end;
 
 procedure TBackgroundTask<T>.Cancel();
@@ -301,11 +619,17 @@ end;
 
 procedure TBackgroundTask<T>.WaitForWork();
 var
-  Thread: TTaskThread;
+  Job: TTaskJob;
 begin
-  Thread := FThread;
-  if Thread <> nil then
-    Thread.WaitFor();
+  Job := FJob;
+  if Job = nil then
+    Exit;
+  while not SharedTaskPool().IsDone(Job) do
+    Sleep(1);
 end;
+
+finalization
+  if GPool <> nil then
+    GPool.Stop();
 
 end.
