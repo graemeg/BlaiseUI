@@ -156,6 +156,9 @@ type
     function SelectedItems(): TList<TIconItem>;
     procedure SelectAll();
     procedure ClearSelection();
+    { Adds AItem to the selection (it is the selection without
+      MultiSelect), makes it current and scrolls it into view. }
+    procedure AddToSelection(AItem: TIconItem);
     { Makes AItem current (nil for none) and scrolls it into view. }
     procedure SelectItem(AItem: TIconItem);
     procedure ScrollToItem(AItem: TIconItem);
@@ -588,6 +591,32 @@ begin
   Invalidate();
   if FPicked.Count <> Before then
     SelectionChanged.Emit();
+end;
+
+procedure TIconView.AddToSelection(AItem: TIconItem);
+var
+  Index: Int;
+begin
+  EnsureLayout();
+  if (AItem = nil) or (not FMulti) then
+  begin
+    SelectItem(AItem);
+    Exit;
+  end;
+  Index := FItems.IndexOf(AItem);
+  if Index < 0 then
+    Exit;
+  if not VisibleIndex(Index) then
+  begin
+    AItem.Group.Collapsed := False;
+    ItemsChanged();
+    Index := FItems.IndexOf(AItem);
+  end;
+  if FPicked.IndexOf(AItem) >= 0 then
+    FCurrent := Index
+  else
+    Choose(Index, False, True);
+  ScrollToItem(AItem);
 end;
 
 procedure TIconView.ClearSelection();

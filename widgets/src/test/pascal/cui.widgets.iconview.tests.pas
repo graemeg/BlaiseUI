@@ -47,6 +47,7 @@ type
     procedure TestMultiSelectToggleAndRangeWithTheMouse;
     procedure TestMultiSelectRangeAndAllWithTheKeyboard;
     procedure TestMultiSelectKeepsTheSelectionOnARightClickInsideIt;
+    procedure TestAddToSelectionBuildsASelectionInCode;
     procedure TestACollapsedGroupLosesItsSelection;
     procedure TestWithoutMultiSelectOnlyTheCurrentItemIsSelected;
     procedure TestIconHeightMakesTheTilesTaller;
@@ -386,6 +387,21 @@ begin
   AssertTrue(JoinList(FEvents, '|'), FEvents.IndexOf('menu Fabric Optimised') >= 0);
   D.RightClickAt(Centre(Modded(3)));
   AssertEquals('outside, it selects the item alone', 'Sodium test', SelectedText());
+end;
+
+procedure TIconViewTests.TestAddToSelectionBuildsASelectionInCode;
+begin
+  Driver(440, 400);
+  FView.MultiSelect := True;
+  FView.AddToSelection(Modded(2));
+  FView.AddToSelection(Vanilla(1));
+  FView.AddToSelection(Modded(2));
+  AssertEquals('Create Above and Beyond|Beta 1.7.3', SelectedText());
+  AssertEquals('adding one already there only makes it current', 'Create Above and Beyond', CurrentText());
+  FView.MultiSelect := False;
+  FView.AddToSelection(Modded(0));
+  FView.AddToSelection(Modded(1));
+  AssertEquals('without MultiSelect it selects the one', 'Fabric Optimised', SelectedText());
 end;
 
 procedure TIconViewTests.TestACollapsedGroupLosesItsSelection;
