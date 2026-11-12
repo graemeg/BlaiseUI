@@ -65,6 +65,8 @@ type
     procedure TestOpenWindow_FreedWithApplication;
     { Closing from the title bar asks CloseQuery first; Close() does not. }
     procedure TestCloseQueryCanRefuseTheTitleBarClose;
+    { The window reports becoming the active window, and losing that. }
+    procedure TestActiveChangedFollowsTheFocusOfTheWindow;
     procedure TestLabelLineBreaks;
     procedure TestPixelSnappingSharesEdges;
     procedure TestScrollAreaWheel;
@@ -519,6 +521,31 @@ begin
   Other.Close();
   AssertTrue('Close() closes without asking', Other.IsClosed);
   AssertEquals('not asked', 2, Int64(Asked));
+end;
+
+procedure TWidgetTests.TestActiveChangedFollowsTheFocusOfTheWindow;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  Seen: string;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Active', 200, 100);
+  W.SetRoot(TVBox.Create(nil));
+  W.Show();
+  Seen := '';
+  W.ActiveChanged.Connect(procedure(AActive: Boolean)
+    begin
+      if AActive then
+        Seen := Seen + 'on '
+      else
+        Seen := Seen + 'off ';
+    end);
+  W.FocusChanged(True);
+  W.FocusChanged(False);
+  AssertEquals('on off ', Seen);
 end;
 
 procedure TWidgetTests.TestOpenWindow_FreedWithApplication;

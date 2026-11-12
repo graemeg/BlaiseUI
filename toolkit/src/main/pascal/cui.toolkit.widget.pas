@@ -286,6 +286,10 @@ type
   public
     { Fired after the window closes (the application drops it). }
     Closed: TNotifySignal;
+    { The window became the active one (True) or stopped being it (False):
+      something that may have changed meanwhile, such as the accounts a
+      launcher keeps in a file, can be read again. }
+    ActiveChanged: TSignal<Boolean>;
     constructor Create(AApp: TApplication; const ATitle: string; AWidth, AHeight: Float32);
     procedure Show();
     procedure Close();
@@ -1044,6 +1048,7 @@ begin
   FPopups := TList<TPopup>.Create();
   FBandMinArea := 512 * 512;
   Closed := TNotifySignal.Create();
+  ActiveChanged := TSignal<Boolean>.Create();
   FBackground := crWindow;
   FPlatformWindow := AApp.Platform.CreateWindow(DefaultWindowOptions(ATitle, AWidth, AHeight));
   FPlatformWindow.SetSink(Self);
@@ -1715,6 +1720,7 @@ procedure TWindow.FocusChanged(AFocused: Boolean);
 begin
   if FFocus <> nil then
     FFocus.Invalidate();
+  ActiveChanged.Emit(AFocused);
 end;
 
 procedure TWindow.CloseRequested();
