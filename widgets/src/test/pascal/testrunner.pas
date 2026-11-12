@@ -29,6 +29,7 @@ uses
   cui.widgets.media.tests,
   cui.widgets.imageview.tests,
   cui.widgets.richtext.tests,
+  cui.widgets.linkbutton.tests,
   cui.widgets.theme.tests,
   cui.toolkit.gpu;
 
