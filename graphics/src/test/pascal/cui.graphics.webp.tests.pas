@@ -18,7 +18,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  cui.core.bytes, cui.core.pixels, cui.graphics.image, cui.graphics.png, cui.graphics.golden,
+  cui.core.bytes, cui.core.colour, cui.core.pixels, cui.graphics.image, cui.graphics.png, cui.graphics.golden,
   cui.graphics.webp;
 
 type
@@ -29,6 +29,7 @@ type
     procedure TestIconAMatchesItsPng;
     procedure TestIconBMatchesItsPng;
     procedure TestIconCMatchesItsPng;
+    procedure TestAMinimalPictureIsDecoded;
     procedure TestAWebpIsRecognised;
     procedure TestOtherDataIsNotAWebp;
     procedure TestALossyPictureIsRefused;
@@ -69,6 +70,23 @@ end;
 procedure TWebpTests.TestIconCMatchesItsPng;
 begin
   AssertSamePicture('icon-c');
+end;
+
+{ One pixel, each of its channels a prefix code of a single symbol, which
+  takes no bits: written by hand from the specification. }
+procedure TWebpTests.TestAMinimalPictureIsDecoded;
+var
+  Image: TImage;
+  C: TColor;
+begin
+  Image := DecodeWebp(HexToBytes('5249464618000000574542505650384c0c0000002f000000102859912bd3ff00'));
+  AssertEquals(1, Image.Width());
+  AssertEquals(1, Image.Height());
+  C := Image.Pixels.GetColor(0, 0);
+  AssertEquals(200, Int(C.R));
+  AssertEquals(100, Int(C.G));
+  AssertEquals(50, Int(C.B));
+  AssertEquals(255, Int(C.A));
 end;
 
 procedure TWebpTests.TestAWebpIsRecognised;
