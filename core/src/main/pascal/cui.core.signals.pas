@@ -168,6 +168,7 @@ var
   Snapshot: array of TSignalSlot<T>;
   I, N: Int;
   Slot: TSignalSlot<T>;
+  Act: TAction<T>;
 begin
   if FBlocked or (FSlots.Count = 0) then
     Exit;
@@ -190,7 +191,13 @@ begin
           Slot.Method(AValue);
       end
       else
-        Slot.Action(AValue);
+      begin
+        { Held in a local for the call: the handler may disconnect itself,
+          or every handler (a window closing from its own button), and the
+          slot's reference is all that keeps its closure alive. }
+        Act := Slot.Action;
+        Act(AValue);
+      end;
     end;
   finally
     FEmitDepth := FEmitDepth - 1;

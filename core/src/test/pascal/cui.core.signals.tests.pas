@@ -21,14 +21,23 @@ type
     procedure Ping();
   end;
 
+  TSelfDisconnectProbe = class
+  public
+    Value: Int;
+  end;
+
   TSignalTests = class(TTestCase)
   private
     FLog: string;
+    [Weak] FWatched: TSelfDisconnectProbe;
+    FAliveAfterDisconnect: Boolean;
     procedure AddLateHandler(S: TSignal<Int>);
+    procedure ConnectSelfDisconnecting(S: TSignal<Int>);
   published
     procedure TestEmitInOrder;
     procedure TestDisconnect;
     procedure TestDisconnectDuringEmit;
+    procedure TestAHandlerThatDisconnectsAllKeepsItsOwnClosureAliveWhileItRuns;
     procedure TestConnectDuringEmit;
     procedure TestMethodHandler;
     procedure TestDeadReceiverIsSkipped;
@@ -125,6 +134,35 @@ end;
 procedure TSignalTests.AddLateHandler(S: TSignal<Int>);
 begin
   S.Connect(procedure(W: Int) begin FLog := FLog + 'n'; end);
+end;
+
+{ A button's handler closes its own window, which lets go of every handler,
+  its own included: the closure (and what it captured) must live until it
+  returns. }
+procedure TSignalTests.ConnectSelfDisconnecting(S: TSignal<Int>);
+var
+  Probe: TSelfDisconnectProbe;
+begin
+  Probe := TSelfDisconnectProbe.Create();
+  FWatched := Probe;
+  S.Connect(procedure(AValue: Int)
+    begin
+      S.DisconnectAll();
+      FAliveAfterDisconnect := FWatched <> nil;
+      Probe.Value := AValue;
+    end);
+end;
+
+procedure TSignalTests.TestAHandlerThatDisconnectsAllKeepsItsOwnClosureAliveWhileItRuns;
+var
+  S: TSignal<Int>;
+begin
+  S := TSignal<Int>.Create();
+  FAliveAfterDisconnect := False;
+  ConnectSelfDisconnecting(S);
+  S.Emit(4);
+  AssertTrue('what the handler captured is alive until it returns', FAliveAfterDisconnect);
+  AssertEquals('the handler is gone afterwards', 0, S.HandlerCount());
 end;
 
 procedure TSignalTests.TestConnectDuringEmit;
