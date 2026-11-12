@@ -45,6 +45,10 @@ type
     constructor Create(AParent: TWidget);
     { Adds an item; the first one added is chosen.  AIcon may be nil. }
     procedure Add(const AText: string; AIcon: THvifIcon);
+    { Inserts an item before the one at AIndex (at the end when AIndex is
+      past it).  The chosen item stays the chosen item, and nothing is
+      emitted for that. }
+    procedure Insert(AIndex: Int; const AText: string; AIcon: THvifIcon);
     function ItemText(AIndex: Int): string;
     { Chooses an item; an index out of range is ignored. }
     procedure Select(AIndex: Int);
@@ -71,8 +75,29 @@ end;
 
 procedure TSideBar.Add(const AText: string; AIcon: THvifIcon);
 begin
-  FTexts.Add(AText);
-  FIcons.Add(AIcon);
+  Insert(FTexts.Count, AText, AIcon);
+end;
+
+procedure TSideBar.Insert(AIndex: Int; const AText: string; AIcon: THvifIcon);
+begin
+  if AIndex < 0 then
+    AIndex := 0;
+  if AIndex >= FTexts.Count then
+  begin
+    FTexts.Add(AText);
+    FIcons.Add(AIcon);
+  end
+  else
+  begin
+    FTexts.Insert(AIndex, AText);
+    FIcons.Insert(AIndex, AIcon);
+    if (FSelected >= 0) and (AIndex <= FSelected) then
+    begin
+      { The chosen item moves down a row; the choice follows it silently. }
+      FSelected := FSelected + 1;
+      SelectRow(FSelected);
+    end;
+  end;
   if FTexts.Count = 1 then
     SelectRow(0);
   Invalidate();

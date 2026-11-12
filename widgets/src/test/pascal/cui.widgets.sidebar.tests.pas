@@ -35,6 +35,7 @@ type
     procedure TestClickingAnItemSelectsItAndSaysSo;
     procedure TestTheKeyboardMovesTheSelection;
     procedure TestSelectingFromCodeSaysSoToo;
+    procedure TestAnItemCanBeInsertedWhereItBelongs;
     procedure TestIconsAreTintedLikeTheText;
     procedure TestItemsAreAccessible;
     procedure TestTabsCanBeHiddenAndTheSideBarDrivesThePages;
@@ -148,6 +149,31 @@ begin
   AssertEquals('2 ', FChanged);
   FBar.Select(7);
   AssertEquals('out of range is ignored', 2, FBar.SelectedIndex);
+end;
+
+procedure TSideBarTests.TestAnItemCanBeInsertedWhereItBelongs;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FBar.Select(1);
+  D.RunFrames(1);
+  FChanged := '';
+  FBar.Insert(0, 'Start', nil);
+  FBar.Insert(2, 'Middle', nil);
+  D.RunFrames(1);
+  AssertEquals(5, FBar.Count());
+  AssertEquals('Start', FBar.ItemText(0));
+  AssertEquals('General', FBar.ItemText(1));
+  AssertEquals('Middle', FBar.ItemText(2));
+  AssertEquals('Minecraft', FBar.ItemText(3));
+  AssertEquals('Java', FBar.ItemText(4));
+  AssertEquals('the chosen item is still Minecraft', 3, FBar.SelectedIndex);
+  AssertEquals('and nothing was said about it', '', FChanged);
+  AssertTrue(ssSelected in D.Find(srListItem, 'Minecraft').States);
+  FBar.Insert(99, 'End', nil);
+  AssertEquals('End', FBar.ItemText(5));
+  AssertEquals(3, FBar.SelectedIndex);
 end;
 
 { A black icon takes the colour of the text: the row's own, so the selected
