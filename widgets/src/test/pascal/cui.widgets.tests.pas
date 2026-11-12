@@ -17,7 +17,7 @@ uses
   cui.platform, cui.platform.events, cui.platform.headless,
   cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
   cui.toolkit.layouts, cui.toolkit.testing,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.scrollarea;
+  cui.widgets.basic, cui.widgets.edit, cui.widgets.scrollarea, cui.widgets.dialogs;
 
 type
   { The greeter from docs/testing-design.adoc. }
@@ -31,6 +31,25 @@ type
     Greets: Int;
     constructor Create(AApp: TApplication);
     procedure Greet();
+  end;
+
+  { Windows and panels whose own buttons hold closures over them: the cycle
+    Facet's windows are full of (the owner holds the button, the button its
+    handler, the handler the owner). }
+  TCapturingWindow = class(TWindow)
+  public
+    Button: TButton;
+    Hits: Int;
+    constructor Create(AApp: TApplication);
+    procedure Hit();
+  end;
+
+  TCapturingPanel = class(TVBox)
+  public
+    Button: TButton;
+    Hits: Int;
+    constructor Create(AParent: TWidget);
+    procedure Hit();
   end;
 
   TWidgetTests = class(TTestCase)
@@ -60,6 +79,9 @@ type
       else holds the window: the platform window held the window (its sink)
       strongly, so the two kept each other alive. }
     procedure TestClosedWindow_IsFreed;
+    procedure TestClosedWindowWhoseButtonCapturesIt_IsFreed;
+    procedure TestClosedWindowWhosePanelButtonCapturesThePanel_IsFreed;
+    procedure TestClosedDialogWhoseButtonsCaptureIt_IsFreed;
     { A window still open when the application goes away (it quit, or the
       program ended) is freed with it, for the same reason. }
     procedure TestOpenWindow_FreedWithApplication;
@@ -452,6 +474,104 @@ begin
   AssertEquals('[65,5 73x40]', B.Bounds.ToString());
   AssertEquals(Float64(147), Float64(C.Bounds.Width), 0);
   AssertEquals(Float64(295), Float64(C.Bounds.Right()), 0.01);
+end;
+
+constructor TCapturingWindow.Create(AApp: TApplication);
+var
+  Self_: TCapturingWindow;
+  Root: TVBox;
+begin
+  inherited Create(AApp, 'Capturing', 200, 100);
+  Self_ := Self;
+  Root := TVBox.Create(nil);
+  Button := TButton.Create(Root, 'Go');
+  Button.Clicked.Connect(procedure() begin Self_.Hit(); end);
+  SetRoot(Root);
+end;
+
+procedure TCapturingWindow.Hit();
+begin
+  Inc(Hits);
+end;
+
+constructor TCapturingPanel.Create(AParent: TWidget);
+var
+  Self_: TCapturingPanel;
+begin
+  inherited Create(AParent);
+  Self_ := Self;
+  Button := TButton.Create(Self, 'Go');
+  Button.Clicked.Connect(procedure() begin Self_.Hit(); end);
+end;
+
+procedure TCapturingPanel.Hit();
+begin
+  Inc(Hits);
+end;
+
+procedure TWidgetTests.TestClosedWindowWhoseButtonCapturesIt_IsFreed;
+var
+  P: THeadlessPlatform;
+  W: TCapturingWindow;
+  [Weak] WatchWindow: TCapturingWindow;
+  [Weak] WatchButton: TButton;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TCapturingWindow.Create(TApplication.Create(P));
+  W.Show();
+  WatchWindow := W;
+  WatchButton := W.Button;
+  W.Close();
+  W := nil;
+  AssertTrue('window freed', WatchWindow = nil);
+  AssertTrue('button freed', WatchButton = nil);
+end;
+
+procedure TWidgetTests.TestClosedWindowWhosePanelButtonCapturesThePanel_IsFreed;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  Root: TVBox;
+  Panel: TCapturingPanel;
+  [Weak] WatchPanel: TCapturingPanel;
+  [Weak] WatchWindow: TWindow;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Panels', 200, 100);
+  Root := TVBox.Create(nil);
+  Panel := TCapturingPanel.Create(Root);
+  W.SetRoot(Root);
+  W.Show();
+  WatchPanel := Panel;
+  WatchWindow := W;
+  Root := nil;
+  Panel := nil;
+  W.Close();
+  W := nil;
+  AssertTrue('window freed', WatchWindow = nil);
+  AssertTrue('panel freed', WatchPanel = nil);
+end;
+
+procedure TWidgetTests.TestClosedDialogWhoseButtonsCaptureIt_IsFreed;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  D: TTestDriver;
+  Dlg: TDialog;
+  [Weak] WatchDialog: TDialog;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Dialogs', 400, 300);
+  W.SetRoot(TVBox.Create(nil));
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  Dlg := ShowMessage(W, 'Title', 'Text', [dbOK], procedure(AResult: TDialogResult) begin end);
+  WatchDialog := Dlg;
+  Dlg := nil;
+  D.RunFrames(2);
+  D.Click(srButton, 'OK');
+  D.RunFrames(2);
+  AssertTrue('dialog freed', WatchDialog = nil);
 end;
 
 procedure TWidgetTests.TestClosedWindow_IsFreed;

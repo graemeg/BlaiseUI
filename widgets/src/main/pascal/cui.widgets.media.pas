@@ -102,6 +102,7 @@ type
     function PointerMove(const E: TPointerEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     PlayheadMoved: TSignal<Float64>;
     constructor Create(AParent: TWidget; ATracks: Int = 4);
     procedure AddClip(ATrack: Int; AStart, ADuration: Float64; const AName: string; const AColor: TColor);
@@ -403,6 +404,13 @@ begin
   ANode.Role := srSlider;
   ANode.Name := 'Timeline';
   ANode.Value := FloatToStrShort(Float32(FPlayhead)) + ' s';
+end;
+
+procedure TTimelineView.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if PlayheadMoved <> nil then
+    PlayheadMoved.DisconnectAll();
 end;
 
 end.

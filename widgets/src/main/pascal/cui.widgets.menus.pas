@@ -162,6 +162,7 @@ type
     function KeyDown(const E: TKeyEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     SelectionChanged: TSignal<Int>;
     constructor Create(AParent: TWidget);
     procedure AddItem(const AText: string);
@@ -1043,6 +1044,13 @@ begin
   else
     ANode.States := ANode.States + [ssCollapsed];
   ANode.Actions := [saPress, saShowMenu, saFocus];
+end;
+
+procedure TComboBox.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if SelectionChanged <> nil then
+    SelectionChanged.DisconnectAll();
 end;
 
 end.

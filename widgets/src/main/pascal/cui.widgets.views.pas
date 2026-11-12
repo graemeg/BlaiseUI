@@ -205,6 +205,7 @@ type
     function KeyDown(const E: TKeyEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     { Double-click or Enter on a row. }
     Activated: TSignal<Int>;
     { A right click on a row (selected first, unless it already is) or the
@@ -255,6 +256,7 @@ type
     function RowKey(const E: TKeyEvent): Boolean; override;
     function RowExpand(ARow: Int; AExpand: Boolean): Boolean; override;
   public
+    procedure ReleaseHandlers(); override;
     { Emitted before an item marked MayHaveChildren first expands. }
     Expanding: TSignal<TTreeItem>;
     constructor Create(AParent: TWidget);
@@ -313,6 +315,7 @@ type
     function PointerMove(const E: TPointerEvent): Boolean; override;
     function PointerUp(const E: TPointerEvent): Boolean; override;
   public
+    procedure ReleaseHandlers(); override;
     { Emitted with the model row when its check box is clicked (or pressed
       by an assistive technology); the owner changes the model. }
     Toggled: TSignal<Int>;
@@ -1945,6 +1948,30 @@ begin
     Exit(True);
   end;
   Result := inherited PointerUp(E);
+end;
+
+procedure TRowView.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Activated <> nil then
+    Activated.DisconnectAll();
+  if ContextRequested <> nil then
+    ContextRequested.DisconnectAll();
+end;
+
+procedure TTreeView.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Expanding <> nil then
+    Expanding.DisconnectAll();
+end;
+
+procedure TTableView.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Toggled <> nil then
+    Toggled.DisconnectAll();
+  FSortKey := nil;
 end;
 
 end.

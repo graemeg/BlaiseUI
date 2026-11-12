@@ -39,6 +39,7 @@ type
     function RowHeight(): Float32; override;
     procedure PaintRow(ACanvas: ICanvas; ARow: Int; const R: TRectF; ASelected: Boolean); override;
   public
+    procedure ReleaseHandlers(); override;
     { The chosen item's index, emitted when another is chosen, by click, key
       or Select. }
     Changed: TSignal<Int>;
@@ -164,6 +165,13 @@ begin
   end;
   L := TTextLine.Create(T.Font(tsBody), FTexts[ARow]);
   L.DrawAt(ACanvas, PointF(X, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
+end;
+
+procedure TSideBar.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Changed <> nil then
+    Changed.DisconnectAll();
 end;
 
 end.

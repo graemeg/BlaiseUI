@@ -115,6 +115,7 @@ type
     function KeyDown(const E: TKeyEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     CurrentChanged: TSignal<Int>;
     { A closable tab's close button was pressed, or the tab middle-clicked.
       The owner decides (it may save first, or refuse) and calls RemoveTab. }
@@ -175,6 +176,7 @@ type
     function KeyDown(const E: TKeyEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     PositionChanged: TSignal<Float32>;
     constructor Create(AParent: TWidget; AOrientation: TOrientation = orHorizontal);
     function PerformAction(AAction: TSemanticAction): Boolean; override;
@@ -1101,6 +1103,22 @@ begin
   ANode.Name := FAccessibleName;
   ANode.Value := IntToStr(Round(FPosition));
   ANode.Actions := [saIncrement, saDecrement, saFocus];
+end;
+
+procedure TTabControl.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if CurrentChanged <> nil then
+    CurrentChanged.DisconnectAll();
+  if CloseRequested <> nil then
+    CloseRequested.DisconnectAll();
+end;
+
+procedure TSplitter.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if PositionChanged <> nil then
+    PositionChanged.DisconnectAll();
 end;
 
 end.

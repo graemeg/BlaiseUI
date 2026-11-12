@@ -54,6 +54,7 @@ type
     function PointerUp(const E: TPointerEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     Clicked: TNotifySignal;
     constructor Create(AParent: TWidget);
     { Where the picture is drawn, in local coordinates. }
@@ -183,6 +184,13 @@ procedure TImageView.Describe(ANode: TSemanticNode);
 begin
   ANode.Role := srImage;
   ANode.Name := FAccessibleName;
+end;
+
+procedure TImageView.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Clicked <> nil then
+    Clicked.DisconnectAll();
 end;
 
 end.

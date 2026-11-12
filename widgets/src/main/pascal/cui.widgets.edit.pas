@@ -116,6 +116,7 @@ type
     function DisplayText(): string;
     function DisplayCaret(): Int;
   public
+    procedure ReleaseHandlers(); override;
     TextChanged: TSignal<string>;
     { Enter pressed in a single-line field (the key is still passed on, so a
       dialog's default button acts too). }
@@ -1013,6 +1014,15 @@ begin
   if FReadOnly then
     ANode.States := ANode.States + [ssReadOnly];
   ANode.Actions := [saFocus];
+end;
+
+procedure TTextEditor.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if TextChanged <> nil then
+    TextChanged.DisconnectAll();
+  if Submitted <> nil then
+    Submitted.DisconnectAll();
 end;
 
 end.

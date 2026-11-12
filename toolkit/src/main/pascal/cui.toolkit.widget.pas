@@ -114,6 +114,20 @@ type
     { True when AWidget is this widget or inside it. }
     function IsSelfOrAncestorOf(AWidget: TWidget): Boolean;
     procedure ClearChildren();
+    { Lets go of every descendant, at every depth, without the bookkeeping of
+      RemoveChild: for a window that is closing.  A widget's closures
+      usually hold a panel or the window that owns it (a button's handler
+      calls its owner), and the owner holds the widget, a cycle that
+      reference counting cannot free; letting go of the children breaks every
+      such cycle at its strongest link.  The widgets stay usable by whoever
+      still holds them, but are no longer in a tree. }
+    procedure ReleaseDescendants();
+    { Drops what the widget's signals and callbacks hold (called by
+      ReleaseDescendants, for the widget and each descendant): the widgets
+      with signals override it.  A handler usually calls back into the
+      window or panel that owns the widget, and a window keeps its widgets in
+      fields too, so letting go of the children is not enough. }
+    procedure ReleaseHandlers(); virtual;
     function ChildCount(): Int;
     function Child(AIndex: Int): TWidget;
     function Measure(const AConstraints: TSizeConstraints): TSizeF;
@@ -177,6 +191,7 @@ type
     procedure PaintShadow(ACanvas: ICanvas); override;
     function KeyDown(const E: TKeyEvent): Boolean; override;
   public
+    procedure ReleaseHandlers(); override;
     { Fired after the popup is removed from its window. }
     Closed: TNotifySignal;
     constructor Create();
@@ -458,6 +473,25 @@ begin
   AChild.FParent := nil;
   FChildren.Delete(I);
   RequestLayout();
+end;
+
+procedure TWidget.ReleaseHandlers();
+begin
+end;
+
+procedure TWidget.ReleaseDescendants();
+var
+  I: Int;
+  C: TWidget;
+begin
+  ReleaseHandlers();
+  for I := FChildren.Count - 1 downto 0 do
+  begin
+    C := FChildren[I];
+    C.ReleaseDescendants();
+    C.FParent := nil;
+    FChildren.Delete(I);
+  end;
 end;
 
 function TWidget.IsSelfOrAncestorOf(AWidget: TWidget): Boolean;
@@ -1118,6 +1152,15 @@ begin
     FCommands[I].Changed.DisconnectAll();
   end;
   Closed.Emit();
+  { Break the cycles a widget's closures make with the window and the panels
+    that own them, or the closed window is never freed, and with it its
+    back buffer. }
+  for I := FPopups.Count - 1 downto 0 do
+    FPopups[I].ReleaseDescendants();
+  FRoot.ReleaseDescendants();
+  Closed.DisconnectAll();
+  ActiveChanged.DisconnectAll();
+  FKeyPreview := nil;
   FApp.RemoveWindow(Self);
 end;
 
@@ -1961,6 +2004,13 @@ end;
 procedure TApplication.Quit();
 begin
   FPlatform.Quit();
+end;
+
+procedure TPopup.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Closed <> nil then
+    Closed.DisconnectAll();
 end;
 
 end.

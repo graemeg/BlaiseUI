@@ -292,6 +292,7 @@ type
     function TextInputCaret(out ARect: TRectF): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     TextChanged: TNotifySignal;
     { A press in the gutter, with its line; the caret does not move. }
     GutterClicked: TSignal<Int>;
@@ -2847,6 +2848,18 @@ begin
   if FReadOnly then
     ANode.States := ANode.States + [ssReadOnly];
   ANode.Actions := [saFocus];
+end;
+
+procedure TCodeEditor.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  FHoverText := nil;
+  if TextChanged <> nil then
+    TextChanged.DisconnectAll();
+  if GutterClicked <> nil then
+    GutterClicked.DisconnectAll();
+  if CaretMoved <> nil then
+    CaretMoved.DisconnectAll();
 end;
 
 end.

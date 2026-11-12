@@ -41,6 +41,7 @@ type
     function KeyDown(const E: TKeyEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     Toggled: TSignal<Boolean>;
     constructor Create(AParent: TWidget; const AText: string; const AGroupName: string = '');
     procedure Select();
@@ -60,6 +61,7 @@ type
     function PaintStates(): TWidgetStates; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     Toggled: TSignal<Boolean>;
     constructor Create(AParent: TWidget; const AText: string);
     function PerformAction(AAction: TSemanticAction): Boolean; override;
@@ -86,6 +88,7 @@ type
     function Wheel(const E: TWheelEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     ValueChanged: TSignal<Float64>;
     constructor Create(AParent: TWidget; AMinimum: Float64 = 0; AMaximum: Float64 = 100);
     function PerformAction(AAction: TSemanticAction): Boolean; override;
@@ -134,6 +137,7 @@ type
     procedure FocusChanged(AFocused: Boolean); override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     ValueChanged: TSignal<Int64>;
     constructor Create(AParent: TWidget; AMinimum: Int64 = 0; AMaximum: Int64 = 100; AValue: Int64 = 0);
     procedure StepBy(ASteps: Int64);
@@ -923,6 +927,34 @@ procedure TStatusBar.Describe(ANode: TSemanticNode);
 begin
   ANode.Role := srStatusBar;
   ANode.Name := Field(0);
+end;
+
+procedure TRadioButton.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Toggled <> nil then
+    Toggled.DisconnectAll();
+end;
+
+procedure TToggleButton.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Toggled <> nil then
+    Toggled.DisconnectAll();
+end;
+
+procedure TSlider.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if ValueChanged <> nil then
+    ValueChanged.DisconnectAll();
+end;
+
+procedure TSpinEdit.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if ValueChanged <> nil then
+    ValueChanged.DisconnectAll();
 end;
 
 end.

@@ -51,6 +51,7 @@ type
     function RowClicked(ARow: Int; AX: Float32): Boolean; override;
     function RowKey(const E: TKeyEvent): Boolean; override;
   public
+    procedure ReleaseHandlers(); override;
     { Emitted with the row after the user toggled it. }
     Toggled: TSignal<Int>;
     constructor Create(AParent: TWidget);
@@ -265,6 +266,14 @@ begin
       Toggle(Cur);
     Result := True;
   end;
+end;
+
+procedure TCheckList.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Toggled <> nil then
+    Toggled.DisconnectAll();
+  FCanToggle := nil;
 end;
 
 end.

@@ -91,6 +91,7 @@ type
     function PointerUp(const E: TPointerEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     LinkClicked: TSignal<string>;
     constructor Create(AParent: TWidget);
     function TooltipAt(const APoint: TPointF; out ARegion: TRectF): string; override;
@@ -927,6 +928,13 @@ begin
     for W in Block.Words do
       if W.Link = AUrl then
         Exit(RectF(W.X, W.Y, W.W, W.H));
+end;
+
+procedure TRichTextView.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if LinkClicked <> nil then
+    LinkClicked.DisconnectAll();
 end;
 
 end.

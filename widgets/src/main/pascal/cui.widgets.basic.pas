@@ -81,6 +81,7 @@ type
     function KeyDown(const E: TKeyEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     Clicked: TNotifySignal;
     constructor Create(AParent: TWidget; const AText: string);
     { Activate as if clicked: emits Clicked and executes the command. }
@@ -105,6 +106,7 @@ type
     function KeyDown(const E: TKeyEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     Toggled: TSignal<Boolean>;
     constructor Create(AParent: TWidget; const AText: string; AChecked: Boolean = False);
     procedure Toggle();
@@ -465,6 +467,20 @@ begin
   if FChecked then
     ANode.States := ANode.States + [ssChecked];
   ANode.Actions := [saToggle, saFocus];
+end;
+
+procedure TButton.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Clicked <> nil then
+    Clicked.DisconnectAll();
+end;
+
+procedure TCheckBox.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Toggled <> nil then
+    Toggled.DisconnectAll();
 end;
 
 end.

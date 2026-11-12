@@ -57,6 +57,7 @@ type
     { Called before the dialog closes with drOK/drYes; False keeps it open. }
     function Accept(): Boolean; virtual;
   public
+    procedure ReleaseHandlers(); override;
     Finished: TSignal<TDialogResult>;
     constructor Create(const ATitle: string);
     function Content(): TVBox;
@@ -122,6 +123,7 @@ type
     function KeyDown(const E: TKeyEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     Changed: TNotifySignal;
     constructor Create(AParent: TWidget);
     function Colour(): TColor;
@@ -1000,6 +1002,21 @@ begin
     end;
   D.ShowIn(AWindow);
   Result := D;
+end;
+
+procedure TDialog.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Finished <> nil then
+    Finished.DisconnectAll();
+  FOnResult := nil;
+end;
+
+procedure THsvPicker.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if Changed <> nil then
+    Changed.DisconnectAll();
 end;
 
 end.

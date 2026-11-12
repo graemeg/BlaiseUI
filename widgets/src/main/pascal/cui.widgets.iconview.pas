@@ -127,6 +127,7 @@ type
     function KeyDown(const E: TKeyEvent): Boolean; override;
     procedure Describe(ANode: TSemanticNode); override;
   public
+    procedure ReleaseHandlers(); override;
     { The current item changed (or none is current any more). }
     SelectionChanged: TNotifySignal;
     { Double click, Enter, or the accessibility press action. }
@@ -1299,6 +1300,19 @@ begin
     N.Bounds := R.Offset(O.X, O.Y);
     ANode.Children.Add(N);
   end;
+end;
+
+procedure TIconView.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if SelectionChanged <> nil then
+    SelectionChanged.DisconnectAll();
+  if Activated <> nil then
+    Activated.DisconnectAll();
+  if ContextRequested <> nil then
+    ContextRequested.DisconnectAll();
+  if GroupToggled <> nil then
+    GroupToggled.DisconnectAll();
 end;
 
 end.
