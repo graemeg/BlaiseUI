@@ -76,6 +76,7 @@ type
     procedure TestToolButtonIconAndText;
     procedure TestTableSortAndResize;
     procedure TestTableSortsDecimalsByValue;
+    procedure TestTableSortsByTheSortKeyWhenSet;
     procedure TestTableHeadersAreAccessible;
     procedure TestGoldenViews;
     procedure TestGoldenViewsBanded;
@@ -947,6 +948,38 @@ begin
     Order := Order + M.Cell(T.ModelRow(I), 0) + ' ';
   { Numbers by value; text after them (a number compares to text as text). }
   AssertEquals('-0.75 3 3.5 12.50 100.05 n/a ', Order);
+end;
+
+procedure TViewsTests.TestTableSortsByTheSortKeyWhenSet;
+var
+  M: TStringTableModel;
+  T: TTableView;
+  I: Int;
+  Order: string;
+begin
+  M := TStringTableModel.Create(['Size']);
+  M.AddRow(['2.0 MiB']);
+  M.AddRow(['10 B']);
+  M.AddRow(['1.5 KiB']);
+  T := TTableView.Create(nil);
+  T.Model := M;
+  { The shown text is not what orders the rows: these are the byte counts. }
+  T.SortKey := function(ARow, AColumn: Int): string
+    begin
+      if ARow = 0 then
+        Result := '2097152'
+      else if ARow = 1 then
+        Result := '10'
+      else
+        Result := '1536';
+    end;
+  T.SortBy(0, True);
+  Order := '';
+  for I := 0 to M.RowCount() - 1 do
+    Order := Order + M.Cell(T.ModelRow(I), 0) + '|';
+  AssertEquals('10 B|1.5 KiB|2.0 MiB|', Order);
+  T.SortBy(0, False);
+  AssertEquals('descending starts with the largest', '2.0 MiB', M.Cell(T.ModelRow(0), 0));
 end;
 
 procedure TViewsTests.TestTableHeadersAreAccessible;

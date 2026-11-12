@@ -264,8 +264,13 @@ type
     function RowOf(AItem: TTreeItem): Int;
   end;
 
+  { The text a column is ordered by for a model row, when it is not the
+    cell's own (a size shown as 2.0 MiB, ordered by its byte count). }
+  TCellSortKey = reference to function(ARow, AColumn: Int): string;
+
   TTableView = class(TRowView)
   private
+    FSortKey: TCellSortKey;
     FModel: ITableModel;
     FModelConn: TConnection;
     FWidths: TList<Float32>;
@@ -276,6 +281,7 @@ type
     FResizeStart, FResizeWidth: Float32;
     procedure SetModel(AValue: ITableModel);
     procedure BuildOrder();
+    function SortText(AModelRow: Int): string;
     function ColumnLeft(AColumn: Int): Float32;
     function DividerAt(AX: Float32): Int;
     procedure TableChanged(C: TModelChange);
@@ -303,6 +309,10 @@ type
     procedure SetColumnWidth(AColumn: Int; AWidth: Float32);
     property Model: ITableModel read FModel write SetModel;
     property SortColumn: Int read FSortColumn;
+    { Orders the columns by this text instead of the cells' own, so a cell
+      can show a size or a date while sorting by its number; the rows are
+      model rows.  Nil: the cells. }
+    property SortKey: TCellSortKey read FSortKey write FSortKey;
   end;
 
 implementation
@@ -1550,6 +1560,14 @@ begin
   Result := 0;
 end;
 
+function TTableView.SortText(AModelRow: Int): string;
+begin
+  if FSortKey <> nil then
+    Result := FSortKey(AModelRow, FSortColumn)
+  else
+    Result := FModel.Cell(AModelRow, FSortColumn);
+end;
+
 procedure TTableView.BuildOrder();
 var
   I, J, N, T, C: Int;
@@ -1568,11 +1586,11 @@ begin
   for I := 1 to N - 1 do
   begin
     T := FOrder[I];
-    B := FModel.Cell(T, FSortColumn);
+    B := SortText(T);
     J := I - 1;
     while J >= 0 do
     begin
-      C := CompareCells(FModel.Cell(FOrder[J], FSortColumn), B);
+      C := CompareCells(SortText(FOrder[J]), B);
       if FSortAscending then
         Swap := C > 0
       else
