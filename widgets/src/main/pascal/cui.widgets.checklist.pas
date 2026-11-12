@@ -116,7 +116,8 @@ begin
   FHasColour.Add(False);
   FColours.Add(TColor.FromHex('#000000'));
   Result := FNames.Count - 1;
-  C.Kind := mcInserted;
+  { Appending keeps the selection, which an insertion would clear. }
+  C.Kind := mcUpdated;
   C.First := Result;
   C.Count := 1;
   ModelChanged(C);

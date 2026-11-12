@@ -142,7 +142,8 @@ begin
   FKeys.Add(AKey);
   FImages.Add(nil);
   Result := FTitles.Count - 1;
-  C.Kind := mcInserted;
+  { Appending keeps the selection, which an insertion would clear. }
+  C.Kind := mcUpdated;
   C.First := Result;
   C.Count := 1;
   ModelChanged(C);

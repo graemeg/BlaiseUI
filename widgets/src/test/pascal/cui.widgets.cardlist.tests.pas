@@ -33,6 +33,7 @@ type
     procedure TestClickingACardSelectsItAndGivesItsKey;
     procedure TestAPictureCanBeGivenLater;
     procedure TestClearEmptiesTheList;
+    procedure TestAddingCardsKeepsTheSelection;
     procedure TestRowsAreAccessibleWithTheirDetail;
     procedure TestLongTitlesAreCutWithAnEllipsis;
     procedure TestManyCardsScroll;
@@ -119,6 +120,15 @@ begin
   AssertEquals('', FList.SelectedKey());
   FList.AddCard('Again', '', 'x');
   AssertEquals('x', FList.Key(0));
+end;
+
+procedure TCardListTests.TestAddingCardsKeepsTheSelection;
+begin
+  NewDriver();
+  FList.SelectRow(1);
+  FList.AddCard('More', '', 'more');
+  AssertEquals('abc', FList.SelectedKey());
+  AssertEquals(4, FList.Count());
 end;
 
 procedure TCardListTests.TestRowsAreAccessibleWithTheirDetail;
