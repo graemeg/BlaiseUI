@@ -108,6 +108,7 @@ type
     procedure DrawImage(AImage: TImage; const ASrc, ADest: TRectF; ASampling: TSampling);
     function ScaleFactor(): Float32;
     function DeviceSnap(const R: TRectF): TRectF;
+    function BackendName(): string;
     { Append another list, replayed under the current state. }
     procedure DrawList(AList: TDisplayList);
   end;
@@ -478,6 +479,11 @@ begin
   C.Rect2 := ASrc;
   C.Rect := ADest;
   C.Sampling := ASampling;
+end;
+
+function TRecordingCanvas.BackendName(): string;
+begin
+  Result := 'Display list';
 end;
 
 function TRecordingCanvas.ScaleFactor(): Float32;

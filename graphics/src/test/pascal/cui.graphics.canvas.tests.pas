@@ -22,6 +22,7 @@ type
   private
     procedure CheckGolden(APixels: TPixelBuffer; const AName: string);
   published
+    procedure TestBackendNames;
     procedure TestSolidFillBlendsExactly;
     procedure TestTransparentOverOpaque;
     procedure TestPixelAlignedClipRect;
@@ -46,6 +47,19 @@ var
 begin
   R := CompareGolden(APixels, ModuleTestResource('golden'), AName);
   AssertTrue(R.Message, R.Passed);
+end;
+
+procedure TCanvasTests.TestBackendNames;
+var
+  B: TPixelBuffer;
+  Soft: ICanvas;
+  Rec: ICanvas;
+begin
+  B := TPixelBuffer.Create(4, 4);
+  Soft := TSoftwareCanvas.Create(B);
+  Rec := TRecordingCanvas.Create(TDisplayList.Create());
+  AssertEquals('Software', Soft.BackendName());
+  AssertEquals('Display list', Rec.BackendName());
 end;
 
 procedure TCanvasTests.TestSolidFillBlendsExactly;

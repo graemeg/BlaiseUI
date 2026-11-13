@@ -69,6 +69,10 @@ type
     { Information }
     function ScaleFactor(): Float32;
     function DeviceSnap(const R: TRectF): TRectF;
+    { What draws: 'Software' for the reference rasteriser, 'Display list' for a
+      recording, and for a GPU frame the executor that will run it ('Metal').
+      For an About box or a bug report; never used to choose behaviour. }
+    function BackendName(): string;
   end;
 
   TCanvasState = record
@@ -132,6 +136,7 @@ type
     procedure DrawImage(AImage: TImage; const ASrc, ADest: TRectF; ASampling: TSampling);
     function ScaleFactor(): Float32;
     function DeviceSnap(const R: TRectF): TRectF;
+    function BackendName(): string;
     { Restrict drawing to a device rectangle (the frame's damage). }
     procedure SetDeviceClip(const R: TRectI);
     property Pixels: TPixelBuffer read FTarget;
@@ -918,6 +923,11 @@ begin
   P.AddRect(ADest);
   FillContours(P.Flatten(FState.Matrix, FTolerance), frNonZero,
     TImageSink.Create(Target(), AImage.Pixels, Inv, ASampling));
+end;
+
+function TSoftwareCanvas.BackendName(): string;
+begin
+  Result := 'Software';
 end;
 
 function TSoftwareCanvas.ScaleFactor(): Float32;

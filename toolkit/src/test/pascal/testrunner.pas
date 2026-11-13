@@ -14,7 +14,8 @@ uses
   blaise.testing,
   blaise.testing.runner.text,
   cui.toolkit.tests,
-  cui.toolkit.tasks.tests;
+  cui.toolkit.tasks.tests,
+  cui.toolkit.renderer.tests;
 
 begin
   Halt(RunAll());

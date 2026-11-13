@@ -31,6 +31,8 @@ type
     function RenderScene(const AScene: TGoldenScene): TPixelBuffer;
     procedure CheckScene(const AName: string);
   published
+    procedure TestBackendNameDefaultsToGpu;
+    procedure TestBackendNameFollowsTheExecutor;
     procedure TestConsecutiveFillsShareOneBatch;
     procedure TestClearStartsAReplaceBatch;
     procedure TestQuadsAreCutToTheClip;
@@ -311,6 +313,27 @@ end;
 procedure TGpuCanvasTests.TestClipLayerImageScene;
 begin
   CheckScene('clip-layer-image');
+end;
+
+procedure TGpuCanvasTests.TestBackendNameDefaultsToGpu;
+var
+  C: ICanvas;
+begin
+  C := TGpuCanvas.Create(8, 8);
+  AssertEquals('GPU', C.BackendName());
+end;
+
+procedure TGpuCanvasTests.TestBackendNameFollowsTheExecutor;
+var
+  G: TGpuCanvas;
+  C: ICanvas;
+begin
+  { The canvas only records a frame; the window that owns the executor says
+    which one will run it. }
+  G := TGpuCanvas.Create(8, 8);
+  G.SetBackendName('Metal');
+  C := G;
+  AssertEquals('Metal', C.BackendName());
 end;
 
 procedure TGpuCanvasTests.TestReplayedDisplayListMatchesDirect;

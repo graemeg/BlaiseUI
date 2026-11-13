@@ -62,6 +62,7 @@ type
     FTarget: Int32;
     FPass: TGpuPass;
     FRaster: TRasterizer;
+    FBackendName: string;
     procedure StartPass(ATarget: Int32; AClearFirst: Boolean);
     procedure Emit(const AInst: TGpuInstance; AReplace: Boolean; ALayerSource: Int32);
     function NewInstance(const AQuad: TRectI; AWithClipMask: Boolean): TGpuInstance;
@@ -105,6 +106,10 @@ type
     procedure DrawImage(AImage: TImage; const ASrc, ADest: TRectF; ASampling: TSampling);
     function ScaleFactor(): Float32;
     function DeviceSnap(const R: TRectF): TRectF;
+    { 'GPU' until the window that owns the executor says which one will run
+      the frame (SetBackendName('Metal')). }
+    function BackendName(): string;
+    procedure SetBackendName(const AName: string);
     { Restrict drawing to a device rectangle (the frame's damage). }
     procedure SetDeviceClip(const R: TRectI);
     { The recorded frame.  Layers still open are closed first. }
@@ -117,6 +122,7 @@ constructor TGpuCanvas.Create(AWidth, AHeight: Int32; AScale: Float32 = 1);
 begin
   FFrame := TGpuFrame.Create(AWidth, AHeight);
   FScale := AScale;
+  FBackendName := 'GPU';
   FBounds := RectI(0, 0, AWidth, AHeight);
   FStack := TList<TGpuCanvasState>.Create();
   FLayers := TList<TGpuLayer>.Create();
@@ -674,6 +680,16 @@ begin
   I.ImgW := UInt32(AImage.Width());
   I.ImgH := UInt32(AImage.Height());
   Emit(I, False, 0);
+end;
+
+function TGpuCanvas.BackendName(): string;
+begin
+  Result := FBackendName;
+end;
+
+procedure TGpuCanvas.SetBackendName(const AName: string);
+begin
+  FBackendName := AName;
 end;
 
 function TGpuCanvas.ScaleFactor(): Float32;

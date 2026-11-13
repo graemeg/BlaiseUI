@@ -213,12 +213,20 @@ type
     { information }
     function ScaleFactor(): Float32;
     function DeviceSnap(const R: TRectF): TRectF;
+    function BackendName(): string;
   end;
 ----
 
 `TPaint` is a record holding one of: a solid `TColor`, a `TLinearGradient`,
 a `TRadialGradient`, or an image pattern.  Gradients hold up to a fixed
 number of colour stops and a spread mode (pad, repeat, reflect).
+
+`BackendName` says what draws, for an About box or a bug report, and is never
+used to choose behaviour: `Software` for `TSoftwareCanvas`, `Display list` for
+`TRecordingCanvas`, and for `TGpuCanvas` the executor that will run the frame
+(`Metal`, `Reference`).  A `TGpuCanvas` only records a frame, so it reports
+`GPU` until the window that owns the executor names it with `SetBackendName`.
+`TWindow.RendererName` gives the same answer without a canvas in hand.
 
 `DrawExternalImage` exists for video frames and other content produced
 outside the toolkit; see <<external-images>>.

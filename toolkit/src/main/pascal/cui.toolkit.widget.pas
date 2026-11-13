@@ -373,6 +373,10 @@ type
     { The GPU renderer drawing this window, or nil for the software
       renderer.  Chosen at the first frame. }
     function GpuRenderer(): IWindowGpuRenderer;
+    { The renderer drawing this window, ready to show: 'Software', or the GPU
+      renderer's name capitalised ('Metal').  Settled at the first call, like
+      GpuRenderer. }
+    function RendererName(): string;
   end;
 
   TApplication = class
@@ -422,6 +426,10 @@ var
   { Set by a linked GPU renderer unit (cui.toolkit.metal).  Windows use it
     unless $CUI_RENDERER is 'software'; nil means software only (D36). }
   GpuRendererFactory: TGpuRendererFactory;
+
+{ A renderer's diagnostic name ('metal', 'reference') with its first letter
+  capitalised, for display. }
+function RendererDisplayName(const AName: string): string;
 
 { The most recently created application. }
 function Application(): TApplication;
@@ -1340,6 +1348,7 @@ begin
     Dev := D.ToDeviceBounds(FPlatformWindow.ScaleFactor()).Intersect(Bounds);
     D := RectF(Dev.Left / FScale, Dev.Top / FScale, Dev.Width / FScale, Dev.Height / FScale);
     Gpu := TGpuCanvas.Create(Bounds.Width, Bounds.Height, FPlatformWindow.ScaleFactor());
+    Gpu.SetBackendName(RendererDisplayName(FGpu.Name()));
     Gpu.SetDeviceClip(Dev);
     PaintFrame(Gpu, D);
     FGpu.RenderFrame(Gpu.Frame(), Dev);
@@ -1363,6 +1372,25 @@ begin
   end;
   FPlatformWindow.Present(Surface, [Dev]);
   FFrameCount := FFrameCount + 1;
+end;
+
+function RendererDisplayName(const AName: string): string;
+begin
+  if AName = '' then
+    Result := ''
+  else
+    Result := UpperCase(Copy(AName, 0, 1)) + Copy(AName, 1, Length(AName) - 1);
+end;
+
+function TWindow.RendererName(): string;
+var
+  Gpu: IWindowGpuRenderer;
+begin
+  Gpu := Self.GpuRenderer();
+  if Gpu = nil then
+    Result := 'Software'
+  else
+    Result := RendererDisplayName(Gpu.Name());
 end;
 
 function TWindow.GpuRenderer(): IWindowGpuRenderer;
