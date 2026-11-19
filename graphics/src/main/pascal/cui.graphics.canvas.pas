@@ -334,11 +334,11 @@ begin
   R := FState.Clip.Intersect(FTarget.Bounds());
   for Y := R.Top to R.Top + R.Height - 1 do
   begin
-    Row := FTarget.RowPtr(Y) + R.Left * 4;
+    Row := Pointer(FTarget.RowPtr(Y)) + R.Left * 4;
     for X := 0 to R.Width - 1 do
     begin
       Row^ := P;
-      Row := Row + 4;
+      Row := Pointer(Row) + 4;
     end;
   end;
 end;
@@ -527,7 +527,7 @@ begin
   X1 := C.Left + C.Width;
   for Y := C.Top to C.Top + C.Height - 1 do
   begin
-    Row := FTarget.RowPtr(Y) + X0 * 4;
+    Row := Pointer(FTarget.RowPtr(Y)) + X0 * 4;
     MRow := Mask.RowPtr(Y - GT) + (X0 - GL);
     for X := X0 to X1 - 1 do
     begin
@@ -550,7 +550,7 @@ begin
           or (MulDiv255((Src shr 8) and $FF, Cov) shl 8) or MulDiv255(Src and $FF, Cov), bmSrcOver);
         Row^ := D;
       end;
-      Row := Row + 4;
+      Row := Pointer(Row) + 4;
       MRow := MRow + 1;
     end;
   end;
@@ -584,12 +584,12 @@ begin
   Inv := 255 - (Src shr 24);
   for Y := B.Top to B.Top + B.Height - 1 do
   begin
-    Row := FTarget.RowPtr(Y) + B.Left * 4;
+    Row := Pointer(FTarget.RowPtr(Y)) + B.Left * 4;
     if Inv = 0 then
       for X := 0 to B.Width - 1 do
       begin
         Row^ := Src;
-        Row := Row + 4;
+        Row := Pointer(Row) + 4;
       end
     else if Inv < 255 then
       for X := 0 to B.Width - 1 do
@@ -597,7 +597,7 @@ begin
         D := Row^;
         BlendPixel(D, Src, bmSrcOver);
         Row^ := D;
-        Row := Row + 4;
+        Row := Pointer(Row) + 4;
       end;
   end;
 end;
@@ -884,8 +884,8 @@ begin
   end;
   for Y := B.Top to B.Top + B.Height - 1 do
   begin
-    S := Src.RowPtr(Y - OY) + (B.Left - OX) * 4;
-    D := FTarget.RowPtr(Y) + B.Left * 4;
+    S := Pointer(Src.RowPtr(Y - OY)) + (B.Left - OX) * 4;
+    D := Pointer(FTarget.RowPtr(Y)) + B.Left * 4;
     for X := 0 to B.Width - 1 do
     begin
       V := S^;
@@ -897,8 +897,8 @@ begin
         BlendPixel(Px, V, bmSrcOver);
         D^ := Px;
       end;
-      S := S + 4;
-      D := D + 4;
+      S := Pointer(S) + 4;
+      D := Pointer(D) + 4;
     end;
   end;
 end;

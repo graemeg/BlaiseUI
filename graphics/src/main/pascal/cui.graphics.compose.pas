@@ -162,7 +162,7 @@ var
 begin
   if ACov = 0 then
     Exit;
-  P := AT.Target.RowPtr(AY) + AX * 4;
+  P := Pointer(AT.Target.RowPtr(AY)) + AX * 4;
   D := P^;
   if AT.Blend = bmSrcOver then
     BlendPixel(D, ScalePixel(ASrc, ACov), bmSrcOver)
@@ -263,7 +263,7 @@ begin
       end;
     end;
   end;
-  P := FT.Target.RowPtr(AY) + AX0 * 4;
+  P := Pointer(FT.Target.RowPtr(AY)) + AX0 * 4;
   C := ACovers;
   N := 0;
   for X := AX0 to AX1 - 1 do
@@ -313,7 +313,7 @@ begin
       end;
     end;
     C := C + 1;
-    P := P + 4;
+    P := Pointer(P) + 4;
     N := N + 1;
   end;
 end;
@@ -470,7 +470,7 @@ begin
       Cov := FinalCoverage(ATarget, X, Y, 255);
       if Cov = 0 then
         Continue;
-      P := ATarget.Target.RowPtr(Y) + X * 4;
+      P := Pointer(ATarget.Target.RowPtr(Y)) + X * 4;
       D := P^;
       BlendPixel(D, ScalePixel(Src, Cov), bmSrcOver);
       P^ := D;

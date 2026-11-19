@@ -492,7 +492,7 @@ begin
     Req.B(C.RootDepth);
     Req.W(0);
     for Y := Y0 to Y0 + Rows - 1 do
-      Req.RawPtr(ASource.RowPtr(Y) + Clip.Left * 4, Clip.Width * 4);
+      Req.RawPtr(Pointer(ASource.RowPtr(Y)) + Clip.Left * 4, Clip.Width * 4);
     C.Send(Req);
     Y0 := Y0 + Rows;
   end;

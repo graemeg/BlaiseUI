@@ -317,7 +317,7 @@ begin
         Inst := AFrame.Instance(K);
         for Y := Int32(Trunc(Inst.QY0)) to Int32(Trunc(Inst.QY1)) - 1 do
         begin
-          Row := Target.RowPtr(Y) + Int32(Trunc(Inst.QX0)) * 4;
+          Row := Pointer(Target.RowPtr(Y)) + Int32(Trunc(Inst.QX0)) * 4;
           for X := Int32(Trunc(Inst.QX0)) to Int32(Trunc(Inst.QX1)) - 1 do
           begin
             if Batch.Replace then
@@ -335,7 +335,7 @@ begin
                 Row^ := D;
               end;
             end;
-            Row := Row + 4;
+            Row := Pointer(Row) + 4;
           end;
         end;
       end;
