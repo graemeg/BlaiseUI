@@ -127,11 +127,13 @@ type
     constructor Create();
     procedure Submit(AJob: TTaskJob);
     { The next job, nil when there is none; counts the caller as busy until
-      Finished. }
+      Complete. }
     function Take(): TTaskJob;
-    procedure Finished();
+    { AJob has run: it is done, and its worker idle again, in one step.  A
+      caller that sees the job done (WaitForWork) and submits the next one
+      must find the worker idle, or Submit starts another for nothing. }
+    procedure Complete(AJob: TTaskJob);
     function Stopping(): Boolean;
-    procedure MarkDone(AJob: TTaskJob);
     function IsDone(AJob: TTaskJob): Boolean;
     function WorkerCount(): Int;
     function IsQuiet(): Boolean;
@@ -404,9 +406,10 @@ begin
   end;
 end;
 
-procedure TTaskPool.Finished();
+procedure TTaskPool.Complete(AJob: TTaskJob);
 begin
   FLock.Enter();
+  AJob.FDone := True;
   FBusy := FBusy - 1;
   FLock.Leave();
 end;
@@ -415,13 +418,6 @@ function TTaskPool.Stopping(): Boolean;
 begin
   FLock.Enter();
   Result := FStopping;
-  FLock.Leave();
-end;
-
-procedure TTaskPool.MarkDone(AJob: TTaskJob);
-begin
-  FLock.Enter();
-  AJob.FDone := True;
   FLock.Leave();
 end;
 
@@ -480,8 +476,7 @@ begin
       try
         Job.Run();
       finally
-        FPool.MarkDone(Job);
-        FPool.Finished();
+        FPool.Complete(Job);
       end;
       Job := nil;
     end
