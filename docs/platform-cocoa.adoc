@@ -60,7 +60,7 @@ From Linux: add `--target macos-arm64` to the command above.
 
 == What the demo should do
 
-A 640×400 window titled "Hello, Blaise Canvas UI" shows a gradient header,
+A 640×400 window titled "Hello, BlaiseUI" shows a gradient header,
 a rounded square turning once every four seconds with a soft shadow, a
 status line with the window size, scale factor, frame count and click
 count, a line echoing typed text, and a ring following the pointer.
@@ -72,14 +72,14 @@ Work through these in order; each depends on the ones before it.
 
 . *Start-up.*  `LoadCocoa` finds the four libraries; the window appears and
   becomes key.  If it does not, check the `dlopen` paths in
-  `cui.platform.cocoa.objc`.
+  `bui.platform.cocoa.objc`.
 . *Typed `objc_msgSend` calls.*  The window has the right size (an `NSRect`
   passed by value through `initWithContentRect:styleMask:backing:defer:`),
   `bounds` returns it (an `NSRect` result in `d0`–`d3`), and
   `backingScaleFactor` reports 2 on a Retina display (a `Float64` result).
   These exercise the design overview's "calling `objc_msgSend` through typed
   procedural pointers" item.
-. *Runtime-created classes.*  `CUIView` receives `mouseDown:` and
+. *Runtime-created classes.*  `BUIView` receives `mouseDown:` and
   `keyDown:`; the delegate receives `windowShouldClose:` and
   `windowDidResize:`.  This verifies "registering Blaise routines with
   `class_addMethod`".  If methods are never called, check that
@@ -105,16 +105,16 @@ Work through these in order; each depends on the ones before it.
   underlined in the field, the candidate window opens next to the caret,
   and choosing a candidate inserts it.  Keys pressed while composing (Enter,
   arrows) go to the input method, not to the form.  If typing breaks, run
-  with `CUI_COCOA_IME=0` (the M3 path) and report what happened; the new
+  with `BUI_COCOA_IME=0` (the M3 path) and report what happened; the new
   routines are `View_InsertText`, `View_SetMarkedText` and
-  `View_FirstRect` in `cui.platform.cocoa`.
+  `View_FirstRect` in `bui.platform.cocoa`.
 . *VoiceOver (M8, run `examples/greeter` or `examples/ide`).*  Turn on
   VoiceOver (Cmd-F5).  VO-Right walks the controls in order and announces
   each role and name ("Greet, button", "Shout, unchecked, check box",
   "Name, text field"); VO-Space presses buttons and toggles check boxes;
   moving focus with Tab is announced.  The VoiceOver cursor's rectangle
   should sit on the control (screen coordinates from `El_Frame` in
-  `cui.toolkit.nsaccessibility`).  In the IDE, the menu bar items and the
+  `bui.toolkit.nsaccessibility`).  In the IDE, the menu bar items and the
   list, tree and table rows should be readable.
 . *Wake channel.*  Not exercised by the demo; `InvokeLater` from a
   background thread posts an application-defined event (see

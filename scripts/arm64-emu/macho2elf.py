@@ -1,4 +1,4 @@
-# Blaise Canvas UI
+# BlaiseUI
 # Copyright (c) 2026 Graeme Geldenhuys
 # SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 #
@@ -64,7 +64,7 @@ text = '\n'.join(out) + '\n'
 
 # A lower-case name with one leading underscore is a C symbol (_memcpy);
 # Blaise's own lower-case symbols carry these prefixes.
-BLAISE_PREFIXES = ('cui', 'rtl', 'vtable', 'itab', 'impllist', 'typeinfo', 'g_', 'blaise')
+BLAISE_PREFIXES = ('bui', 'rtl', 'vtable', 'itab', 'impllist', 'typeinfo', 'g_', 'blaise')
 
 
 # The RTL's Linux layout describes x86-64's struct stat; darwin.c converts.

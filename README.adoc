@@ -1,10 +1,10 @@
-= Blaise Canvas UI
+= BlaiseUI
 :icons: font
 
 A cross-platform GUI toolkit written in
 https://github.com/graemeg/blaise[Blaise] Object Pascal.  It is custom-drawn,
 has no third-party runtime dependencies, and renders identical pixels on
-every platform.  Units use the `cui` prefix; the display name is provisional.
+every platform.  Units use the `bui` prefix; the display name is provisional.
 
 *Status:* milestones M0 to M8 and M10 are implemented: the Cocoa, Wayland
 and X11 backends, the widget set, accessibility bridges and a fast software

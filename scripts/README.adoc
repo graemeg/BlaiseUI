@@ -1,7 +1,7 @@
 = Developer Scripts
 :toc: left
 
-Helper scripts for working on Blaise Canvas UI.  Normal builds and tests do
+Helper scripts for working on BlaiseUI.  Normal builds and tests do
 not need any of them: those go through PasBuild (`pasbuild test` from the
 repository root; see `CLAUDE.md`).  Each script's header comment has the
 full details; this page says what each one is for and when to use it.
@@ -73,7 +73,7 @@ The compiler is the argument, else `$PASBUILD_COMPILER`, else `blaise`.
 
 Runs the widget tests with every window rendered by the Metal GPU
 renderer, on macOS.  It builds the widgets test runner with
-`cui.toolkit.metal` linked and `UseMetalSurfaceRenderer` installed, so each
+`bui.toolkit.metal` linked and `UseMetalSurfaceRenderer` installed, so each
 frame goes through the GPU canvas and the Metal executor and is read back
 into the headless surface, and the goldens are compared within the GPU
 tolerance (`docs/rendering-design.adoc`, D37).  It is a separate program
@@ -86,9 +86,9 @@ scripts/check-metal-goldens.sh [path-to-blaise]
 ----
 
 The compiler is the argument, else `$PASBUILD_COMPILER`, else `blaise`.
-Each golden's largest difference is printed; set `CUI_GPU_REPORT=0` to
-silence it.  On any host, `CUI_RENDERER=reference pasbuild test -m
-cui-widgets` makes the same check with the CPU reference executor.
+Each golden's largest difference is printed; set `BUI_GPU_REPORT=0` to
+silence it.  On any host, `BUI_RENDERER=reference pasbuild test -m
+bui-widgets` makes the same check with the CPU reference executor.
 
 == arm64-emu.sh
 
@@ -108,7 +108,7 @@ scripts/arm64-emu.sh run <binary> [args]      # run a built binary
 ----
 
 The compiler is `$PASBUILD_COMPILER`, else `blaise`; work files go to
-`$CUI_ARM64_EMU_DIR` (default `~/.cache/cui-arm64-emu`).  Cocoa code and
+`$BUI_ARM64_EMU_DIR` (default `~/.cache/bui-arm64-emu`).  Cocoa code and
 the Linux-backend tests in the platform module cannot run this way.
 
 The `arm64-emu/` directory holds its helpers, which are not run directly:

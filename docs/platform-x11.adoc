@@ -12,11 +12,11 @@ second part (D19: X11 is first-class for Linux and FreeBSD).
 
 == What exists
 
-* `cui.platform.x11.wire`: the X11 protocol over the server's Unix socket,
+* `bui.platform.x11.wire`: the X11 protocol over the server's Unix socket,
   without Xlib or XCB: connection setup with `MIT-MAGIC-COOKIE-1` from
   `$XAUTHORITY`, request building, replies matched by sequence number,
   events and errors queued in order.
-* `cui.platform.x11`: windows on the root visual with `WM_NAME`,
+* `bui.platform.x11`: windows on the root visual with `WM_NAME`,
   `_NET_WM_NAME`, `WM_CLASS` and `WM_DELETE_WINDOW`; presentation with
   `PutImage` of the damaged rectangles in strips below the maximum request
   size, and Expose answered from a copy of the last frame; pointer, wheel
@@ -24,22 +24,22 @@ second part (D19: X11 is first-class for Linux and FreeBSD).
   keyboard mapping (Shift and Caps Lock levels); scale from `Xft.dpi`;
   a `poll` loop with an eventfd wake channel and frames paced to 60 per
   second.
-* `cui.platform.native` selects X11 when `$DISPLAY` is set and Wayland is
-  not (or `CUI_BACKEND=x11`).
+* `bui.platform.native` selects X11 when `$DISPLAY` is set and Wayland is
+  not (or `BUI_BACKEND=x11`).
 * Input methods through IBus (see below).
 
 == Input methods (IBus)
 
 X11's own input-method protocol, XIM, is complex and fragile without Xlib.
 Instead the backend talks to IBus directly over D-Bus
-(`cui.platform.ibus`, on the toolkit's own D-Bus client).  Fcitx 5 offers
+(`bui.platform.ibus`, on the toolkit's own D-Bus client).  Fcitx 5 offers
 the same interface, so both common Linux input methods work.
 
 * *Finding IBus*, as its own client library does: `$IBUS_ADDRESS`, else the
   address file `~/.config/ibus/bus/<machine-id>-<host>-<display>` that
   ibus-daemon writes, else the `org.freedesktop.portal.IBus` service on the
   session bus.  The connection is made when a text field first takes focus;
-  `CUI_IBUS=0` turns input methods off.
+  `BUI_IBUS=0` turns input methods off.
 * *Keys.*  While a text field has focus, each key press and release goes to
   IBus first (`ProcessKeyEvent`).  Only a key IBus does not take reaches the
   window, as a key event and text as before.  Keys IBus hands back
@@ -72,16 +72,16 @@ Rationale:: The toolkit already has a D-Bus client for accessibility, the
 XTEST and read pixels back with `GetImage`: setup parsing, mapping and
 on-screen pixels (two frames), pointer motion, click and wheel,
 keyboard text with Shift and Enter, resizing, and an input method: keys
-typed through XTEST go to a fake IBus (`cui.platform.ibus.testing`, on the
+typed through XTEST go to a fake IBus (`bui.platform.ibus.testing`, on the
 session bus) that composes "nihon" into 日本.  In the cloud session:
 
 [source,shell]
 ----
 Xvfb :99 -screen 0 1024x768x24 &
-DISPLAY=:99 pasbuild test -m cui-platform-x11
+DISPLAY=:99 pasbuild test -m bui-platform-x11
 ----
 
-`examples/greeter` runs on it (`CUI_BACKEND=x11`).
+`examples/greeter` runs on it (`BUI_BACKEND=x11`).
 
 The IBus path was also checked once by hand against a real ibus-daemon
 with the Hangul engine (`ibus-hangul`) on Xvfb: typing `gksrnr` produced

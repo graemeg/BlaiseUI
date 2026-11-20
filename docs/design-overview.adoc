@@ -15,7 +15,7 @@ designs for each subsystem are in the companion documents listed in
 <<document-map>>.
 
 The toolkit has no final name yet; this document calls it *the toolkit*.
-The unit prefix is `cui` (for "canvas UI", after the repository name), as
+The unit prefix is `bui` (for "BlaiseUI", after the project name), as
 decided by the owner on 2026-10-30 (D22).
 ====
 
@@ -139,20 +139,20 @@ link:platform-design.adoc#wayland-keymap[Platform Backends] and
  +---------------------------------------------------------------+
  |  Application                                                  |
  +---------------------------------------------------------------+
- |  cui.widgets.*     standard widgets, dialogs, menus           |
+ |  bui.widgets.*     standard widgets, dialogs, menus           |
  +---------------------------------------------------------------+
- |  cui.toolkit.*     widget base, event dispatch, focus,        |
+ |  bui.toolkit.*     widget base, event dispatch, focus,        |
  |                    layout, theme, commands, animation,        |
  |                    model/view, semantic (a11y) tree           |
  +-------------------------------+-------------------------------+
- |  cui.text.*                   |  cui.graphics.*               |
+ |  bui.text.*                   |  bui.graphics.*               |
  |  fonts, shaping, bidi,        |  canvas, display list,        |
  |  line breaking, layout        |  rasteriser, images, codecs   |
  +-------------------------------+-------------------------------+
- |  cui.platform.*    backend contract + headless backend        |
- |  cui.platform.cocoa | .wayland | .x11 | .win32                |
+ |  bui.platform.*    backend contract + headless backend        |
+ |  bui.platform.cocoa | .wayland | .x11 | .win32                |
  +---------------------------------------------------------------+
- |  cui.core.*        geometry, colour, signals, unicode data,   |
+ |  bui.core.*        geometry, colour, signals, unicode data,   |
  |                    inflate, D-Bus, utilities                  |
  +---------------------------------------------------------------+
  |  Blaise RTL + stdlib          |  OS interfaces                |
@@ -161,12 +161,12 @@ link:platform-design.adoc#wayland-keymap[Platform Backends] and
 
 Dependencies point strictly downwards.  In particular:
 
-* `cui.graphics` and `cui.text` know nothing about widgets.  They are usable on
+* `bui.graphics` and `bui.text` know nothing about widgets.  They are usable on
   their own, for example to render a chart to a PNG in a server process.
-* `cui.platform` knows nothing about widgets.  The toolkit implements a sink
+* `bui.platform` knows nothing about widgets.  The toolkit implements a sink
   interface that the backend calls (see link:platform-design.adoc[Platform
   Backends]).
-* Only `cui.toolkit` and above know about widgets.
+* Only `bui.toolkit` and above know about widgets.
 
 === Repository and module layout
 
@@ -195,19 +195,19 @@ Modules whose milestone has not started are listed with
 have code; `--all` builds every module.
 
 ----
-blaise-canvas-ui/
+blaiseui/
   project.xml                  aggregator
   docs/                        these documents
-  core/                        cui.core.*
-  graphics/                    cui.graphics.*
-  text/                        cui.text.*
-  platform/                    cui.platform.* + headless backend
-  platform-cocoa/              cui.platform.cocoa.*
-  platform-wayland/            cui.platform.wayland.*
-  platform-x11/                cui.platform.x11.*
-  platform-win32/              cui.platform.win32.*   (when Blaise targets Windows)
-  toolkit/                     cui.toolkit.*
-  widgets/                     cui.widgets.*
+  core/                        bui.core.*
+  graphics/                    bui.graphics.*
+  text/                        bui.text.*
+  platform/                    bui.platform.* + headless backend
+  platform-cocoa/              bui.platform.cocoa.*
+  platform-wayland/            bui.platform.wayland.*
+  platform-x11/                bui.platform.x11.*
+  platform-win32/              bui.platform.win32.*   (when Blaise targets Windows)
+  toolkit/                     bui.toolkit.*
+  widgets/                     bui.widgets.*
   plugins/                     optional, never default: shaper-harfbuzz, ...
   tools/                       code generators (Wayland protocols, Unicode tables)
   data/                        Unicode data (the default fonts are in
@@ -338,7 +338,7 @@ Each decision is detailed in the subsystem document named.
 | D19 | Backend order: headless, Cocoa, Wayland, X11, Win32.  X11 is a first-class target, not left to XWayland. | link:platform-design.adoc[Platform Backends]
 | D20 | An optional HarfBuzz shaper plug-in is acceptable for complex scripts. | link:text-design.adoc[Text]
 | D21 | The embedded default family is Noto Sans, with Noto Sans Mono as the monospace family. | link:text-design.adoc[Text]
-| D22 | The unit prefix is `cui`. | this document
+| D22 | The unit prefix is `bui`. | this document
 | D23 | Unicode data, inflate, D-Bus and PNG live in this repository first, written so they can move to the Blaise stdlib later. | <<stdlib-candidates>>
 | D24 | Supported OS versions are the current major release and the one before it; Win32 starts once a Blaise release targets Windows. | <<supported-platforms>>
 | D25 | Wayland keyboard maps use `libxkbcommon` through `cdecl` bindings at first; a Blaise keymap parser is a tracked task that removes it. | link:platform-design.adoc[Platform Backends]
@@ -450,10 +450,10 @@ rather than in the toolkit: Unicode character data and segmentation (UAX #29,
 
 *Decision (owner, 2026-10-30, D23):* they live in this repository for now
 and move to the Blaise stdlib later.  Each is written as a self-contained
-unit (or small group of units) with no dependency on any other `cui` unit
+unit (or small group of units) with no dependency on any other `bui` unit
 and only on the RTL and stdlib, so the move is a rename plus a deprecation
-alias.  Unicode data and inflate live in `cui.core`; D-Bus in `cui.core`;
-PNG in `cui.graphics`.
+alias.  Unicode data and inflate live in `bui.core`; D-Bus in `bui.core`;
+PNG in `bui.graphics`.
 
 Alternatives rejected::
 * _The stdlib from the start._  Every API change would need a Blaise commit,
@@ -498,7 +498,7 @@ starts with this header:
 [source,pascal]
 ----
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
@@ -603,7 +603,7 @@ is tested through them.
 
 Decided on 2026-10-30, and kept here with a reference to the decision:
 
-* Name and unit prefix: `cui` (D22); the toolkit's display name is still open.
+* Name and unit prefix: `bui` (D22); the toolkit's display name is still open.
 * Licence: Apache-2.0 with the Runtime Library Exception (D17, <<licence>>).
 * Complex-script shaping: an optional HarfBuzz plug-in is acceptable (D20).
 * Default font: Noto Sans (D21).

@@ -1,5 +1,5 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
@@ -13,26 +13,26 @@
   editors with Pascal highlighting, an output pane, splitters, a status bar
   with the caret position, and the dialogs (open, save as, find, about,
   font and colour).  The project root is the first command-line argument,
-  CUI_IDE_ROOT, or the current directory.
+  BUI_IDE_ROOT, or the current directory.
 
-  It opens a native window (cui.platform.native).  With no display, or
-  with CUI_BACKEND=headless, it runs headless: it opens a file, shows a
+  It opens a native window (bui.platform.native).  With no display, or
+  with BUI_BACKEND=headless, it runs headless: it opens a file, shows a
   menu, writes mini-ide.png and prints the semantic tree. }
 
 program MiniIde;
 
 uses
   SysUtils, Generics.Collections,
-  cui.core.geometry, cui.core.colour, cui.core.bytes, cui.core.signals,
-  cui.graphics.png,
-  cui.text.font, cui.text.layout,
-  cui.platform, cui.platform.events, cui.platform.headless, cui.platform.posix,
-  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
-  cui.toolkit.layouts, cui.toolkit.testing,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.controls, cui.widgets.menus,
-  cui.widgets.containers, cui.widgets.views, cui.widgets.dialogs, cui.widgets.codeedit,
-  cui.toolkit.atspi, cui.toolkit.nsaccessibility, cui.toolkit.metal,
-  cui.platform.native;
+  bui.core.geometry, bui.core.colour, bui.core.bytes, bui.core.signals,
+  bui.graphics.png,
+  bui.text.font, bui.text.layout,
+  bui.platform, bui.platform.events, bui.platform.headless, bui.platform.posix,
+  bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command, bui.toolkit.widget,
+  bui.toolkit.layouts, bui.toolkit.testing,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.controls, bui.widgets.menus,
+  bui.widgets.containers, bui.widgets.views, bui.widgets.dialogs, bui.widgets.codeedit,
+  bui.toolkit.atspi, bui.toolkit.nsaccessibility, bui.toolkit.metal,
+  bui.platform.native;
 
 function _PathKind(const Path: string; FollowLinks: Int32): Int32; external name '_PathKind';
 
@@ -107,7 +107,7 @@ var
   Side, Work: TSplitter;
   RootItem: TTreeItem;
 begin
-  inherited Create(AApp, 'Mini IDE — Blaise Canvas UI', 1000, 680);
+  inherited Create(AApp, 'Mini IDE — BlaiseUI', 1000, 680);
   FRoot := ExpandFileName(ARoot);
   FPaths := TList<string>.Create();
   FEditors := TList<TCodeEditor>.Create();
@@ -544,7 +544,7 @@ end;
 
 procedure TIdeWindow.DoAbout();
 begin
-  ShowMessage(Self, 'About Mini IDE', 'A demo of the Blaise Canvas UI widget set.', [dbOK], nil);
+  ShowMessage(Self, 'About Mini IDE', 'A demo of the BlaiseUI widget set.', [dbOK], nil);
 end;
 
 procedure TIdeWindow.DoFont();
@@ -572,7 +572,7 @@ function ProjectRoot(): string;
 begin
   if ParamCount() >= 1 then
     Exit(ParamStr(1));
-  Result := GetEnv('CUI_IDE_ROOT');
+  Result := GetEnv('BUI_IDE_ROOT');
   if Result = '' then
     Result := GetCurrentDir();
 end;

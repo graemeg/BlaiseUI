@@ -22,8 +22,8 @@ scripts/arm64-emu.sh run X
 it from `target/` (golden images resolve as under PasBuild); test-runner
 options such as `--verbose` and `--suite` are not passed through, so run
 `scripts/arm64-emu.sh run target/TestRunnerArm64 --verbose` from the
-module directory for those.  Work files go to `$CUI_ARM64_EMU_DIR` (default
-`~/.cache/cui-arm64-emu`); the RTL is rebuilt when the compiler changes.
+module directory for those.  Work files go to `$BUI_ARM64_EMU_DIR` (default
+`~/.cache/bui-arm64-emu`); the RTL is rebuilt when the compiler changes.
 
 == How it works
 

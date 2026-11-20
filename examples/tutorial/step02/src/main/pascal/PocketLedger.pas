@@ -1,5 +1,5 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
@@ -12,9 +12,9 @@
 program PocketLedger;
 
 uses
-  cui.platform,
-  cui.platform.native,
-  cui.toolkit.widget,
+  bui.platform,
+  bui.platform.native,
+  bui.toolkit.widget,
   ledger.mainwindow;
 
 var

@@ -1,5 +1,5 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
@@ -16,7 +16,7 @@ interface
 uses
   SysUtils, Classes, Generics.Collections, Streams,
   Numerics.Decimal, Numerics.Money,
-  cui.core.signals;
+  bui.core.signals;
 
 const
   { The ISO-4217 code of the currency new ledgers use.  Change it to your

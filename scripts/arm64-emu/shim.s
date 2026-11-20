@@ -1,4 +1,4 @@
-// Blaise Canvas UI
+// BlaiseUI
 // Copyright (c) 2026 Graeme Geldenhuys
 // SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 //

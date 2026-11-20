@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project>
-  <name>cui-toolkit-cocoa</name>
+  <name>bui-toolkit-cocoa</name>
 
   <build>
     <packaging>library</packaging>

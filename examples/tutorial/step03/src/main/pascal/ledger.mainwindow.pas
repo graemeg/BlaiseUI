@@ -1,5 +1,5 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
@@ -15,11 +15,11 @@ interface
 uses
   SysUtils,
   Numerics.Decimal, Numerics.Money,
-  cui.core.geometry,
-  cui.platform.events,
-  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
-  cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.menus, cui.widgets.views;
+  bui.core.geometry,
+  bui.platform.events,
+  bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command, bui.toolkit.widget,
+  bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.menus, bui.widgets.views;
 
 const
   { The ISO-4217 code of the currency amounts are in.  Change it to your

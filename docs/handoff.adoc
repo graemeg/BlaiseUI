@@ -93,7 +93,7 @@ remaining backends, the standard widgets and the designer.
   port of fpGUI.  Creating a private GitHub repository was not possible from
   the session (no repository-creation tool, and the `gh` token in the
   container was invalid), so Graeme created
-  `https://github.com/graemeg/blaise-canvas-ui` himself.
+  `https://github.com/graemeg/blaiseui` himself.
 . Graeme supplied the instructions for obtaining a current pre-release Blaise
   compiler (recorded in `CLAUDE.md`), and asked for a detailed design in
   AsciiDoc under `docs/`, committed for his review.  He said ideas could be
@@ -161,7 +161,7 @@ Working on `master` without interruption, as asked:
 |===
 | Milestone | State
 
-| M0 | Done: `cui.core` geometry, colour, signals, pixels; `cui.platform`
+| M0 | Done: `bui.core` geometry, colour, signals, pixels; `bui.platform`
   contract, timer heap, `InvokeLater` queue, headless backend.
 | M1 | Done: exact integer rasteriser, stroker, paints and gradients,
   compositing, `ICanvas`, software canvas, display lists, PNG codec,
@@ -177,7 +177,7 @@ Working on `master` without interruption, as asked:
   Edit, ScrollArea; `examples/greeter`.
 | M5 | Done for the core path: Wayland (tested against headless weston,
   input unverified) and X11 (tested against Xvfb with XTEST input and
-  pixel read-back); `cui.platform.native` picks the backend.  Gaps are
+  pixel read-back); `bui.platform.native` picks the backend.  Gaps are
   listed in `platform-wayland.adoc` and `platform-x11.adoc`.
 | M6 | Done: Unicode 15.1 tables, grapheme and
   line segmentation and bidi (all Unicode conformance tests pass),
@@ -207,7 +207,7 @@ Working on `master` without interruption, as asked:
   22 ms (4K); `examples/media-player` plays a generated clip with them in
   a window.  The GPU renderer is implemented for Metal (D31–D37):
   `graphics-gpu` (the GPU canvas, frame format and reference executor),
-  `graphics-metal` (the Metal executor) and `cui.toolkit.metal` (Cocoa
+  `graphics-metal` (the Metal executor) and `bui.toolkit.metal` (Cocoa
   windows on a `CAMetalLayer`).  See "Performance plan" and "GPU renderer"
   in `rendering-design.adoc`.
 |===
@@ -239,7 +239,7 @@ removed; that commit is the minimum compiler.
 == Waiting on the owner
 
 Graeme's review on 2026-10-30 settled most questions (D17–D24 in the
-overview): licence, PasBuild layout, the `cui` prefix, backend order
+overview): licence, PasBuild layout, the `bui` prefix, backend order
 (headless, Cocoa, Wayland, X11, Win32) with X11 first-class, an optional
 HarfBuzz plug-in, Noto Sans, keeping Unicode data, inflate, D-Bus and PNG in
 this repository for now, and supporting the current and previous OS
@@ -273,7 +273,7 @@ owner's machines or an upstream Blaise release:
 . On a Mac: run `examples/greeter` and `examples/ide` through the
   checklists in `platform-cocoa.adoc` (input methods, VoiceOver).
 . On a Linux desktop: Orca with the AT-SPI bridge
-  (`CUI_ATSPI=1` if accessibility is not already on), Wayland
+  (`BUI_ATSPI=1` if accessibility is not already on), Wayland
   text-input-v3 with IBus or Fcitx, and the X11 IBus path with a Chinese
   or Japanese engine (Fcitx 5 too).
 . When Blaise generates Windows code: `scripts/check-win32.sh`, then the

@@ -163,20 +163,20 @@ pay nothing otherwise.
   rebuild the tree when they need it.
 
 | D-Bus
-| `cui.platform.dbus`, pure Blaise, tested against `dbus-daemon`.
+| `bui.platform.dbus`, pure Blaise, tested against `dbus-daemon`.
 
-| AT-SPI2 (`cui.toolkit.atspi`)
+| AT-SPI2 (`bui.toolkit.atspi`)
 | Accessible, Application, Component (window coordinates), Action, Value,
   Text (`GetText`, `CharacterCount`), Properties and Introspectable; focus
   and name/value change events; registry embedding; polled every 50 ms.
   Started automatically when `org.a11y.Status.IsEnabled` is true or
-  `CUI_ATSPI=1`.  Tested over a real bus with the toolkit's own client and
+  `BUI_ATSPI=1`.  Tested over a real bus with the toolkit's own client and
   checked with `gdbus`; not yet tried with Orca (no desktop session in the
   development container).  Missing: Selection, Table, EditableText,
   relation sets, screen coordinates.
 
-| NSAccessibility (`cui.toolkit.nsaccessibility`)
-| Run-time `CUIAccessibilityElement` class; role, subrole, label, help,
+| NSAccessibility (`bui.toolkit.nsaccessibility`)
+| Run-time `BUIAccessibilityElement` class; role, subrole, label, help,
   value, children, parent, frame, focus and actions; focus notifications.
   Cross-compiled only; the VoiceOver checklist is in
   link:platform-cocoa.adoc[Cocoa backend].

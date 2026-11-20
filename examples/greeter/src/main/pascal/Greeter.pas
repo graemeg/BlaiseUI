@@ -1,5 +1,5 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
@@ -15,7 +15,7 @@
   clipboard.
 
   It opens a window on the native backend (Cocoa, Wayland; see
-  cui.platform.native).  With no display, or with CUI_BACKEND=headless, it
+  bui.platform.native).  With no display, or with BUI_BACKEND=headless, it
   runs headless instead: it drives the form through the test driver and
   writes greeter.png. }
 
@@ -23,14 +23,14 @@ program Greeter;
 
 uses
   SysUtils,
-  cui.core.geometry, cui.core.colour,
-  cui.graphics.png,
-  cui.platform, cui.platform.events, cui.platform.headless,
-  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
-  cui.toolkit.layouts, cui.toolkit.testing,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.scrollarea,
-  cui.toolkit.atspi, cui.toolkit.nsaccessibility, cui.toolkit.metal,
-  cui.platform.native;
+  bui.core.geometry, bui.core.colour,
+  bui.graphics.png,
+  bui.platform, bui.platform.events, bui.platform.headless,
+  bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command, bui.toolkit.widget,
+  bui.toolkit.layouts, bui.toolkit.testing,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.scrollarea,
+  bui.toolkit.atspi, bui.toolkit.nsaccessibility, bui.toolkit.metal,
+  bui.platform.native;
 
 type
   TGreeterWindow = class(TWindow)
@@ -57,7 +57,7 @@ var
   L: TLabel;
   Quit, GreetButton: TButton;
 begin
-  inherited Create(AApp, 'Greeter — Blaise Canvas UI', 460, 380);
+  inherited Create(AApp, 'Greeter — BlaiseUI', 460, 380);
   Col := TVBox.Create(nil);
   Col.Padding := TInsets.Uniform(20);
   Col.Spacing := 12;

@@ -13,7 +13,7 @@ code (D24).
 
 == What exists
 
-`platform-win32/src/main/pascal/cui.platform.win32.pas` implements the
+`platform-win32/src/main/pascal/bui.platform.win32.pas` implements the
 platform contract on Win32:
 
 [cols="1,3", options="header"]
@@ -46,7 +46,7 @@ platform contract on Win32:
 | `MsgWaitForMultipleObjects` with the next timer deadline; frames run
   after dispatch; `InvokeLater` wakes the loop with a thread message;
   `QueryPerformanceCounter` is the monotonic clock
-  (`cui.platform.loop`).
+  (`bui.platform.loop`).
 
 | Other
 | `CF_UNICODETEXT` clipboard, system cursors, double-click time and caret
@@ -54,7 +54,7 @@ platform contract on Win32:
   with `EnableWindow`.
 |===
 
-`cui.platform.native` selects it under `{$IFDEF WINDOWS}`.
+`bui.platform.native` selects it under `{$IFDEF WINDOWS}`.
 
 The module is not in the root reactor, because PasBuild would try to
 build it on every host.  `scripts/check-win32.sh` runs Blaise's semantic

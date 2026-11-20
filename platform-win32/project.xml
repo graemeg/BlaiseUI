@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project>
-  <name>cui-platform-win32</name>
+  <name>bui-platform-win32</name>
 
   <!-- Not in the root reactor yet: Blaise v0.16.0-pre cannot generate
        Windows code.  scripts/check-win32.sh type-checks this module for

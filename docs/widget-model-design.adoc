@@ -18,7 +18,7 @@ and D16.
 This document specifies what a widget is, who owns it, how it receives
 events and reports changes, how it paints, how its appearance is themed,
 how data-heavy widgets bind to models, and which widgets the first version
-provides.  Everything here lives in `+cui.toolkit.*+` and `+cui.widgets.*+`.
+provides.  Everything here lives in `+bui.toolkit.*+` and `+bui.widgets.*+`.
 
 == The widget base
 
@@ -409,7 +409,7 @@ Lists, trees and tables do not create a widget per item.
 * *Delegates* paint items and create a temporary *editor* widget for in-place
   editing.  This keeps fpGUI's custom-draw flexibility (`OnDrawCell`) with a
   clearer contract.
-* `TIconView` (`cui.widgets.iconview`) is the icon grid: tiles of an icon
+* `TIconView` (`bui.widgets.iconview`) is the icon grid: tiles of an icon
   (HVIF or raster) above a two-line name, flowing to the view's width in
   groups under collapsible headers, as a launcher's instance view or a file
   manager's icon mode.  It keeps its own items and groups rather than a

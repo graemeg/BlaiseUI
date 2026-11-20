@@ -1,0 +1,1140 @@
+{
+  BlaiseUI
+  Copyright (c) 2026 Graeme Geldenhuys
+  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+  Licensed under the Apache License v2.0 with Runtime Library Exception.
+  See LICENSE file in the project root for full license terms.
+}
+
+unit bui.widgets.codeedit.tests;
+
+interface
+
+uses
+  blaise.testing, SysUtils,
+  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.graphics.golden,
+  bui.platform, bui.platform.events, bui.platform.headless,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing, bui.toolkit.theme,
+  bui.widgets.codeedit;
+
+type
+  TCodeEditTests = class(TTestCase)
+  private
+    FPlatform: THeadlessPlatform;
+    FApp: TApplication;
+    FEd: TCodeEditor;
+    function NewDriver(): TTestDriver;
+  published
+    procedure TestPascalHighlighter;
+    procedure TestMultiLineCommentState;
+    procedure TestTypingEnterAutoIndent;
+    procedure TestBackspaceJoinsLines;
+    procedure TestNavigation;
+    procedure TestSelectionCopyPaste;
+    procedure TestUndoRedo;
+    procedure TestLargeFileScrolls;
+    procedure TestCentreCaret;
+    procedure TestCentreCaretBeforeLayout;
+    procedure TestSetSelection;
+    procedure TestMarks;
+    procedure TestReplaceSelectionUndoes;
+    procedure TestDecorations;
+    procedure TestGutterClick;
+    procedure TestGoldenCodeEditorDecorations;
+    procedure TestProblems;
+    procedure TestGoldenCodeEditorProblems;
+    procedure TestGoldenCodeEditorMarks;
+    procedure TestGoldenCodeEditor;
+    procedure TestScrollBarDrag;
+    procedure TestScrollBarHiddenWhenTextFits;
+    procedure TestHorizontalScrollBarDrag;
+    procedure TestGoldenCodeEditorScrollBar;
+    procedure TestTwoViewsShareADocument;
+    procedure TestPairMarks;
+    procedure TestPairMarksLookUnlikeTheSelection;
+    procedure TestUsageMarks;
+    procedure TestErrorStripe;
+    procedure TestHoverText;
+    procedure TestProblemTooltips;
+    procedure TestLineNotes;
+    procedure TestGoldenCodeEditorLineNotes;
+    procedure TestFoldingRows;
+    procedure TestFoldingCaret;
+    procedure TestFoldingFollowsEdits;
+    procedure TestFoldingGutterClick;
+    procedure TestGoldenCodeEditorFolding;
+    procedure TestOtherViewsCaretFollowsEdits;
+    procedure TestUndoInEitherView;
+  end;
+
+  TTextDocumentTests = class(TTestCase)
+  private
+    FChanges: string;
+  published
+    procedure TestLinesAndRanges;
+    procedure TestReplaceReturnsTheEnd;
+    procedure TestUndoRedoAndVersions;
+    procedure TestMergedTyping;
+    procedure TestGroup;
+    procedure TestChangeRanges;
+    procedure TestSetTextClearsHistory;
+  end;
+
+implementation
+
+const
+  Sample = 'unit demo;' + #10 + '' + #10 + '{ A comment' + #10 + '  over two lines }' + #10
+    + 'procedure Hello(const AName: string);' + #10 + 'begin' + #10
+    + '  WriteLn(''Hello, '' + AName, 42); // greet' + #10 + 'end;';
+
+function TCodeEditTests.NewDriver(): TTestDriver;
+var
+  W: TWindow;
+begin
+  FPlatform := THeadlessPlatform.Create(1);
+  FApp := TApplication.Create(FPlatform);
+  W := TWindow.Create(FApp, 'Code', 480, 220);
+  FEd := TCodeEditor.Create(nil);
+  FEd.AccessibleName := 'Source';
+  FEd.Highlighter := TPascalHighlighter.Create();
+  W.SetRoot(FEd);
+  Result := TTestDriver.Create(W, FPlatform);
+  Result.Show();
+  Result.Focus(srMultiLineText, 'Source');
+end;
+
+procedure TCodeEditTests.TestPascalHighlighter;
+var
+  H: TPascalHighlighter;
+  S: TTokenSpans;
+  E: Int32;
+begin
+  H := TPascalHighlighter.Create();
+  S := H.Highlight('if X > 10 then Y := ''a''; // c', 0, E);
+  AssertEquals('state', 0, Int(E));
+  AssertTrue('if keyword', S[0].Kind = tkKeyword);
+  AssertTrue('X text', S[1].Kind = tkText);
+  AssertTrue('> symbol', S[2].Kind = tkSymbol);
+  AssertTrue('10 number', S[3].Kind = tkNumber);
+  AssertTrue('then keyword', S[4].Kind = tkKeyword);
+  AssertTrue('string', S[8].Kind = tkString);
+  AssertEquals('string length', 3, S[8].Length);
+  AssertTrue('comment last', S[Length(S) - 1].Kind = tkComment);
+  S := H.Highlight('{$MODE x} a', 0, E);
+  AssertTrue('directive', S[0].Kind = tkDirective);
+end;
+
+procedure TCodeEditTests.TestMultiLineCommentState;
+var
+  H: TPascalHighlighter;
+  S: TTokenSpans;
+  E: Int32;
+begin
+  H := TPascalHighlighter.Create();
+  S := H.Highlight('x := 1; { open', 0, E);
+  AssertEquals('inside a brace comment', 1, Int(E));
+  S := H.Highlight('still } y', E, E);
+  AssertEquals('closed', 0, Int(E));
+  AssertTrue('first span is comment', S[0].Kind = tkComment);
+  AssertEquals(7, S[0].Length);
+  AssertTrue('then text', S[1].Kind = tkText);
+  H.Highlight('(* a', 0, E);
+  AssertEquals(2, Int(E));
+end;
+
+procedure TCodeEditTests.TestTypingEnterAutoIndent;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  D.TypeText('begin');
+  D.PressKey(kcEnter, []);
+  D.PressKey(kcTab, []);
+  D.TypeText('x := 1;');
+  D.PressKey(kcEnter, []);
+  D.TypeText('y := 2;');
+  AssertEquals('begin' + #10 + '  x := 1;' + #10 + '  y := 2;', FEd.Text);
+  AssertEquals('three lines', 3, FEd.LineCount());
+  AssertEquals(2, FEd.Caret.Line);
+  AssertEquals(9, FEd.Caret.Col);
+end;
+
+procedure TCodeEditTests.TestBackspaceJoinsLines;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'ab' + #10 + 'cd';
+  FEd.SetCaret(1, 0);
+  D.PressKey(kcBackspace, []);
+  AssertEquals('abcd', FEd.Text);
+  AssertEquals(0, FEd.Caret.Line);
+  AssertEquals(2, FEd.Caret.Col);
+  D.PressKey(kcDelete, []);
+  AssertEquals('abd', FEd.Text);
+end;
+
+procedure TCodeEditTests.TestNavigation;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  FEd.SetCaret(6, 4);
+  D.PressKey(kcHome, []);
+  AssertEquals('smart home: first non-blank', 2, FEd.Caret.Col);
+  D.PressKey(kcHome, []);
+  AssertEquals('then column 0', 0, FEd.Caret.Col);
+  D.PressKey(kcEnd, []);
+  D.PressKey(kcDown, []);
+  AssertEquals('down to the short last line', 7, FEd.Caret.Line);
+  AssertEquals(4, FEd.Caret.Col);
+  D.PressKey(kcUp, []);
+  AssertEquals('column restored', Length(FEd.Line(6)), FEd.Caret.Col);
+  D.PressKey(kcRight, []);
+  AssertEquals('right wraps to the next line', 7, FEd.Caret.Line);
+  AssertEquals(0, FEd.Caret.Col);
+  D.PressKey(kcHome, [mdControl]);
+  D.PressKey(kcRight, [mdControl]);
+  AssertEquals('word right', 4, FEd.Caret.Col);
+end;
+
+procedure TCodeEditTests.TestSelectionCopyPaste;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'one' + #10 + 'two' + #10 + 'three';
+  FEd.SetCaret(0, 1);
+  D.PressKey(kcDown, [mdShift]);
+  AssertEquals('ne' + #10 + 't', FEd.SelectedText());
+  D.PressChar('c', [mdControl]);
+  AssertEquals('ne' + #10 + 't', FPlatform.Clipboard(ckStandard).GetText());
+  D.PressKey(kcEnd, [mdControl]);
+  D.PressChar('v', [mdControl]);
+  AssertEquals('one' + #10 + 'two' + #10 + 'threene' + #10 + 't', FEd.Text);
+  D.PressChar('a', [mdControl]);
+  D.PressChar('x', [mdControl]);
+  AssertEquals('', FEd.Text);
+  AssertEquals(1, FEd.LineCount());
+end;
+
+procedure TCodeEditTests.TestUndoRedo;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  D.TypeText('a');
+  D.TypeText('b');
+  D.PressKey(kcEnter, []);
+  D.TypeText('c');
+  AssertEquals('ab' + #10 + 'c', FEd.Text);
+  D.PressChar('z', [mdControl]);
+  AssertEquals('ab' + #10, FEd.Text);
+  D.PressChar('z', [mdControl]);
+  AssertEquals('ab', FEd.Text);
+  D.PressChar('z', [mdControl]);
+  AssertEquals('typing coalesced', '', FEd.Text);
+  D.PressChar('y', [mdControl]);
+  D.PressChar('y', [mdControl]);
+  AssertEquals('ab' + #10, FEd.Text);
+end;
+
+procedure TCodeEditTests.TestLargeFileScrolls;
+var
+  D: TTestDriver;
+  S: string;
+  I: Int;
+begin
+  D := NewDriver();
+  S := '';
+  for I := 1 to 5000 do
+    S := S + 'line ' + IntToStr(I) + #10;
+  FEd.Text := S;
+  AssertEquals(5001, FEd.LineCount());
+  D.PressKey(kcEnd, [mdControl]);
+  AssertTrue('scrolled to the end', FEd.ScrollOffset.Y > 5000 * 15);
+  D.Scroll(PointF(200, 100), -1.0e9);
+  AssertEquals(Float64(0), Float64(FEd.ScrollOffset.Y), 0);
+  D.RunFrames(1);
+  AssertTrue('description has the caret', Pos('line 5001', D.Find(srMultiLineText, 'Source').Description) >= 0);
+end;
+
+function Lines(N: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 1 to N do
+    Result := Result + 'line ' + IntToStr(I) + #10;
+end;
+
+{ Jumping to a search hit or a declaration puts its line in the middle of
+  the view, as IntelliJ does. }
+procedure TCodeEditTests.TestCentreCaret;
+var
+  D: TTestDriver;
+  T1, T2, LH, H: Float32;
+begin
+  D := NewDriver();
+  FEd.Text := Lines(1000);
+  FEd.SetCaret(501, 0);
+  FEd.CentreCaret();
+  T2 := FEd.ScrollOffset.Y;
+  FEd.SetCaret(500, 0);
+  FEd.CentreCaret();
+  T1 := FEd.ScrollOffset.Y;
+  LH := T2 - T1;
+  H := FEd.Bounds.Height;
+  AssertTrue('one line apart', LH > 5);
+  AssertTrue('line 500 in the middle', Abs(T1 + H / 2 - (500 * LH + LH / 2)) <= LH);
+end;
+
+{ An editor opened at a line has no size yet; the centring waits for the
+  first layout. }
+procedure TCodeEditTests.TestCentreCaretBeforeLayout;
+var
+  E: TCodeEditor;
+  W: TWindow;
+  D: TTestDriver;
+begin
+  NewDriver();
+  W := TWindow.Create(FApp, 'Late', 400, 300);
+  E := TCodeEditor.Create(nil);
+  E.Text := Lines(1000);
+  E.SetCaret(700, 0);
+  E.CentreCaret();
+  W.SetRoot(E);
+  D := TTestDriver.Create(W, FPlatform);
+  D.Show();
+  D.RunFrames(1);
+  AssertTrue('scrolled after layout', E.ScrollOffset.Y > 600 * 15);
+end;
+
+procedure TCodeEditTests.TestSetSelection;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'procedure Foo;' + #10 + 'begin end;';
+  FEd.SetSelection(CodePos(0, 10), CodePos(0, 13));
+  AssertEquals('Foo', FEd.SelectedText());
+  AssertTrue(FEd.Caret = CodePos(0, 13));
+  AssertTrue(FEd.Anchor = CodePos(0, 10));
+end;
+
+procedure TCodeEditTests.TestMarks;
+var
+  D: TTestDriver;
+  M: TCodeMarks;
+begin
+  D := NewDriver();
+  FEd.Text := 'a b a' + #10 + 'a';
+  AssertEquals(0, FEd.MarkCount());
+  SetLength(M, 3);
+  M[0] := CodeMark(1, 0, 1);
+  M[1] := CodeMark(0, 0, 1);
+  M[2] := CodeMark(0, 4, 1);
+  FEd.SetMarks(M);
+  AssertEquals(3, FEd.MarkCount());
+  { Kept in document order whatever order they arrive in. }
+  AssertEquals(0, FEd.Mark(0).Line);
+  AssertEquals(4, FEd.Mark(1).Col);
+  AssertEquals(1, FEd.Mark(2).Line);
+  FEd.ClearMarks();
+  AssertEquals(0, FEd.MarkCount());
+end;
+
+procedure TCodeEditTests.TestReplaceSelectionUndoes;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'one two';
+  FEd.SetSelection(CodePos(0, 4), CodePos(0, 7));
+  FEd.ReplaceSelection('three');
+  AssertEquals('one three', FEd.Text);
+  AssertTrue(FEd.Caret = CodePos(0, 9));
+  FEd.SelectAll();
+  FEd.ReplaceSelection('x');
+  AssertEquals('x', FEd.Text);
+  FEd.Undo();
+  AssertEquals('one three', FEd.Text);
+  FEd.Undo();
+  AssertEquals('one two', FEd.Text);
+end;
+
+procedure TCodeEditTests.TestDecorations;
+var
+  D: TTestDriver;
+  A: TLineDecorations;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(A, 2);
+  A[0] := LineDecoration(4, ggArrow, TColor.FromHex('#3574f0'), TColor.FromHex('#3574f0').WithAlpha(40));
+  A[1] := LineDecoration(1, ggDot, TColor.FromHex('#db3b4b'), TColor.FromHex('#00000000'));
+  FEd.SetDecorations(A);
+  AssertEquals(2, FEd.DecorationCount());
+  AssertEquals('kept in line order', 1, FEd.Decoration(0).Line);
+  FEd.ClearDecorations();
+  AssertEquals(0, FEd.DecorationCount());
+end;
+
+procedure TCodeEditTests.TestGutterClick;
+var
+  D: TTestDriver;
+  Clicked: Int;
+  Origin: TPointF;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  FEd.SetCaret(0, 3);
+  D.RunFrames(1);
+  Clicked := -1;
+  FEd.GutterClicked.Connect(procedure (ALine: Int) begin Clicked := ALine; end);
+  Origin := FEd.WindowOrigin();
+  { The third line, at the gutter's left edge. }
+  D.ClickAt(PointF(Origin.X + 4, Origin.Y + FEd.LineHeight() * 2.5));
+  AssertEquals(2, Clicked);
+  AssertTrue('the caret stays', FEd.Caret = CodePos(0, 3));
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorDecorations;
+var
+  D: TTestDriver;
+  A: TLineDecorations;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(A, 3);
+  A[0] := LineDecoration(1, ggDot, TColor.FromHex('#db3b4b'), TColor.FromHex('#00000000'));
+  A[1] := LineDecoration(5, ggDot, TColor.FromHex('#db3b4b'), TColor.FromHex('#00000000'));
+  A[2] := LineDecoration(5, ggArrow, TColor.FromHex('#3574f0'), TColor.FromHex('#3574f0').WithAlpha(48));
+  FEd.SetDecorations(A);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-decorations', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+procedure TCodeEditTests.TestProblems;
+var
+  D: TTestDriver;
+  P: TCodeProblems;
+  Msg: string;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(P, 2);
+  P[0] := CodeProblem(6, 2, 7, TColor.FromHex('#db3b4b'), 'Undeclared identifier ''WriteLn''');
+  P[1] := CodeProblem(0, 5, 4, TColor.FromHex('#e66d17'), 'unit name differs');
+  FEd.SetProblems(P);
+  AssertEquals(2, FEd.ProblemCount());
+  AssertEquals('kept in order', 0, FEd.Problem(0).Line);
+  AssertTrue(FEd.ProblemAt(CodePos(6, 4), Msg));
+  AssertEquals('Undeclared identifier ''WriteLn''', Msg);
+  AssertFalse('past its end', FEd.ProblemAt(CodePos(6, 10), Msg));
+  FEd.ClearProblems();
+  AssertEquals(0, FEd.ProblemCount());
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorProblems;
+var
+  D: TTestDriver;
+  P: TCodeProblems;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(P, 2);
+  P[0] := CodeProblem(6, 2, 7, TColor.FromHex('#db3b4b'), 'error');
+  P[1] := CodeProblem(4, 10, 5, TColor.FromHex('#e66d17'), 'warning');
+  FEd.SetProblems(P);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-problems', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorMarks;
+var
+  D: TTestDriver;
+  M: TCodeMarks;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(M, 2);
+  M[0] := CodeMark(0, 5, 4);
+  M[1] := CodeMark(4, 10, 5);
+  FEd.SetMarks(M);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-marks', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditor;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  FEd.SetCaret(4, 10);
+  D.PressKey(kcRight, [mdShift, mdControl]);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+function NumberedLines(ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 1 to ACount do
+    Result := Result + 'line ' + IntToStr(I) + #10;
+end;
+
+procedure TCodeEditTests.TestScrollBarDrag;
+var
+  D: TTestDriver;
+  MaxY: Float32;
+begin
+  D := NewDriver();
+  FEd.Text := NumberedLines(200);
+  FEd.SetCaret(0, 0);
+  D.RunFrames(1);
+  { A press in the bar track below the thumb jumps there; it scrolls and
+    leaves the caret alone. }
+  D.ClickAt(PointF(475, 200));
+  AssertTrue('track click scrolls', FEd.ScrollOffset.Y > 0);
+  AssertEquals('caret line kept', 0, FEd.Caret.Line);
+  AssertEquals('caret column kept', 0, FEd.Caret.Col);
+  { Dragging the thumb to the bottom reaches the end; back to the top
+    returns to the start. }
+  D.Drag(PointF(475, 100), PointF(475, 1000));
+  MaxY := FEd.ScrollOffset.Y;
+  D.Scroll(PointF(200, 100), 1.0e9);
+  AssertEquals('drag reaches the end', Float64(FEd.ScrollOffset.Y), Float64(MaxY), 0.5);
+  D.Drag(PointF(475, 210), PointF(475, -1000));
+  AssertEquals('drag back to the top', Float64(0), Float64(FEd.ScrollOffset.Y), 0);
+  AssertEquals('caret still kept', 0, FEd.Caret.Line);
+end;
+
+procedure TCodeEditTests.TestScrollBarHiddenWhenTextFits;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  FEd.SetCaret(0, 0);
+  D.RunFrames(1);
+  { No bar: a click at the right edge places the caret as usual. }
+  D.ClickAt(PointF(475, 5));
+  AssertEquals(0, FEd.Caret.Line);
+  AssertEquals(Length(FEd.Line(0)), FEd.Caret.Col);
+end;
+
+procedure TCodeEditTests.TestHorizontalScrollBarDrag;
+var
+  D: TTestDriver;
+  Long: string;
+  I: Int;
+  MaxX: Float32;
+begin
+  D := NewDriver();
+  Long := 'begin';
+  for I := 1 to 60 do
+    Long := Long + ' word' + IntToStr(I);
+  FEd.Text := 'short' + #10 + Long + #10 + 'end.';
+  FEd.SetCaret(0, 0);
+  D.RunFrames(1);
+  { A press in the bottom track, right of the thumb, scrolls sideways and
+    leaves the caret alone. }
+  D.ClickAt(PointF(440, 215));
+  AssertTrue('track click scrolls', FEd.ScrollOffset.X > 0);
+  AssertEquals('caret line kept', 0, FEd.Caret.Line);
+  AssertEquals('caret column kept', 0, FEd.Caret.Col);
+  { Dragging far right stops where the end of the longest line shows, the
+    same offset End on that line scrolls to. }
+  D.Drag(PointF(440, 215), PointF(5000, 215));
+  MaxX := FEd.ScrollOffset.X;
+  AssertTrue('drag scrolls right', MaxX > 0);
+  FEd.SetCaret(1, 0);
+  D.PressKey(kcEnd, []);
+  AssertEquals('clamped to the longest line', Float64(MaxX), Float64(FEd.ScrollOffset.X), 0.5);
+  D.Drag(PointF(440, 215), PointF(-5000, 215));
+  AssertEquals('drag back to the left', Float64(0), Float64(FEd.ScrollOffset.X), 0);
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorScrollBar;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := NumberedLines(17) + 'line 18 is long enough to need the horizontal scroll bar as well'
+    + #10 + NumberedLines(42);
+  FEd.SetCaret(0, 0);
+  D.Scroll(PointF(200, 100), 300);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-scrollbar', Msg);
+  AssertTrue(Msg, Ok);
+end;
+procedure TCodeEditTests.TestTwoViewsShareADocument;
+var
+  D: TTestDriver;
+  Other: TCodeEditor;
+  Changes: Int;
+begin
+  D := NewDriver();
+  FEd.Text := 'one' + #10 + 'two';
+  Other := TCodeEditor.Create(nil);
+  Changes := 0;
+  Other.TextChanged.Connect(procedure () begin Changes := Changes + 1; end);
+  Other.Document := FEd.Document;
+  AssertEquals('one' + #10 + 'two', Other.Text);
+  FEd.SetCaret(1, 3);
+  D.TypeText('!');
+  AssertEquals('two!', Other.Line(1));
+  AssertTrue('the other view hears of it', Changes > 0);
+end;
+
+procedure TCodeEditTests.TestOtherViewsCaretFollowsEdits;
+var
+  D: TTestDriver;
+  Other: TCodeEditor;
+begin
+  D := NewDriver();
+  FEd.Text := 'alpha' + #10 + 'beta' + #10 + 'gamma';
+  Other := TCodeEditor.Create(nil);
+  Other.Document := FEd.Document;
+  Other.SetCaret(2, 3);
+  { Two lines inserted above: the other caret moves down with its text. }
+  FEd.SetCaret(0, 0);
+  FEd.InsertText('x' + #10 + 'y' + #10);
+  AssertTrue('moved with the text', Other.Caret = CodePos(4, 3));
+  { Text inserted before it on its own line shifts its column. }
+  FEd.SetCaret(4, 0);
+  FEd.InsertText('>>');
+  AssertTrue(Other.Caret = CodePos(4, 5));
+  { Its line deleted around it: it lands where the deletion was. }
+  FEd.SetSelection(CodePos(3, 4), CodePos(4, 7));
+  FEd.ReplaceSelection('');
+  AssertTrue(Other.Caret = CodePos(3, 4));
+end;
+
+procedure TCodeEditTests.TestUndoInEitherView;
+var
+  D: TTestDriver;
+  Other: TCodeEditor;
+begin
+  D := NewDriver();
+  FEd.Text := 'abc';
+  Other := TCodeEditor.Create(nil);
+  Other.Document := FEd.Document;
+  FEd.SetCaret(0, 3);
+  FEd.ReplaceSelection('d');
+  Other.Undo();
+  AssertEquals('one history, shared', 'abc', FEd.Text);
+  FEd.Redo();
+  AssertEquals('abcd', Other.Text);
+end;
+
+procedure TCodeEditTests.TestPairMarks;
+var
+  D: TTestDriver;
+  M: TCodeMarks;
+begin
+  D := NewDriver();
+  FEd.Text := 'begin' + #10 + '  X;' + #10 + 'end;';
+  SetLength(M, 2);
+  M[0] := CodeMark(2, 0, 3);
+  M[1] := CodeMark(0, 0, 5);
+  FEd.SetPairMarks(M);
+  AssertEquals(2, FEd.PairMarkCount());
+  AssertEquals('kept in order', 0, FEd.PairMark(0).Line);
+  AssertEquals('apart from the search marks', 0, FEd.MarkCount());
+  D.RunFrames(1);
+  FEd.SetPairMarks(nil);
+  AssertEquals(0, FEd.PairMarkCount());
+end;
+
+{ A pair is drawn in a grey one step darker than the current line, with
+  an outline, so it cannot be taken for selected text. }
+procedure TCodeEditTests.TestPairMarksLookUnlikeTheSelection;
+var
+  D: TTestDriver;
+  M: TCodeMarks;
+  B: TRectF;
+  Shot: TPixelBuffer;
+  X, Y, Fill, Sel: Int;
+  C, Want, Selection: string;
+begin
+  D := NewDriver();
+  { The pair covers spaces, so no glyph ink falls in it. }
+  FEd.Text := 'x' + #10 + '        x';
+  SetLength(M, 1);
+  M[0] := CodeMark(1, 0, 6);
+  FEd.SetPairMarks(M);
+  D.RunFrames(1);
+  B := FEd.WindowBounds();
+  Shot := D.Screenshot();
+  Y := Trunc(B.Top + FEd.LineHeight() * 1.5);
+  Want := FEd.Theme().Color(crControlPressed).ToHex();
+  Selection := FEd.Theme().Color(crSelection).ToHex();
+  Fill := 0;
+  Sel := 0;
+  for X := Trunc(B.Left) to Trunc(B.Right()) - 1 do
+  begin
+    C := Shot.GetColor(X, Y).ToHex();
+    if C = Want then
+      Fill := Fill + 1;
+    if C = Selection then
+      Sel := Sel + 1;
+  end;
+  AssertTrue('the pair is filled with the pressed-control grey', Fill > 10);
+  AssertEquals('nothing looks selected', 0, Sel);
+end;
+
+{ The uses of the symbol at the caret: a third set, apart from the search
+  and pair marks, painted behind the text. }
+procedure TCodeEditTests.TestUsageMarks;
+var
+  D: TTestDriver;
+  M: TCodeMarks;
+  B: TRectF;
+  Shot: TPixelBuffer;
+  Y, XIn, XOut: Int;
+begin
+  D := NewDriver();
+  FEd.Text := 'x' + #10 + '        x';
+  SetLength(M, 2);
+  M[0] := CodeMark(1, 0, 6);
+  M[1] := CodeMark(0, 0, 1);
+  FEd.SetUsageMarks(M);
+  AssertEquals(2, FEd.UsageMarkCount());
+  AssertEquals('kept in order', 0, FEd.UsageMark(0).Line);
+  AssertEquals('apart from the search marks', 0, FEd.MarkCount());
+  AssertEquals('and the pair marks', 0, FEd.PairMarkCount());
+  D.RunFrames(1);
+  B := FEd.WindowBounds();
+  Shot := D.Screenshot();
+  Y := Trunc(B.Top + FEd.LineHeight() * 1.5);
+  XIn := Trunc(B.Left + FEd.PointOf(CodePos(1, 3)).X);
+  XOut := Trunc(B.Left + FEd.PointOf(CodePos(1, 7)).X) + 2;
+  AssertTrue('painted behind the spaces',
+    Shot.GetColor(XIn, Y).ToHex() <> Shot.GetColor(XOut, Y).ToHex());
+  FEd.SetUsageMarks(nil);
+  AssertEquals(0, FEd.UsageMarkCount());
+end;
+
+{ Problems are marked on a stripe at the right edge, by line, over the
+  whole document; clicking a mark goes to its problem. }
+procedure TCodeEditTests.TestErrorStripe;
+var
+  D: TTestDriver;
+  Text: string;
+  I, Y, X, Found: Int;
+  P: TCodeProblems;
+  B: TRectF;
+  Shot: TPixelBuffer;
+  Red: string;
+begin
+  D := NewDriver();
+  Text := 'line 0';
+  for I := 1 to 199 do
+    Text := Text + #10 + 'line ' + IntToStr(I);
+  FEd.Text := Text;
+  FEd.SetCaret(0, 0);
+  SetLength(P, 1);
+  P[0] := CodeProblem(150, 2, 3, TColor.FromHex('#ff0000'), 'Expected ;');
+  FEd.SetProblems(P);
+  D.RunFrames(1);
+  B := FEd.WindowBounds();
+  Shot := D.Screenshot();
+  Red := TColor.FromHex('#ff0000').ToHex();
+  X := Trunc(B.Right()) - 5;
+  Found := -1;
+  for Y := Trunc(B.Top) to Trunc(B.Bottom()) - 1 do
+    if (Found < 0) and (Shot.GetColor(X, Y).ToHex() = Red) then
+      Found := Y;
+  AssertTrue('a mark on the stripe', Found >= 0);
+  AssertTrue('three quarters of the way down: ' + IntToStr(Found),
+    Abs(Found - (B.Top + B.Height * 0.75)) < 12);
+  AssertEquals('the mark is found there', 0, FEd.StripeMarkAt(PointF(X - B.Left, Found + 1 - B.Top)));
+  AssertEquals('and not elsewhere', -1, FEd.StripeMarkAt(PointF(X - B.Left, B.Height / 4)));
+  D.ClickAt(PointF(X, Found + 1));
+  AssertEquals('a click goes to the problem', 150, FEd.Caret.Line);
+  AssertEquals(2, FEd.Caret.Col);
+end;
+
+{ The window point a little inside the text at APos. }
+function TextPoint(AEd: TCodeEditor; ALine, ACol: Int): TPointF;
+var
+  P, O: TPointF;
+begin
+  P := AEd.PointOf(CodePos(ALine, ACol));
+  O := AEd.WindowOrigin();
+  Result := PointF(O.X + P.X + 2, O.Y + P.Y + AEd.LineHeight() / 2);
+end;
+
+{ The owner answers for a word under the pointer (a debugger's value);
+  its tooltip stays over the word and goes when the pointer leaves it. }
+procedure TCodeEditTests.TestHoverText;
+var
+  D: TTestDriver;
+  Asked: string;
+begin
+  D := NewDriver();
+  FEd.Text := 'X := Count + 1;';
+  Asked := '';
+  FEd.HoverText := function (const APos: TCodePos; out AFrom, ATo: Int): string
+    begin
+      Result := '';
+      AFrom := APos.Col;
+      ATo := APos.Col;
+      Asked := Asked + IntToStr(APos.Col) + ';';
+      if (APos.Col >= 5) and (APos.Col < 10) then
+      begin
+        AFrom := 5;
+        ATo := 10;
+        Result := 'Count = 3';
+      end;
+    end;
+  D.RunFrames(1);
+  D.MoveTo(TextPoint(FEd, 0, 6));
+  D.AdvanceTime(700);
+  AssertTrue('shown', D.Window.CurrentTooltip() <> nil);
+  AssertEquals('Count = 3', D.Window.CurrentTooltip().Text());
+  D.MoveTo(TextPoint(FEd, 0, 8));
+  AssertTrue('kept over the same word', D.Window.CurrentTooltip() <> nil);
+  D.MoveTo(TextPoint(FEd, 0, 13));
+  AssertTrue('gone over another', D.Window.CurrentTooltip() = nil);
+  D.AdvanceTime(700);
+  AssertTrue('which has none', D.Window.CurrentTooltip() = nil);
+  AssertTrue('the owner was asked there', Pos('13;', Asked) >= 0);
+end;
+
+{ A problem's message over its range and over its mark on the stripe. }
+procedure TCodeEditTests.TestProblemTooltips;
+var
+  D: TTestDriver;
+  P: TCodeProblems;
+  B: TRectF;
+  Y: Float32;
+begin
+  D := NewDriver();
+  FEd.Text := 'X := ;' + #10 + 'Y := 2;';
+  SetLength(P, 1);
+  P[0] := CodeProblem(0, 5, 1, TColor.FromHex('#ff0000'), 'Expression expected');
+  FEd.SetProblems(P);
+  D.RunFrames(1);
+  D.MoveTo(TextPoint(FEd, 0, 5));
+  D.AdvanceTime(700);
+  AssertTrue('over the problem', D.Window.CurrentTooltip() <> nil);
+  AssertEquals('Expression expected', D.Window.CurrentTooltip().Text());
+  D.MoveTo(TextPoint(FEd, 1, 1));
+  D.AdvanceTime(700);
+  AssertTrue('none elsewhere', D.Window.CurrentTooltip() = nil);
+  B := FEd.WindowBounds();
+  Y := -1;
+  while (Y < B.Height) and (FEd.StripeMarkAt(PointF(B.Width - 5, Y)) < 0) do
+    Y := Y + 1;
+  AssertTrue('a mark', Y < B.Height);
+  D.MoveTo(PointF(B.Right() - 5, B.Top + Y + 1));
+  D.AdvanceTime(700);
+  AssertTrue('over the stripe mark', D.Window.CurrentTooltip() <> nil);
+  AssertEquals('Expression expected', D.Window.CurrentTooltip().Text());
+end;
+
+{ A note after a line's text (a debugger's inline values); editing the
+  text drops them. }
+procedure TCodeEditTests.TestLineNotes;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'I := 3;' + #10 + 'J := I * 2;';
+  FEd.SetLineNote(1, 'I = 3, J = 6');
+  AssertEquals('I = 3, J = 6', FEd.LineNote(1));
+  AssertEquals('', FEd.LineNote(0));
+  AssertEquals(1, FEd.LineNoteCount());
+  FEd.SetLineNote(1, '');
+  AssertEquals('an empty note removes it', 0, FEd.LineNoteCount());
+  FEd.SetLineNote(0, 'I = 3');
+  D.TypeText('x');
+  AssertEquals('an edit drops them', 0, FEd.LineNoteCount());
+  FEd.SetLineNote(0, 'I = 3');
+  FEd.ClearLineNotes();
+  AssertEquals(0, FEd.LineNoteCount());
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorLineNotes;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := 'procedure Run(N: Int);' + #10 + 'var' + #10 + '  I: Int;' + #10 + 'begin' + #10 +
+    '  I := N * 2;' + #10 + '  WriteLn(I);' + #10 + 'end;';
+  FEd.SetLineNote(0, 'N = 21');
+  FEd.SetLineNote(4, 'I = 42, N = 21');
+  FEd.SetCaret(5, 2);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-line-notes', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+function Numbered(ACount: Int): string;
+var
+  I: Int;
+begin
+  Result := 'l0';
+  for I := 1 to ACount - 1 do
+    Result := Result + #10 + 'l' + IntToStr(I);
+end;
+
+function Folds(const A: array of Int): TFoldRegions;
+var
+  I: Int;
+begin
+  SetLength(Result, Length(A) div 2);
+  for I := 0 to Length(Result) - 1 do
+    Result[I] := FoldRegion(A[2 * I], A[2 * I + 1]);
+end;
+
+{ A folded region shows its first line; its other lines take no row. }
+procedure TCodeEditTests.TestFoldingRows;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := Numbered(10);
+  FEd.SetFoldRegions(Folds([2, 5, 3, 4, 7, 9]));
+  AssertEquals(3, FEd.FoldRegionCount());
+  AssertEquals('all shown', 10, FEd.RowCount());
+  FEd.SetFolded(2, True);
+  AssertEquals('lines 3 to 5 hidden', 7, FEd.RowCount());
+  AssertEquals(6, FEd.LineOfRow(3));
+  AssertEquals('a hidden line is on its fold''s row', 2, FEd.RowOfLine(4));
+  FEd.SetFolded(3, True);
+  AssertEquals('a fold inside a folded one changes nothing', 7, FEd.RowCount());
+  FEd.SetFolded(2, False);
+  AssertEquals('the inner one stays folded', 9, FEd.RowCount());
+  FEd.FoldAll(True);
+  AssertEquals('all folded', 5, FEd.RowCount());
+  FEd.FoldAll(False);
+  AssertEquals(10, FEd.RowCount());
+  AssertEquals('the innermost region holding a line', 1, FEd.FoldAt(4));
+  AssertEquals(-1, FEd.FoldAt(6));
+  D.RunFrames(1);
+end;
+
+procedure TCodeEditTests.TestFoldingCaret;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := Numbered(10);
+  FEd.SetFoldRegions(Folds([2, 5, 3, 4]));
+  FEd.SetFolded(2, True);
+  FEd.SetCaret(2, 1);
+  D.PressKey(kcDown, []);
+  AssertEquals('Down steps over the folded lines', 6, FEd.Caret.Line);
+  D.PressKey(kcUp, []);
+  AssertEquals(2, FEd.Caret.Line);
+  FEd.SetFolded(3, True);
+  FEd.SetCaret(4, 0);
+  AssertFalse('a caret in a hidden line unfolds around it', FEd.IsFolded(2));
+  AssertFalse(FEd.IsFolded(3));
+  AssertEquals(10, FEd.RowCount());
+end;
+
+procedure TCodeEditTests.TestFoldingFollowsEdits;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := Numbered(10);
+  FEd.SetFoldRegions(Folds([2, 5, 7, 9]));
+  FEd.SetFolded(2, True);
+  FEd.SetFolded(7, True);
+  FEd.SetCaret(0, 0);
+  FEd.InsertText('new' + #10);
+  AssertTrue('a line above moves the fold down', FEd.IsFolded(3));
+  AssertEquals(3, FEd.FoldRegionAt(0).StartLine);
+  AssertEquals(6, FEd.FoldRegionAt(0).EndLine);
+  AssertEquals(11 - 3 - 2, FEd.RowCount());
+  FEd.Text := 'other';
+  AssertEquals('new text: no folds', 0, FEd.FoldRegionCount());
+  AssertEquals(1, FEd.RowCount());
+end;
+
+procedure TCodeEditTests.TestFoldingGutterClick;
+var
+  D: TTestDriver;
+  B: TRectF;
+  Clicked: Int;
+begin
+  D := NewDriver();
+  FEd.Text := Numbered(10);
+  FEd.SetFoldRegions(Folds([2, 5]));
+  Clicked := -1;
+  FEd.GutterClicked.Connect(procedure (ALine: Int) begin Clicked := ALine; end);
+  D.RunFrames(1);
+  B := FEd.WindowBounds();
+  D.ClickAt(PointF(B.Left + FEd.FoldMarkerX(), B.Top + FEd.LineHeight() * 2.5));
+  AssertTrue('the marker folds', FEd.IsFolded(2));
+  AssertEquals('and is not a gutter click', -1, Clicked);
+  D.ClickAt(PointF(B.Left + FEd.FoldMarkerX(), B.Top + FEd.LineHeight() * 2.5));
+  AssertFalse('and unfolds', FEd.IsFolded(2));
+  D.ClickAt(PointF(B.Left + 4, B.Top + FEd.LineHeight() * 2.5));
+  AssertEquals('the line numbers are still a gutter click', 2, Clicked);
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorFolding;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  FEd.SetFoldRegions(Folds([2, 3, 4, 7, 5, 7]));
+  FEd.SetFolded(2, True);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-folding', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+{ TTextDocumentTests }
+
+procedure TTextDocumentTests.TestLinesAndRanges;
+var
+  Doc: TTextDocument;
+begin
+  Doc := TTextDocument.Create();
+  AssertEquals('an empty document has one empty line', 1, Doc.LineCount());
+  Doc.Text := 'one' + #13#10 + 'two' + #10 + 'three';
+  AssertEquals(3, Doc.LineCount());
+  AssertEquals('two', Doc.Line(1));
+  AssertEquals('line breaks are LF', 'one' + #10 + 'two' + #10 + 'three', Doc.Text);
+  AssertEquals('ne' + #10 + 'tw', Doc.TextRange(CodePos(0, 1), CodePos(1, 2)));
+  AssertEquals('wo', Doc.TextRange(CodePos(1, 1), CodePos(1, 3)));
+end;
+
+procedure TTextDocumentTests.TestReplaceReturnsTheEnd;
+var
+  Doc: TTextDocument;
+  E: TCodePos;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Text := 'abc' + #10 + 'def';
+  E := Doc.Replace(CodePos(0, 1), CodePos(1, 1), 'X' + #13#10 + 'Y', CodePos(0, 1), False);
+  AssertEquals('aX' + #10 + 'Yef', Doc.Text);
+  AssertTrue('after the inserted text', E = CodePos(1, 1));
+  E := Doc.Replace(CodePos(1, 3), CodePos(1, 3), '!', CodePos(1, 3), False);
+  AssertTrue(E = CodePos(1, 4));
+end;
+
+procedure TTextDocumentTests.TestUndoRedoAndVersions;
+var
+  Doc: TTextDocument;
+  C: TCodePos;
+  V: Int64;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Text := 'one two';
+  V := Doc.Version;
+  Doc.Replace(CodePos(0, 4), CodePos(0, 7), 'three', CodePos(0, 7), False);
+  AssertTrue('an edit is a new version', Doc.Version > V);
+  AssertTrue(Doc.CanUndo());
+  AssertTrue(Doc.Undo(C));
+  AssertEquals('one two', Doc.Text);
+  AssertTrue('the caret before the edit', C = CodePos(0, 7));
+  AssertTrue(Doc.CanRedo());
+  AssertTrue(Doc.Redo(C));
+  AssertEquals('one three', Doc.Text);
+  AssertTrue('the caret after it', C = CodePos(0, 9));
+  AssertFalse(Doc.Redo(C));
+  Doc.Undo(C);
+  Doc.Replace(CodePos(0, 0), CodePos(0, 0), '>', CodePos(0, 0), False);
+  AssertFalse('a new edit ends the redo history', Doc.CanRedo());
+end;
+
+procedure TTextDocumentTests.TestMergedTyping;
+var
+  Doc: TTextDocument;
+  C: TCodePos;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Replace(CodePos(0, 0), CodePos(0, 0), 'a', CodePos(0, 0), True);
+  Doc.Replace(CodePos(0, 1), CodePos(0, 1), 'b', CodePos(0, 1), True);
+  Doc.Replace(CodePos(0, 2), CodePos(0, 2), 'c', CodePos(0, 2), True);
+  Doc.Undo(C);
+  AssertEquals('typing undoes at once', '', Doc.Text);
+  Doc.Redo(C);
+  Doc.Replace(CodePos(0, 3), CodePos(0, 3), 'd', CodePos(0, 3), True);
+  Doc.BreakMerge();
+  Doc.Replace(CodePos(0, 4), CodePos(0, 4), 'e', CodePos(0, 4), True);
+  Doc.Undo(C);
+  AssertEquals('a break starts a new step', 'abcd', Doc.Text);
+end;
+
+procedure TTextDocumentTests.TestGroup;
+var
+  Doc: TTextDocument;
+  C: TCodePos;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Text := 'a b a';
+  Doc.BeginGroup();
+  Doc.Replace(CodePos(0, 4), CodePos(0, 5), 'x', CodePos(0, 0), False);
+  Doc.Replace(CodePos(0, 0), CodePos(0, 1), 'x', CodePos(0, 0), False);
+  Doc.EndGroup();
+  AssertEquals('x b x', Doc.Text);
+  Doc.Undo(C);
+  AssertEquals('one step', 'a b a', Doc.Text);
+end;
+
+procedure TTextDocumentTests.TestChangeRanges;
+var
+  Doc: TTextDocument;
+  Log: string;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Text := 'one' + #10 + 'two' + #10 + 'three';
+  Log := '';
+  Doc.Changed.Connect(procedure (C: TTextChange)
+    begin
+      Log := Log + IntToStr(C.Start.Line) + ':' + IntToStr(C.Start.Col) + '-' +
+        IntToStr(C.OldEnd.Line) + ':' + IntToStr(C.OldEnd.Col) + '>' +
+        IntToStr(C.NewEnd.Line) + ':' + IntToStr(C.NewEnd.Col) + ';';
+    end);
+  Doc.Replace(CodePos(1, 1), CodePos(2, 2), 'X' + #10 + 'Y' + #10 + 'Z', CodePos(0, 0), False);
+  AssertEquals('1:1-2:2>3:1;', Log);
+end;
+
+procedure TTextDocumentTests.TestSetTextClearsHistory;
+var
+  Doc: TTextDocument;
+begin
+  Doc := TTextDocument.Create();
+  Doc.Replace(CodePos(0, 0), CodePos(0, 0), 'a', CodePos(0, 0), False);
+  Doc.Text := 'b';
+  AssertFalse(Doc.CanUndo());
+end;
+
+
+initialization
+  RegisterTest(TCodeEditTests);
+  RegisterTest(TTextDocumentTests);
+
+end.

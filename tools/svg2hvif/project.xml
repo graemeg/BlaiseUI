@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project>
-  <name>cui-svg2hvif</name>
+  <name>bui-svg2hvif</name>
 
   <!-- Converts SVG icons to HVIF (docs/rendering-design.adoc).  An offline
        tool: it may use the stdlib's XML parser and is not linked into

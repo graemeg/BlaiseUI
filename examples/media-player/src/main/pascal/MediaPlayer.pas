@@ -1,5 +1,5 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
@@ -17,21 +17,21 @@
   (docs/rendering-design.adoc, M10).
 
   It opens a window on the native backend.  With no display, or with
-  CUI_BACKEND=headless, it runs headless instead: it plays two and a half
+  BUI_BACKEND=headless, it runs headless instead: it plays two and a half
   seconds and writes media-player.png. }
 
 program MediaPlayer;
 
 uses
   SysUtils,
-  cui.core.geometry, cui.core.colour, cui.core.pixels, cui.core.signals,
-  cui.graphics.png,
-  cui.platform, cui.platform.events, cui.platform.headless,
-  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.command, cui.toolkit.widget,
-  cui.toolkit.layouts, cui.toolkit.testing,
-  cui.widgets.basic, cui.widgets.media,
-  cui.toolkit.atspi, cui.toolkit.nsaccessibility, cui.toolkit.metal,
-  cui.platform.native;
+  bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.signals,
+  bui.graphics.png,
+  bui.platform, bui.platform.events, bui.platform.headless,
+  bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command, bui.toolkit.widget,
+  bui.toolkit.layouts, bui.toolkit.testing,
+  bui.widgets.basic, bui.widgets.media,
+  bui.toolkit.atspi, bui.toolkit.nsaccessibility, bui.toolkit.metal,
+  bui.platform.native;
 
 const
   FrameRate = 24;
@@ -196,7 +196,7 @@ var
   RewindButton: TButton;
   I: Int;
 begin
-  inherited Create(AApp, 'Media Player — Blaise Canvas UI', 720, 520);
+  inherited Create(AApp, 'Media Player — BlaiseUI', 720, 520);
   FApplication := AApp;
   FClip := TGeneratedClip.Create();
 

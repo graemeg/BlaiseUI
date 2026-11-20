@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 #
-# Blaise Canvas UI
+# BlaiseUI
 # Copyright (c) 2026 Graeme Geldenhuys
 # SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 #
-# Generate core/src/main/pascal/cui.core.unicodedata.pas from the Unicode
+# Generate core/src/main/pascal/bui.core.unicodedata.pas from the Unicode
 # Character Database files in data/unicode.  A development-time tool: the
 # generated unit is committed, so building the toolkit needs no Python.
 #
@@ -19,7 +19,7 @@ import re
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), '..'))
 DATA = os.path.join(ROOT, 'data', 'unicode')
-OUT = os.path.join(ROOT, 'core', 'src', 'main', 'pascal', 'cui.core.unicodedata.pas')
+OUT = os.path.join(ROOT, 'core', 'src', 'main', 'pascal', 'bui.core.unicodedata.pas')
 
 MAXCP = 0x10FFFF
 
@@ -189,7 +189,7 @@ def main():
 
     L = []
     L.append('{')
-    L.append('  Blaise Canvas UI')
+    L.append('  BlaiseUI')
     L.append('  Copyright (c) 2026 Graeme Geldenhuys')
     L.append('  SPDX-License-Identifier: Apache-2.0 WITH Swift-exception')
     L.append('  Licensed under the Apache License v2.0 with Runtime Library Exception.')
@@ -203,7 +203,7 @@ def main():
     L.append('  Character properties used by text segmentation and bidi: range tables')
     L.append('  searched in O(log n).  Written to move to the Blaise stdlib later (D23). }')
     L.append('')
-    L.append('unit cui.core.unicodedata;')
+    L.append('unit bui.core.unicodedata;')
     L.append('')
     L.append('interface')
     L.append('')

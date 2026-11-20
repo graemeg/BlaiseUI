@@ -22,14 +22,14 @@ stack the toolkit owns end to end, and states plainly where it stops.
 
 ----
  font discovery  ->  font parsing  ->  itemisation  ->  shaping
-       (cui.text.fonts)    (cui.text.opentype)   (bidi, script, fallback)
+       (bui.text.fonts)    (bui.text.opentype)   (bidi, script, fallback)
                                                           |
  editing & IME  <-  text layout  <-  line breaking  <-----+
- (cui.toolkit)      (cui.text.layout)
+ (bui.toolkit)      (bui.text.layout)
                          |
                          v
             glyph rasterisation + atlas  ->  canvas (DrawGlyphRun)
-                 (cui.text.raster)
+                 (bui.text.raster)
 ----
 
 == Decisions
@@ -135,7 +135,7 @@ Fallback results are cached per (primary font, script).
 
 == Font parsing
 
-`cui.text.opentype` reads the tables below.  Every read is bounds-checked;
+`bui.text.opentype` reads the tables below.  Every read is bounds-checked;
 a malformed font fails to load with an exception rather than reading out of
 range.  Font files are memory-mapped where the OS allows it.
 
@@ -311,7 +311,7 @@ special case.
 
 | Cocoa | `NSTextInputClient` implemented on the toolkit's view class.
 | Wayland | `zwp_text_input_v3`.
-| X11 | The IBus D-Bus interface directly (`cui.platform.ibus`), which
+| X11 | The IBus D-Bus interface directly (`bui.platform.ibus`), which
   Fcitx 5 also offers.  XIM is not implemented (see `platform-x11.adoc`).
 | Win32 | IMM32 first; Text Services Framework later if needed.
 |===
@@ -322,20 +322,20 @@ special case.
 |===
 | Area | State
 
-| Unicode data | `cui.core.unicodedata`, generated from the Unicode 15.1
+| Unicode data | `bui.core.unicodedata`, generated from the Unicode 15.1
   UCD by `tools/gen_unicode_tables.py` (data in `data/unicode`).
-| Segmentation | `cui.core.segmentation`: grapheme clusters (UAX #29) and
+| Segmentation | `bui.core.segmentation`: grapheme clusters (UAX #29) and
   line-break opportunities (UAX #14, default rules; SA treated as AL, so
   Thai needs a dictionary breaker later).  Both pass the complete Unicode
   conformance files.
-| Bidi | `cui.core.bidi`: UAX #9 in full (explicit levels, isolates,
+| Bidi | `bui.core.bidi`: UAX #9 in full (explicit levels, isolates,
   bracket pairs, L1/L2); passes all 91,707 cases of BidiCharacterTest.
-| Fonts | TrueType and CFF outlines (`cui.text.cff`, CID-keyed fonts
+| Fonts | TrueType and CFF outlines (`bui.text.cff`, CID-keyed fonts
   included; CFF2 not yet).  No font catalogue yet: fallback faces are
   registered with `AddFallbackFace`.
 | Shaping | The basic shaper applies GSUB `ccmp`, `rlig` and `liga`
   (single, multiple, ligature, chaining-context format 3) and GPOS kerning
-  and mark attachment (`cui.text.otlayout`).  No script or language
+  and mark attachment (`bui.text.otlayout`).  No script or language
   selection; Arabic joining and Indic reordering need the HarfBuzz plug-in
   (D20).
 | Layout | `TParagraphLayout`: hard paragraphs, bidi runs, font fallback,

@@ -19,7 +19,7 @@ drawing API widgets use, the display list between widgets and renderers, how
 damaged regions are tracked, the software rasteriser and compositor, images
 and their codecs, and the shape of the later GPU renderer.
 
-Everything here lives in `+cui.graphics.*+` and depends only on `cui.core`.
+Everything here lives in `+bui.graphics.*+` and depends only on `bui.core`.
 Text rasterisation uses the same rasteriser but is specified in
 link:text-design.adoc[Text].
 
@@ -108,8 +108,8 @@ window is open (for example when it moves to another monitor).
 
 == Core value types
 
-These are records with methods and operators, in `cui.core.geometry` and
-`cui.core.colour`.
+These are records with methods and operators, in `bui.core.geometry` and
+`bui.core.colour`.
 
 [cols="1,3", options="header"]
 |===
@@ -538,7 +538,7 @@ All decoders are written in Blaise, bounds-checked on every read, and fuzzed
 | Format | Milestone | Notes
 
 | PNG | M1 | Decode and encode.  Needs DEFLATE inflate and deflate in
-  `cui.core`.  Encoding is required early for golden images.
+  `bui.core`.  Encoding is required early for golden images.
 | BMP | M4 | Simple; mostly for clipboard interchange on Windows.
 | JPEG | M7 | Baseline and progressive, 4:2:0, 4:2:2 and 4:4:4.
 | HVIF | M4 | Haiku Vector Icon Format, ported from fpGUI's `fpg_hvif` onto
@@ -575,7 +575,7 @@ through the display list would waste memory bandwidth.
 [NOTE]
 ====
 Status (2026-10-31): implemented for Metal (`graphics-gpu`,
-`graphics-metal`, `cui.toolkit.metal`); see "Implementation notes" below
+`graphics-metal`, `bui.toolkit.metal`); see "Implementation notes" below
 for what differs from the decisions and what is deferred.  Every graphics
 and widget golden passes through the reference executor and through
 Metal on an Apple M6, and Metal output is bit-identical to the reference
@@ -625,16 +625,16 @@ New modules:
 
 | `graphics-gpu`
 | `graphics`
-| `cui.graphics.gpu.*`: the batcher (`TGpuCanvas`), the frame format,
+| `bui.graphics.gpu.*`: the batcher (`TGpuCanvas`), the frame format,
   atlas packing, the executor interface and the reference executor.  Pure
   Pascal; builds and tests on every host.
 
 | `graphics-metal`
 | `graphics-gpu`, `platform-cocoa`
-| `cui.graphics.metal.*`: the Metal executor and its shaders.  Binds
+| `bui.graphics.metal.*`: the Metal executor and its shaders.  Binds
   Metal at run time with `dlopen`, as `platform-cocoa` binds AppKit, so it
   builds on every host and runs only on macOS.  It uses the Objective-C
-  runtime layer in `cui.platform.cocoa.objc`.
+  runtime layer in `bui.platform.cocoa.objc`.
 |===
 
 === D31: the batcher is an ICanvas
@@ -807,7 +807,7 @@ it to the `CAMetalLayer` drawable and presents.  A backend exposes this
 through an optional interface on the platform window (a native view or
 layer handle and drawable size); the toolkit chooses the GPU renderer
 when that interface exists, a GPU executor is linked, and
-`CUI_RENDERER` is not `software`.  The default stays software until the
+`BUI_RENDERER` is not `software`.  The default stays software until the
 equivalence tests (D37) pass on all goldens.
 
 ==== Alternatives rejected
@@ -833,8 +833,8 @@ the toolkit's frame logic stays the same for both renderers.
 * `graphics-metal` tests run the same scenes through the Metal executor
   into an offscreen texture when a Metal device exists, and are reported
   as ignored otherwise.
-* The widget goldens get the same two runs: `CUI_RENDERER=reference
-  pasbuild test -m cui-widgets` renders every window through the
+* The widget goldens get the same two runs: `BUI_RENDERER=reference
+  pasbuild test -m bui-widgets` renders every window through the
   reference executor, and `scripts/check-metal-goldens.sh` through Metal
   (a separate program, because `widgets` must not depend on Metal).
 * Comparison allows a per-channel difference of 12/255 on edge pixels
@@ -879,7 +879,7 @@ Where the code realises the decisions differently:
   (by a fifth at a radius of 2 px, 15/255 on a slider groove's rounded
   end drawn twice).  A rounded rectangle with any corner radius below
   3 device pixels therefore goes through a mask, as on the software canvas
-  (`SmallCornerRadius` in `cui.graphics.gpu.canvas`); radii from 2.5 px
+  (`SmallCornerRadius` in `bui.graphics.gpu.canvas`); radii from 2.5 px
   measured within the edge tolerance.
 
 Deferred:
@@ -892,9 +892,9 @@ Deferred:
 * Layer textures are window-sized, not bounded by the clip (D34).
 * Strokes of rectangles and rounded rectangles go through masks; the
   analytic ring of D32 is not written.
-* The Metal renderer is used whenever `cui.toolkit.metal` is linked (the
-  examples link it) unless `$CUI_RENDERER` is `software`.  With
-  `CUI_GPU_REPORT=1` a window says when it gets the Metal renderer.
+* The Metal renderer is used whenever `bui.toolkit.metal` is linked (the
+  examples link it) unless `$BUI_RENDERER` is `software`.  With
+  `BUI_GPU_REPORT=1` a window says when it gets the Metal renderer.
 
 Results on an Apple M6: graphics scenes differ from the goldens by at
 most 11/255 on analytic edges and not at all elsewhere; widget goldens by

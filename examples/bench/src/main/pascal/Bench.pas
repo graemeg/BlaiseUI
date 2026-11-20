@@ -1,5 +1,5 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
@@ -18,12 +18,12 @@
 program Bench;
 uses
   SysUtils,
-  cui.core.geometry, cui.core.bytes,
-  cui.platform, cui.platform.headless, cui.platform.loop,
-  cui.toolkit.types, cui.toolkit.widget, cui.toolkit.layouts, cui.toolkit.testing,
-  cui.core.pixels, cui.core.colour,
-  cui.widgets.basic, cui.widgets.containers, cui.widgets.views, cui.widgets.codeedit,
-  cui.widgets.media;
+  bui.core.geometry, bui.core.bytes,
+  bui.platform, bui.platform.headless, bui.platform.loop,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.testing,
+  bui.core.pixels, bui.core.colour,
+  bui.widgets.basic, bui.widgets.containers, bui.widgets.views, bui.widgets.codeedit,
+  bui.widgets.media;
 
 procedure TimelineBench(AWidth, AHeight: Int);
 var

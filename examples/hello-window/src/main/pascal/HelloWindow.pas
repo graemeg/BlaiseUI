@@ -1,5 +1,5 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
@@ -20,13 +20,13 @@ program HelloWindow;
 
 uses
   SysUtils,
-  cui.core.geometry, cui.core.colour, cui.core.pixels, cui.core.mathf,
-  cui.graphics.path, cui.graphics.paint, cui.graphics.stroke, cui.graphics.canvas,
-  cui.graphics.png,
-  cui.text.layout, cui.text.defaultfonts,
-  cui.platform, cui.platform.events, cui.platform.headless
+  bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.mathf,
+  bui.graphics.path, bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas,
+  bui.graphics.png,
+  bui.text.layout, bui.text.defaultfonts,
+  bui.platform, bui.platform.events, bui.platform.headless
   {$IFDEF DARWIN}
-  , cui.platform.cocoa
+  , bui.platform.cocoa
   {$ENDIF}
   ;
 
@@ -62,7 +62,7 @@ type
 constructor TDemo.Create(APlatform: IPlatform);
 begin
   FPlatform := APlatform;
-  FWindow := APlatform.CreateWindow(DefaultWindowOptions('Hello, Blaise Canvas UI', 640, 400));
+  FWindow := APlatform.CreateWindow(DefaultWindowOptions('Hello, BlaiseUI', 640, 400));
   FWindow.SetSink(Self);
   FSize := FWindow.Size();
   FScale := FWindow.ScaleFactor();
@@ -132,7 +132,7 @@ begin
   C.Clear(TColor.FromHex('#f4f4f6'));
   C.FillRect(RectF(0, 0, W, 48), TPaint.Linear(PointF(0, 0), PointF(W, 0),
     [TColor.FromHex('#2f6fde'), TColor.FromHex('#9b59b6')]));
-  TTextLine.Create(DefaultFont(20, dfBold), 'Blaise Canvas UI')
+  TTextLine.Create(DefaultFont(20, dfBold), 'BlaiseUI')
     .DrawAt(C, PointF(16, 10), PaintSolid(TColor.White()));
 
   { A square turning once every four seconds. }

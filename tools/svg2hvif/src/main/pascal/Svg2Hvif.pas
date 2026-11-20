@@ -1,12 +1,12 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
   See LICENSE file in the project root for full license terms.
 }
 
-{ svg2hvif: convert SVG icons to HVIF (cui.svg.convert).
+{ svg2hvif: convert SVG icons to HVIF (bui.svg.convert).
 
     svg2hvif [-o <dir>] <file.svg>...
 
@@ -17,7 +17,7 @@
 program Svg2Hvif;
 
 uses
-  SysUtils, cui.core.bytes, cui.svg.convert;
+  SysUtils, bui.core.bytes, bui.svg.convert;
 
 function BytesToString(const B: TBytes): string;
 var

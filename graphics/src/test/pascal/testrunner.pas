@@ -1,24 +1,24 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
   See LICENSE file in the project root for full license terms.
 }
 
-{ Test runner for the cui-graphics module: `pasbuild test -m cui-graphics`. }
+{ Test runner for the bui-graphics module: `pasbuild test -m bui-graphics`. }
 
 program TestRunner;
 
 uses
   blaise.testing,
   blaise.testing.runner.text,
-  cui.graphics.raster.tests,
-  cui.graphics.canvas.tests,
-  cui.graphics.hvif.tests,
-  cui.graphics.hvif.writer.tests,
-  cui.graphics.webp.tests,
-  cui.graphics.jpeg.tests;
+  bui.graphics.raster.tests,
+  bui.graphics.canvas.tests,
+  bui.graphics.hvif.tests,
+  bui.graphics.hvif.writer.tests,
+  bui.graphics.webp.tests,
+  bui.graphics.jpeg.tests;
 
 begin
   Halt(RunAll());

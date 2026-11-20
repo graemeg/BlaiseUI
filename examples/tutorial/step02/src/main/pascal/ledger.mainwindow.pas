@@ -1,5 +1,5 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
@@ -13,9 +13,9 @@ unit ledger.mainwindow;
 interface
 
 uses
-  cui.core.geometry,
-  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.menus;
+  bui.core.geometry,
+  bui.toolkit.types, bui.toolkit.theme, bui.toolkit.widget, bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.menus;
 
 const
   CategoryCount = 5;

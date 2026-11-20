@@ -1,4 +1,4 @@
-= Getting Started with Blaise Canvas UI
+= Getting Started with BlaiseUI
 :toc: left
 :toclevels: 2
 :sectnums:
@@ -10,9 +10,9 @@ explains the ideas you need to write your own.  When you have read it,
 work through the link:tutorial.adoc[Pocket Ledger tutorial], which builds
 a complete application one step at a time.
 
-== What Blaise Canvas UI is
+== What BlaiseUI is
 
-Blaise Canvas UI is a cross-platform GUI toolkit written in
+BlaiseUI is a cross-platform GUI toolkit written in
 https://github.com/graemeg/blaise[Blaise], an Object Pascal compiler.
 
 * *Custom-drawn.*  Every widget draws itself with the toolkit's own
@@ -94,7 +94,7 @@ examples/greeter/target/greeter
 |===
 
 On Linux the toolkit uses Wayland when `WAYLAND_DISPLAY` is set and X11
-when `DISPLAY` is set.  Set `CUI_BACKEND` to `wayland`, `x11` or `headless`
+when `DISPLAY` is set.  Set `BUI_BACKEND` to `wayland`, `x11` or `headless`
 to choose.  The examples run headless (without a display) when there is
 none, and write a screenshot instead.
 
@@ -107,31 +107,31 @@ tests.  Lower layers never depend on higher ones.
 |===
 | Module | Contents
 
-| `core` (`cui.core.*`)
+| `core` (`bui.core.*`)
 | Geometry, colours, pixel buffers, signals, Unicode tables, compression.
 
-| `graphics` (`cui.graphics.*`)
+| `graphics` (`bui.graphics.*`)
 | The renderer: paths, the rasteriser, paints, images, PNG, display lists.
 
-| `text` (`cui.text.*`)
+| `text` (`bui.text.*`)
 | Fonts (TrueType and CFF), shaping, paragraph layout, the embedded Noto
   fonts.
 
-| `platform` (`cui.platform.*`)
+| `platform` (`bui.platform.*`)
 | The contract every backend implements, the event loop, timers, and the
   headless backend.
 
 | `platform-cocoa`, `platform-wayland`, `platform-x11`
 | The macOS and Linux backends.
 
-| `platform-default` (`cui.platform.native`)
+| `platform-default` (`bui.platform.native`)
 | Picks the right backend for the running desktop.
 
-| `toolkit` (`cui.toolkit.*`)
+| `toolkit` (`bui.toolkit.*`)
 | Widgets, windows, layouts, commands, the theme, the semantic tree, the
   test driver, and the Linux accessibility bridge.
 
-| `widgets` (`cui.widgets.*`)
+| `widgets` (`bui.widgets.*`)
 | The widget set: labels, buttons, edits, menus, views, dialogs and more.
 |===
 
@@ -187,22 +187,22 @@ repository's `project.xml`:
 
   <dependencies>
     <dependency>
-      <name>cui-widgets</name>
+      <name>bui-widgets</name>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
     <dependency>
-      <name>cui-platform-default</name>
+      <name>bui-platform-default</name>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
     <dependency>
-      <name>cui-toolkit-cocoa</name>
+      <name>bui-toolkit-cocoa</name>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
   </dependencies>
 </project>
 ----
 
-The modules these depend on (`cui-toolkit`, `cui-text`, `cui-graphics` and
+The modules these depend on (`bui-toolkit`, `bui-text`, `bui-graphics` and
 so on) are found through the installed modules' own metadata, so they need
 no entries of their own.  `pasbuild compile` in your project then builds
 against the installed toolkit.  Installed modules are kept per compiler,
@@ -409,7 +409,7 @@ AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'ledger', Msg));
 ----
 
 Because rendering is deterministic, golden images are exact, and the same
-tests pass on every platform.  Run tests with `CUI_UPDATE_GOLDEN=1` to
+tests pass on every platform.  Run tests with `BUI_UPDATE_GOLDEN=1` to
 write new golden images, and look at them before you commit them.
 
 Finding controls by their accessible names has a useful side effect: if a

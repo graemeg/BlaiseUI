@@ -13,22 +13,22 @@ Backends].
 
 == What exists
 
-* `cui.platform.wayland.wire`: the wire protocol over the compositor's Unix
+* `bui.platform.wayland.wire`: the wire protocol over the compositor's Unix
   socket, with no libwayland: message marshalling, an object table, file
   descriptors through `SCM_RIGHTS`, `wl_display.error` and `delete_id`.
-* `cui.platform.wayland`: globals (`wl_compositor`, `wl_shm`, `wl_seat`,
+* `bui.platform.wayland`: globals (`wl_compositor`, `wl_shm`, `wl_seat`,
   `wl_output`, `xdg_wm_base`, and when offered `zxdg_decoration_manager_v1`
   and `wp_cursor_shape_manager_v1`); `xdg_toplevel` windows with configure
   acknowledgement and resizing; double-buffered `wl_shm` presentation
   (ARGB8888 in memfd) paced by frame callbacks; integer output scale;
   pointer, wheel and keyboard input; key repeat; an `eventfd` wake channel
   and a `poll` loop.
-* `cui.platform.posix`: sockets, descriptor passing, `poll`, `eventfd`,
+* `bui.platform.posix`: sockets, descriptor passing, `poll`, `eventfd`,
   `memfd`, `mmap`, `dlopen` (Linux tested; FreeBSD layouts untested).
-* `cui.platform.keysyms`: keysym mapping and `libxkbcommon` loaded with
+* `bui.platform.keysyms`: keysym mapping and `libxkbcommon` loaded with
   `dlopen` (D25), with a US-layout fallback.
-* `cui.platform.native` (module `platform-default`): picks Cocoa, Wayland
-  or (soon) X11; `CUI_BACKEND` overrides.
+* `bui.platform.native` (module `platform-default`): picks Cocoa, Wayland
+  or (soon) X11; `BUI_BACKEND` overrides.
 
 == Tests
 
@@ -40,7 +40,7 @@ the compositor has no keyboard).  In the cloud session they ran against:
 [source,shell]
 ----
 weston --backend=headless --socket=wayland-test --idle-time=0
-XDG_RUNTIME_DIR=... WAYLAND_DISPLAY=wayland-test pasbuild test -m cui-platform-wayland
+XDG_RUNTIME_DIR=... WAYLAND_DISPLAY=wayland-test pasbuild test -m bui-platform-wayland
 ----
 
 `examples/greeter` runs on it without protocol errors.

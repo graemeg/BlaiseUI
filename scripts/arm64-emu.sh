@@ -1,5 +1,5 @@
 #!/bin/bash
-# Blaise Canvas UI
+# BlaiseUI
 # Copyright (c) 2026 Graeme Geldenhuys
 # SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 #
@@ -19,11 +19,11 @@
 #   scripts/arm64-emu.sh run <binary> [args]   run a built binary under qemu
 #
 # The compiler is $PASBUILD_COMPILER, else 'blaise' on the PATH.  Work files
-# go to $CUI_ARM64_EMU_DIR (default ~/.cache/cui-arm64-emu).
+# go to $BUI_ARM64_EMU_DIR (default ~/.cache/bui-arm64-emu).
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 export EMU_TOOLS="$ROOT/scripts/arm64-emu"
-export EMU_WORK=${CUI_ARM64_EMU_DIR:-$HOME/.cache/cui-arm64-emu}
+export EMU_WORK=${BUI_ARM64_EMU_DIR:-$HOME/.cache/bui-arm64-emu}
 BLAISE=$(command -v "${PASBUILD_COMPILER:-blaise}" || true)
 
 need_tools() {

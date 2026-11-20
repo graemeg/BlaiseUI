@@ -21,9 +21,9 @@ Run everything with `pasbuild test` (Blaise compiler) from the root; the
 widget tests use the headless backend and golden images, and the D-Bus and
 AT-SPI tests use the bus in `DBUS_SESSION_BUS_ADDRESS` (start a private one
 with `dbus-daemon --session --fork --print-address`)
-(`CUI_UPDATE_GOLDEN=1` rewrites goldens: review them before committing).
-The GPU renderer's widget goldens: `CUI_RENDERER=reference pasbuild test -m
-cui-widgets` (any host) and `scripts/check-metal-goldens.sh` (macOS).
+(`BUI_UPDATE_GOLDEN=1` rewrites goldens: review them before committing).
+The GPU renderer's widget goldens: `BUI_RENDERER=reference pasbuild test -m
+bui-widgets` (any host) and `scripts/check-metal-goldens.sh` (macOS).
 To reproduce a Mac-only (arm64) failure on Linux, use
 `scripts/arm64-emu.sh` (`docs/arm64-emulation.adoc`).
 Before trusting a surprising result, check `docs/blaise-patches/README.adoc`
@@ -134,8 +134,8 @@ not assume FPC behaviour.
   Blaise repository: `:toc: left`, `:sectnums:`, and decisions recorded as
   *Decision / Alternatives rejected / Rationale*. British spelling.
 - Module layout and unit prefix are defined in `docs/design-overview.adoc`.
-  The unit prefix is `cui` (decided); unit names are lower-case dotted, e.g.
-  `cui.core.geometry`.
+  The unit prefix is `bui` (decided); unit names are lower-case dotted, e.g.
+  `bui.core.geometry`.
 - Dependency policy (strict): OS interfaces only; third-party libraries may
   appear only as optional plug-ins. See `docs/design-overview.adoc`.
 - Rendering must stay deterministic across platforms (see

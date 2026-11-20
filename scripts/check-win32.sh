@@ -1,5 +1,5 @@
 #!/bin/sh
-# Blaise Canvas UI
+# BlaiseUI
 # Copyright (c) 2026 Graeme Geldenhuys
 # SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 #
@@ -15,9 +15,9 @@ trap 'rm -rf "$TMP"' EXIT
 cat > "$TMP/CheckWin32.pas" <<'PAS'
 program CheckWin32;
 uses
-  cui.platform, cui.platform.win32, cui.platform.native, cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.menus, cui.widgets.views,
-  cui.widgets.dialogs, cui.widgets.codeedit;
+  bui.platform, bui.platform.win32, bui.platform.native, bui.toolkit.widget, bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.menus, bui.widgets.views,
+  bui.widgets.dialogs, bui.widgets.codeedit;
 var
   P: TWin32Platform;
   App: TApplication;

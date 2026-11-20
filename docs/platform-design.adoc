@@ -105,7 +105,7 @@ The fibre form is described in <<fibre-modal>>.
 
 == The backend contract
 
-`cui.platform` defines the interfaces below.  The shapes are illustrative.
+`bui.platform` defines the interfaces below.  The shapes are illustrative.
 
 [source,pascal]
 ----
@@ -251,7 +251,7 @@ Task.Completed.Connect(...);                { UI thread; result or exception }
 Task.Cancel();
 ----
 
-Implemented in `cui.toolkit.tasks` (toolkit module).  Each task runs on a
+Implemented in `bui.toolkit.tasks` (toolkit module).  Each task runs on a
 `TThread` of its own (a shared pool is not needed yet) and delivers progress
 and its outcome through `InvokeLater`, as the `Progress`, `Succeeded`,
 `Failed` and `Finished` signals.  Progress the UI thread has not drained yet
@@ -298,7 +298,7 @@ See link:testing-design.adoc[Testing].
 
 === Cocoa (M3)
 
-* *Objective-C layer.*  A small unit (`cui.platform.cocoa.objc`) wraps class
+* *Objective-C layer.*  A small unit (`bui.platform.cocoa.objc`) wraps class
   and selector lookup and declares typed procedural types for each
   `objc_msgSend` signature used.  On arm64 every call must go through a
   correctly-typed pointer; on x86-64, methods returning large structures need
@@ -418,7 +418,7 @@ accessibility, the desktop portal (settings such as dark mode and accent
 colour, the file chooser, opening URLs in sandboxed apps), IBus input methods
 and notifications.  A D-Bus client written in Blaise (wire format,
 authentication with `EXTERNAL`, method calls, signals and properties) is
-therefore a shared component in `cui.core`.  It is also a candidate for the
+therefore a shared component in `bui.core`.  It is also a candidate for the
 Blaise stdlib.
 
 === File dialogs

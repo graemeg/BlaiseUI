@@ -75,9 +75,9 @@ whole program, and it stays almost the same to the end:
 program PocketLedger;
 
 uses
-  cui.platform,
-  cui.platform.native,
-  cui.toolkit.widget,
+  bui.platform,
+  bui.platform.native,
+  bui.toolkit.widget,
   ledger.mainwindow;
 
 var
@@ -164,15 +164,15 @@ second.
 
 The window keeps the three fields, so later steps can read them, and
 builds the form in a method of its own.  The edit field comes from
-`cui.widgets.edit` and the combo box from `cui.widgets.menus`, so add both
+`bui.widgets.edit` and the combo box from `bui.widgets.menus`, so add both
 units to the `uses` clause:
 
 [source,pascal]
 ----
 uses
-  cui.core.geometry,
-  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.widget, cui.toolkit.layouts,
-  cui.widgets.basic, cui.widgets.edit, cui.widgets.menus;
+  bui.core.geometry,
+  bui.toolkit.types, bui.toolkit.theme, bui.toolkit.widget, bui.toolkit.layouts,
+  bui.widgets.basic, bui.widgets.edit, bui.widgets.menus;
 
 type
   TLedgerWindow = class(TWindow)
@@ -1139,7 +1139,7 @@ The renderer produces the same pixels on every platform, so the
 comparison is exact, and any unintended change to how the window looks
 (a moved field, a changed colour) fails the test.  To create or update
 the golden image after an intended change, run the tests with
-`CUI_UPDATE_GOLDEN=1`, then look at the new image before committing it.
+`BUI_UPDATE_GOLDEN=1`, then look at the new image before committing it.
 
 Run the tests:
 

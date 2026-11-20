@@ -1,5 +1,5 @@
 {
-  Blaise Canvas UI
+  BlaiseUI
   Copyright (c) 2026 Graeme Geldenhuys
   SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
   Licensed under the Apache License v2.0 with Runtime Library Exception.
@@ -17,10 +17,10 @@ interface
 uses
   SysUtils,
   Numerics.Money,
-  cui.core.geometry, cui.core.colour, cui.core.signals,
-  cui.graphics.paint, cui.graphics.canvas,
-  cui.text.layout,
-  cui.toolkit.types, cui.toolkit.theme, cui.toolkit.widget,
+  bui.core.geometry, bui.core.colour, bui.core.signals,
+  bui.graphics.paint, bui.graphics.canvas,
+  bui.text.layout,
+  bui.toolkit.types, bui.toolkit.theme, bui.toolkit.widget,
   ledger.data;
 
 type
