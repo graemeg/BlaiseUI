@@ -57,6 +57,7 @@ type
     procedure TestDeleteMovesToTheTrash;
     procedure TestDeleteOffersToDeleteWhenThereIsNoTrash;
     procedure TestSavingOverAFileAsksFirst;
+    procedure TestSavingOverAFileNeedNotAsk;
     procedure TestPlacesAreListedAndGoToTheirFolder;
     procedure TestAFolderIsAddedToThePlacesFromTheMenu;
     procedure TestAPlaceIsRemovedFromItsMenu;
@@ -656,6 +657,35 @@ begin
   D.Click(srButton, 'Save');
   D.Click(srButton, 'Yes');
   AssertTrue(Ok);
+  AssertEquals(Dir + '/taken.txt', Got);
+  AssertEquals(0, FWin.PopupCount());
+  DeleteTree(Dir);
+end;
+
+{ An application that asks itself (it adds an extension first, say) turns
+  the dialog's own question off. }
+procedure TDialogTests.TestSavingOverAFileNeedNotAsk;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Dir, Got: string;
+  Ok: Boolean;
+begin
+  D := NewFileDriver();
+  Dir := TempFolder('saveunasked');
+  WriteFile(Dir + '/taken.txt', 'x');
+  Ok := False;
+  F := ShowFileDialog(FWin, fdSave, 'Save', Dir, '*', procedure (AOk: Boolean; const APath: string)
+    begin
+      Ok := AOk;
+      Got := APath;
+    end);
+  AssertTrue('asks by default', F.ConfirmOverwrite);
+  F.ConfirmOverwrite := False;
+  D.RunFrames(1);
+  D.TypeText('taken.txt');
+  D.PressKey(kcEnter, []);
+  AssertTrue('chosen without a question', Ok);
   AssertEquals(Dir + '/taken.txt', Got);
   AssertEquals(0, FWin.PopupCount());
   DeleteTree(Dir);

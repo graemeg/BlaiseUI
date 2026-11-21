@@ -18,7 +18,9 @@ uses
   bui.graphics.hvif.tests,
   bui.graphics.hvif.writer.tests,
   bui.graphics.webp.tests,
-  bui.graphics.jpeg.tests;
+  bui.graphics.jpeg.tests,
+  bui.graphics.svg.path.tests,
+  bui.graphics.svg.tests;
 
 begin
   Halt(RunAll());

@@ -544,8 +544,11 @@ All decoders are written in Blaise, bounds-checked on every read, and fuzzed
 | HVIF | M4 | Haiku Vector Icon Format, ported from fpGUI's `fpg_hvif` onto
   `TPath` and gradient paints.  The preferred icon format, because icons
   then render sharply at every scale.
-| SVG subset | later | Paths, basic shapes, solid and gradient fills only;
-  for icons from common icon sets.
+| SVG subset | Done | Converted to HVIF, not drawn directly
+  (`bui.graphics.svg`, `SvgToHvif`): paths, basic shapes, transforms,
+  solid fills and strokes, a gradient as its first stop; for icons from
+  common icon sets.  `tools/svg2hvif` converts files on the command line;
+  applications may convert at run time.
 |===
 
 === Icons

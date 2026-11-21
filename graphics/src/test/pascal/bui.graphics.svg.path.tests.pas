@@ -6,13 +6,13 @@
   See LICENSE file in the project root for full license terms.
 }
 
-unit bui.svg.path.tests;
+unit bui.graphics.svg.path.tests;
 
 interface
 
 uses
   SysUtils, Generics.Collections, blaise.testing, bui.core.geometry,
-  bui.graphics.hvif, bui.svg.path;
+  bui.graphics.hvif, bui.graphics.svg.path;
 
 type
   TSvgPathTests = class(TTestCase)

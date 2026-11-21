@@ -2,9 +2,9 @@
 <project>
   <name>bui-svg2hvif</name>
 
-  <!-- Converts SVG icons to HVIF (docs/rendering-design.adoc).  An offline
-       tool: it may use the stdlib's XML parser and is not linked into
-       applications. -->
+  <!-- Converts SVG icons to HVIF on the command line.  The conversion
+       itself is bui.graphics.svg, in the graphics module, so applications
+       can convert icons at run time too (docs/rendering-design.adoc). -->
   <build>
     <mainSource>Svg2Hvif.pas</mainSource>
     <executableName>svg2hvif</executableName>
@@ -13,9 +13,4 @@
   <moduleDependencies>
     <module>../../graphics</module>
   </moduleDependencies>
-
-  <test>
-    <framework>blaise</framework>
-    <testSource>testrunner.pas</testSource>
-  </test>
 </project>

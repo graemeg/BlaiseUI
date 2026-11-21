@@ -6,13 +6,13 @@
   See LICENSE file in the project root for full license terms.
 }
 
-unit bui.svg.convert.tests;
+unit bui.graphics.svg.tests;
 
 interface
 
 uses
   SysUtils, blaise.testing, bui.core.geometry, bui.core.colour, bui.core.pixels,
-  bui.graphics.canvas, bui.graphics.hvif, bui.svg.convert;
+  bui.graphics.canvas, bui.graphics.hvif, bui.graphics.svg;
 
 type
   TSvgConvertTests = class(TTestCase)

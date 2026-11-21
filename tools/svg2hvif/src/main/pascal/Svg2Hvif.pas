@@ -6,7 +6,7 @@
   See LICENSE file in the project root for full license terms.
 }
 
-{ svg2hvif: convert SVG icons to HVIF (bui.svg.convert).
+{ svg2hvif: convert SVG icons to HVIF (bui.graphics.svg).
 
     svg2hvif [-o <dir>] <file.svg>...
 
@@ -17,7 +17,7 @@
 program Svg2Hvif;
 
 uses
-  SysUtils, bui.core.bytes, bui.svg.convert;
+  SysUtils, bui.core.bytes, bui.graphics.svg;
 
 function BytesToString(const B: TBytes): string;
 var

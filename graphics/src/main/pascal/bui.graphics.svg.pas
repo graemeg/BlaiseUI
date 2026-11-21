@@ -17,10 +17,11 @@
   skewX, skewY).  Definitions (defs, clipPath, mask, gradients, symbols)
   are not drawn; clipping is ignored; a gradient fill uses its first stop,
   taken through href / xlink:href when the gradient has no stops of its own.
-  Even-odd fills are reoriented for HVIF's non-zero rule (bui.svg.path).
-  Group opacity multiplies into its children's colours. }
+  Even-odd fills are reoriented for HVIF's non-zero rule
+  (bui.graphics.svg.path).  Group opacity multiplies into its children's
+  colours. }
 
-unit bui.svg.convert;
+unit bui.graphics.svg;
 
 interface
 
@@ -36,7 +37,7 @@ implementation
 
 uses
   Generics.Collections, Xml.Types, Xml.Reader, bui.core.geometry, bui.core.colour, bui.core.mathf,
-  bui.graphics.hvif, bui.graphics.hvif.writer, bui.svg.path;
+  bui.graphics.hvif, bui.graphics.hvif.writer, bui.graphics.svg.path;
 
 type
   TSvgStyle = record

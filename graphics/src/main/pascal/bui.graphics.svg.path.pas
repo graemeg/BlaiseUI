@@ -16,7 +16,7 @@
   the outer ones.  This holds for contours that do not cross each other,
   which is how icon artwork is drawn. }
 
-unit bui.svg.path;
+unit bui.graphics.svg.path;
 
 interface
 

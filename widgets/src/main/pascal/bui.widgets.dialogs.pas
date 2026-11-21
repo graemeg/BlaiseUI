@@ -145,6 +145,7 @@ type
     FSyncing: Boolean;
     FUpdating: Boolean;
     FOverwriteOK: string;
+    FConfirmOverwrite: Boolean;
     FTrash: TTrashFunc;
     FLookIn: TComboBox;
     FBackButton, FForwardButton, FUpButton, FHomeButton, FNewFolderButton: TToolButton;
@@ -245,6 +246,10 @@ type
     { How Delete moves an entry to the trash; IO.Files.MoveToTrash unless
       set (tests use a stand-in). }
     property TrashFunc: TTrashFunc read FTrash write FTrash;
+    { Whether saving over a file that exists asks first (the default).
+      Off for an application that asks itself, after adding an extension
+      to the name, say. }
+    property ConfirmOverwrite: Boolean read FConfirmOverwrite write FConfirmOverwrite;
   end;
 
   { A saturation/value square with a hue strip below it. }
@@ -872,6 +877,7 @@ var
 begin
   inherited Create(ATitle);
   FMode := AMode;
+  FConfirmOverwrite := True;
   FEntries := TList<TFileEntry>.Create();
   FBack := TList<string>.Create();
   FForward := TList<string>.Create();
@@ -1744,7 +1750,7 @@ begin
   if FMode = fdOpen then
     Exit(FileExists(P));
   { Saving over a file asks first; Yes closes the dialog. }
-  if (_PathKind(P, 1) <> 0) and (P <> FOverwriteOK) then
+  if FConfirmOverwrite and (_PathKind(P, 1) <> 0) and (P <> FOverwriteOK) then
   begin
     ShowMessage(Window(), 'Replace file?', '"' + PlaceNameOf(P) + '" already exists. Do you want to replace it?',
       [dbYes, dbNo],

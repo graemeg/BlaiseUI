@@ -452,7 +452,8 @@ Its layout follows the Qt and fpGUI file dialogs:
 * *File name* and *Files of type*.  A filter is one or more choices
   separated by `|`, each a text with its patterns in brackets, or bare
   patterns: `'Ledgers (*.ledger)|All files (*)'`, `'*.png;*.jpg'`, `'*'`.
-* Saving over an existing file asks first.
+* Saving over an existing file asks first, unless `ConfirmOverwrite` is
+  off (for an application that asks itself, after adding an extension).
 
 ==== Places
 
