@@ -69,6 +69,9 @@ type
     { weak: the sink (the toolkit window) owns this window }
     [Weak] FSink: IPlatformWindowSink;
     FHwnd: Pointer;
+    { The window disabled while this one is modal over it; enabled again as
+      this one closes. }
+    FModalParent: Pointer;
     FTitle: string;
     FSize: TSizeF;
     FScale: Float32;
@@ -82,6 +85,7 @@ type
     FCursor: Pointer;
     FMin, FMax: TSizeF;
     procedure UpdateSizeFromClient();
+    procedure ReleaseModalParent();
     function Modifiers(): TModifiers;
     procedure MouseEvent(APhase: TPointerPhase; AButton: TMouseButton; ALParam: Int64);
     procedure HandleKey(APhase: TKeyPhase; AVk: UInt64; ALParam: Int64);
@@ -850,6 +854,7 @@ begin
         Close();
     WM_DESTROY:
       begin
+        ReleaseModalParent();
         if FPlatform.FWindows.IndexOf(Self) >= 0 then
           FPlatform.FWindows.Delete(FPlatform.FWindows.IndexOf(Self));
         FHwnd := nil;
@@ -1159,8 +1164,22 @@ end;
 
 procedure TWin32Window.SetModalParent(AParent: IPlatformWindow);
 begin
-  if AParent <> nil then
-    EnableWindow(AParent.NativeHandle(), 0);
+  ReleaseModalParent();
+  if AParent = nil then
+    Exit;
+  FModalParent := AParent.NativeHandle();
+  EnableWindow(FModalParent, 0);
+end;
+
+{ The parent is enabled again before this window goes: Windows activates
+  another window as the active one is destroyed, and a parent still disabled
+  then cannot be the one, so another application's window was activated. }
+procedure TWin32Window.ReleaseModalParent();
+begin
+  if FModalParent = nil then
+    Exit;
+  EnableWindow(FModalParent, 1);
+  FModalParent := nil;
 end;
 
 function TWin32Window.NativeHandle(): Pointer;
@@ -1170,6 +1189,7 @@ end;
 
 procedure TWin32Window.Close();
 begin
+  ReleaseModalParent();
   if FHwnd <> nil then
     DestroyWindow(FHwnd);
 end;
