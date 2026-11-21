@@ -575,10 +575,37 @@ begin
   FFrameRequested := True;
 end;
 
+{ AppKit, run from the toolkit's own event loop, leaves no window key when
+  the key window is closed or hidden: the window left in front, often the
+  one that opened a dialog, then takes a click only to become key.  The
+  frontmost visible window that can take the keyboard is made key instead,
+  as closing a window does in an application that runs NSApp's loop. }
+procedure MakeFrontWindowKey(AGone: Id);
+var
+  App, Windows, W: Id;
+begin
+  App := Send(Cls('NSApplication'), 'sharedApplication');
+  if Send(App, 'keyWindow') <> nil then
+    Exit;
+  Windows := Send(Send(App, 'orderedWindows'), 'objectEnumerator');
+  W := Send(Windows, 'nextObject');
+  while W <> nil do
+  begin
+    if (W <> AGone) and MsgBool(W, Sel('isVisible')) and not MsgBool(W, Sel('isMiniaturized'))
+      and MsgBool(W, Sel('canBecomeKeyWindow')) then
+    begin
+      SendV1(W, 'makeKeyAndOrderFront:', nil);
+      Exit;
+    end;
+    W := Send(Windows, 'nextObject');
+  end;
+end;
+
 procedure TCocoaWindow.Hide();
 begin
   SendV1(FWindow, 'orderOut:', nil);
   FVisible := False;
+  MakeFrontWindowKey(FWindow);
 end;
 
 function TCocoaWindow.IsVisible(): Boolean;
@@ -861,6 +888,7 @@ begin
   { No more calls to the delegate from a window that is closing. }
   SendV1(FWindow, 'setDelegate:', nil);
   SendV(FWindow, 'close');
+  MakeFrontWindowKey(FWindow);
   { The layer holds the last picture shown, as large as the window. }
   SendV1(Send(FView, 'layer'), 'setContents:', nil);
   FBuffer := TPixelBuffer.Create(0, 0);

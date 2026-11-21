@@ -24,6 +24,7 @@ type
     function Available(): Boolean;
   published
     procedure TestAClosedWindowFreesItsNativeWindowAndView;
+    procedure TestClosingTheKeyWindowMakesTheNextWindowKey;
   end;
 
 implementation
@@ -88,6 +89,38 @@ begin
     SendV(Live, 'release');
   DestroyWeak(@WeakWindow);
   DestroyWeak(@WeakView);
+end;
+
+{ A dialog opened from the main window and closed again gives the keyboard
+  back to the main window: AppKit, with the toolkit's own event loop, left
+  no window key, so the main window's first click only activated it. }
+procedure TCocoaWindowTests.TestClosingTheKeyWindowMakesTheNextWindowKey;
+var
+  P: TCocoaPlatform;
+  Main, Dialog: IPlatformWindow;
+  MainNS, Key, Pool: Id;
+begin
+  if not Available() then Exit;
+  Pool := Send(Send(Cls('NSAutoreleasePool'), 'alloc'), 'init');
+  P := CreateCocoaPlatform();
+  Main := P.CreateWindow(DefaultWindowOptions('Main', 200, 120));
+  Main.Show();
+  Dialog := P.CreateWindow(DefaultWindowOptions('Dialog', 160, 100));
+  Key := nil;
+  P.StartTimer(50, procedure() begin Dialog.Show(); end);
+  P.StartTimer(150, procedure() begin Dialog.Close(); end);
+  P.StartTimer(400, procedure()
+    begin
+      Key := Send(Send(Cls('NSApplication'), 'sharedApplication'), 'keyWindow');
+      P.Quit();
+    end);
+  P.Run(nil);
+  MainNS := Send(Id(Main.NativeHandle()), 'window');
+  AssertTrue('the main window is key again', Key = MainNS);
+  Main.Close();
+  Dialog := nil;
+  Main := nil;
+  SendV(Pool, 'drain');
 end;
 
 initialization
