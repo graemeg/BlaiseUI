@@ -190,6 +190,10 @@ Working on `master` without interruption, as asked:
   views, dialogs, `TCodeEditor`; `examples/ide` (Mini IDE).  Theming
   (D12) draws every standard part through overridable `TTheme` painters,
   and `THighContrastTheme` is the first alternative look (2026-11-01).
+  The file dialog was rebuilt after Qt's and fpGUI's (2026-11-21): places
+  (`bui.widgets.places`), details and icon views, context menus, new
+  folder, rename and delete to the trash, filters; drags inside a window
+  (`TWindow.BeginDrag`, `IDropTarget`) came with it.
   Missing: `TImageView`, `TScrollBar`, `TWindowFrame`, macOS global menu
   bar.
 | M8 | Done in code: pure-Blaise D-Bus client, AT-SPI2 bridge (tested over a

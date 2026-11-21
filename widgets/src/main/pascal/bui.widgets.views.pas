@@ -147,9 +147,16 @@ type
     property Anchor: Int read FAnchor write FAnchor;
   end;
 
+  { Makes what a row carries when it is dragged (TRowView.DragSource); nil
+    for a row that does not drag. }
+  TRowDragSource = reference to function(ARow: Int): TDragData;
+
   { The shared machinery of the views. }
   TRowView = class(TWidget)
   private
+    FDragSource: TRowDragSource;
+    FPressRow: Int;
+    FPressPos: TPointF;
     FScrollY: Float32;
     FScrollX: Float32;
     FSelection: TSelectionModel;
@@ -191,6 +198,9 @@ type
     { Expand or collapse ARow (trees); False when it cannot. }
     function RowExpand(ARow: Int; AExpand: Boolean): Boolean; virtual;
     procedure HeaderClicked(AX: Float32); virtual;
+    { Whether a right click selects the row under it before ContextRequested
+      (True); a side bar whose selection is a choice says False. }
+    function ContextSelects(): Boolean; virtual;
     function RowAt(AY: Float32): Int;
     function VisibleRows(): Int;
     procedure ModelChanged(C: TModelChange);
@@ -224,6 +234,10 @@ type
     property ScrollX: Float32 read FScrollX;
     property AccessibleName: string read FAccessibleName write FAccessibleName;
     property ContextPoint: TPointF read FContextPoint;
+    { When set, pressing a row and moving the pointer a few pixels starts
+      a drag (TWindow.BeginDrag) of what this returns for the row (the row
+      as the view shows it). }
+    property DragSource: TRowDragSource read FDragSource write FDragSource;
   end;
 
   TListView = class(TRowView)
@@ -276,9 +290,13 @@ type
     cell's own (a size shown as 2.0 MiB, ordered by its byte count). }
   TCellSortKey = reference to function(ARow, AColumn: Int): string;
 
+  { The icon drawn before a cell's text, for a model row; nil for none. }
+  TCellIcon = reference to function(ARow, AColumn: Int): THvifIcon;
+
   TTableView = class(TRowView)
   private
     FSortKey: TCellSortKey;
+    FCellIcon: TCellIcon;
     FHeaderSort: Boolean;
     FCheckColumn: Int;
     FModel: ITableModel;
@@ -337,6 +355,9 @@ type
       when its text is '1' (so the column also sorts, unchecked first).
       -1: none.  Clicking a box emits Toggled and selects nothing. }
     property CheckColumn: Int read FCheckColumn write FCheckColumn;
+    { Icons before the cells' text, drawn at 16 x 16 in their own colours
+      (a file list's folder and file icons); the rows are model rows. }
+    property CellIcon: TCellIcon read FCellIcon write FCellIcon;
   end;
 
 implementation
@@ -344,6 +365,9 @@ implementation
 const
   DefaultRowHeight = 24;
   BarWidth = 8;
+  { How far the pointer moves with the button down before a drag starts. }
+  DragThreshold = 4;
+  CellIconSize = 16;
   Indent = 18;
 
 { TList has no Insert in the Blaise stdlib. }
@@ -682,6 +706,7 @@ begin
   Layout.HAlign := alStretch;
   Layout.VAlign := alStretch;
   Layout.Stretch := 1;
+  FPressRow := -1;
   SetSelection(TSelectionModel.Create());
 end;
 
@@ -749,6 +774,11 @@ end;
 
 procedure TRowView.HeaderClicked(AX: Float32);
 begin
+end;
+
+function TRowView.ContextSelects(): Boolean;
+begin
+  Result := True;
 end;
 
 procedure TRowView.PaintHeader(ACanvas: ICanvas);
@@ -969,7 +999,7 @@ begin
   if (E.Button = mbRight) and (E.Position.Y >= HeaderHeight()) then
   begin
     Row := RowAt(E.Position.Y);
-    if (Row >= 0) and not FSelection.IsSelected(Row) then
+    if (Row >= 0) and not FSelection.IsSelected(Row) and ContextSelects() then
       FSelection.Select(Row);
     FContextPoint := E.Position;
     ContextRequested.Emit(Row);
@@ -1024,7 +1054,12 @@ begin
   else
     FSelection.Select(Row);
   if E.ClickCount = 2 then
-    Activated.Emit(Row);
+    Activated.Emit(Row)
+  else
+  begin
+    FPressRow := Row;
+    FPressPos := E.Position;
+  end;
   Result := True;
 end;
 
@@ -1032,7 +1067,16 @@ function TRowView.PointerMove(const E: TPointerEvent): Boolean;
 var
   B, Thumb: TRectF;
   Total, Avail: Float32;
+  Data: TDragData;
 begin
+  if (FPressRow >= 0) and Assigned(FDragSource) and ((E.Position - FPressPos).Length() > DragThreshold) then
+  begin
+    Data := FDragSource(FPressRow);
+    FPressRow := -1;
+    if (Data <> nil) and (Window() <> nil) then
+      Window().BeginDrag(Data);
+    Exit(True);
+  end;
   if not FDraggingBar then
     Exit(False);
   if FDragHorizontal then
@@ -1058,6 +1102,7 @@ end;
 
 function TRowView.PointerUp(const E: TPointerEvent): Boolean;
 begin
+  FPressRow := -1;
   if FDraggingBar then
   begin
     FDraggingBar := False;
@@ -1756,6 +1801,7 @@ var
   X: Float32;
   L: TTextLine;
   Ink: TColor;
+  Icon: THvifIcon;
 begin
   T := Theme();
   Ink := T.RowTextColor(ASelected, HasFocus());
@@ -1772,7 +1818,16 @@ begin
     L := TTextLine.Create(T.Font(tsBody), FModel.Cell(FOrder[ARow], I));
     ACanvas.Save();
     ACanvas.ClipRect(RectF(X, R.Top, FWidths[I] - 4, R.Height));
-    L.DrawAt(ACanvas, PointF(X + 8, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
+    Icon := nil;
+    if Assigned(FCellIcon) then
+      Icon := FCellIcon(FOrder[ARow], I);
+    if Icon <> nil then
+    begin
+      Icon.Draw(ACanvas, RectF(X + 6, R.Top + (R.Height - CellIconSize) / 2, CellIconSize, CellIconSize));
+      L.DrawAt(ACanvas, PointF(X + 6 + CellIconSize + 6, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
+    end
+    else
+      L.DrawAt(ACanvas, PointF(X + 8, R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
     ACanvas.Restore();
   end;
 end;
@@ -1961,6 +2016,7 @@ begin
     Activated.DisconnectAll();
   if ContextRequested <> nil then
     ContextRequested.DisconnectAll();
+  FDragSource := nil;
 end;
 
 procedure TTreeView.ReleaseHandlers();
@@ -1976,6 +2032,7 @@ begin
   if Toggled <> nil then
     Toggled.DisconnectAll();
   FSortKey := nil;
+  FCellIcon := nil;
 end;
 
 end.

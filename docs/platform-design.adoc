@@ -433,6 +433,56 @@ The toolkit's dialog has three modes: `fdOpen`, `fdSave` and `fdFolder`.  A
 folder chooser lists only folders; Choose gives the selected folder, or the one
 shown when none is selected.
 
+Its layout follows the Qt and fpGUI file dialogs:
+
+* A *Look in* list of the folder shown and its parents, then buttons for
+  Back, Forward, Parent Folder, Home Folder, New Folder, and the icon and
+  detail views.  Backspace and Alt+Up go up, Alt+Left and Alt+Right go
+  back and forward, F5 reads the folder again.
+* On the left, the *places* (shortcuts): a `TSideBar` over a `TPlaces`
+  list.  A place is added from the file list's context menu or by dragging
+  a folder onto the places, moved by dragging it, and removed from its own
+  context menu.  The place for the folder shown is highlighted.
+* The folder as a table (Name, Size, Kind, Date Modified, sortable by any
+  column, folders first by name) or as a grid of icons (`TIconView`).
+* The file list's context menu: Rename, Delete, Add to Places, Show Hidden
+  Files, a View submenu, Refresh and New Folder.  Delete moves the entry to
+  the trash (`IO.Files.MoveToTrash`) after asking; when there is no usable
+  trash it asks again before deleting for good.
+* *File name* and *Files of type*.  A filter is one or more choices
+  separated by `|`, each a text with its patterns in brackets, or bare
+  patterns: `'Ledgers (*.ledger)|All files (*)'`, `'*.png;*.jpg'`, `'*'`.
+* Saving over an existing file asks first.
+
+==== Places
+
+`bui.widgets.places` keeps the places.  By default every dialog of every
+BlaiseUI application shares one list (`SharedPlaces`), kept in a per-user
+text file and saved on every change:
+
+[cols="1,3",options="header"]
+|===
+| Platform | File
+| Linux, FreeBSD | `$XDG_CONFIG_HOME/blaiseui/places` (`~/.config/blaiseui/places` when unset)
+| macOS | `~/Library/Application Support/BlaiseUI/places`
+|===
+
+The file holds one place per line: the path, then a tab and the name when
+it is not the folder's own name.  Without a file the list starts as the
+computer (`/`) and the home folder.  An application that keeps its own
+places passes a `TPlaces` to `SetSharedPlaces` or to the dialog's
+constructor.
+
+*Decision:* one per-user file shared by all BlaiseUI applications.
+
+*Alternatives rejected:* a file per application (a place added in one
+application would be missing in the next, which is not how users think of
+shortcuts); places kept in memory only, left to each application to save
+(every application would have to write the same code, and most would not).
+
+*Rationale:* the places are the user's, not the application's, as they are
+in the desktops' own file choosers.
+
 === Clipboard and drag and drop
 
 Data is offered and read as MIME-typed items.  Wayland and X11 clipboards are

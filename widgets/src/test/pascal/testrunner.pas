@@ -23,6 +23,8 @@ uses
   bui.widgets.iconview.tests,
   bui.widgets.sidebar.tests,
   bui.widgets.cardlist.tests,
+  bui.widgets.dragdrop.tests,
+  bui.widgets.places.tests,
   bui.widgets.dialogs.tests,
   bui.widgets.codeedit.tests,
   bui.widgets.atspi.tests,

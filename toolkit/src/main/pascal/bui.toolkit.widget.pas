@@ -237,6 +237,33 @@ type
   { Creates a GPU renderer for a platform window, or nil when it cannot. }
   TGpuRendererFactory = reference to function(AWindow: IPlatformWindow): IWindowGpuRenderer;
 
+  { What a drag inside a window carries (docs/widget-model-design.adoc,
+    "Drag and drop"): a kind the targets recognise ('text/uri-list' for
+    file paths, one per line, or an application's own) and its text.
+    Source is the widget the drag started from, so a widget can tell a
+    drag of its own (a reordering) from one coming in. }
+  TDragData = class
+  public
+    Kind: string;
+    Text: string;
+    [Weak] Source: TWidget;
+    { Whatever else the source wants its own drops to see (a row index). }
+    Index: Int;
+    constructor Create(const AKind, AText: string; ASource: TWidget);
+  end;
+
+  { A widget that accepts drops.  APoint is in the widget's coordinates.
+    DragOver is called as the pointer moves over the widget and answers
+    whether a drop there would be taken (the widget shows where it would
+    land); Drop on release over it after DragOver accepted; DragLeave when
+    the pointer leaves it and whenever the drag ends over it (after Drop
+    too), so it can take its indicator down. }
+  IDropTarget = interface
+    function DragOver(AData: TDragData; const APoint: TPointF): Boolean;
+    procedure DragLeave();
+    function Drop(AData: TDragData; const APoint: TPointF): Boolean;
+  end;
+
   { Sees a key event before commands and the focused widget; True consumes
     it.  For application keymaps (chords, double-tapped modifiers). }
   TKeyPreview = reference to function(const E: TKeyEvent): Boolean;
@@ -283,6 +310,11 @@ type
     FBackground: TColorRole;
     FGpu: IWindowGpuRenderer;
     FGpuChecked: Boolean;
+    FDrag: TDragData;
+    [Weak] FDropTarget: TWidget;
+    FDropAccepted: Boolean;
+    function DropTargetAt(const APoint: TPointF): TWidget;
+    procedure DragPointer(const E: TPointerEvent);
     procedure DoLayout();
     procedure PaintWidget(W: TWidget; C: ICanvas; const ADamage: TRectF);
     function WidgetAt(const APoint: TPointF): TWidget;
@@ -332,6 +364,14 @@ type
     procedure UpdateTextInputState();
     procedure SetCapture(AWidget: TWidget);
     function IsMacStyle(): Boolean;
+    { Starts a drag inside the window, from the widget holding the pointer
+      (call it from a PointerMove with the button down).  Until the button
+      is released, the pointer goes to the IDropTarget widgets under it
+      instead of the source; Escape cancels. }
+    procedure BeginDrag(AData: TDragData);
+    procedure CancelDrag();
+    { The drag in progress, or nil. }
+    function CurrentDrag(): TDragData;
     function BuildSemantics(): TSemanticNode;
     procedure SetCursorShape(AShape: TCursorShape);
     function Backend(): IPlatform;
@@ -1569,6 +1609,99 @@ begin
   Result := FTooltip;
 end;
 
+{ ------------------------------------------------------------------------
+  Drag and drop inside a window
+  ------------------------------------------------------------------------ }
+
+constructor TDragData.Create(const AKind, AText: string; ASource: TWidget);
+begin
+  inherited Create();
+  Kind := AKind;
+  Text := AText;
+  Source := ASource;
+  Index := -1;
+end;
+
+procedure TWindow.BeginDrag(AData: TDragData);
+begin
+  FDrag := AData;
+  FDropTarget := nil;
+  FDropAccepted := False;
+end;
+
+function TWindow.CurrentDrag(): TDragData;
+begin
+  Result := FDrag;
+end;
+
+procedure TWindow.CancelDrag();
+var
+  Intf: IDropTarget;
+begin
+  if FDrag = nil then
+    Exit;
+  if (FDropTarget <> nil) and Supports(FDropTarget, IDropTarget, Intf) then
+    Intf.DragLeave();
+  FDrag := nil;
+  FDropTarget := nil;
+  FDropAccepted := False;
+  SetCursorShape(csDefault);
+end;
+
+{ The innermost enabled widget under APoint that takes drops, or nil. }
+function TWindow.DropTargetAt(const APoint: TPointF): TWidget;
+begin
+  Result := WidgetAt(APoint);
+  while (Result <> nil) and not (Supports(Result, IDropTarget) and Result.IsEffectivelyEnabled()) do
+    Result := Result.FParent;
+end;
+
+procedure TWindow.DragPointer(const E: TPointerEvent);
+var
+  T, Source: TWidget;
+  Intf: IDropTarget;
+  Data: TDragData;
+begin
+  if (E.Phase <> ppMove) and (E.Phase <> ppUp) then
+    Exit;
+  T := DropTargetAt(E.Position);
+  if T <> FDropTarget then
+  begin
+    if (FDropTarget <> nil) and Supports(FDropTarget, IDropTarget, Intf) then
+      Intf.DragLeave();
+    FDropTarget := T;
+    FDropAccepted := False;
+  end;
+  if E.Phase = ppMove then
+  begin
+    FDropAccepted := (T <> nil) and Supports(T, IDropTarget, Intf)
+      and Intf.DragOver(FDrag, E.Position - T.WindowOrigin());
+    if FDropAccepted then
+      SetCursorShape(csGrabbing)
+    else
+      SetCursorShape(csNotAllowed);
+    Exit;
+  end;
+  { Released: drop where it was accepted, then end the drag; the source
+    gets the release so it can finish its own press. }
+  Data := FDrag;
+  Source := FCapture;
+  FDrag := nil;
+  FCapture := nil;
+  FDropTarget := nil;
+  if (T <> nil) and Supports(T, IDropTarget, Intf) then
+  begin
+    if FDropAccepted then
+      Intf.Drop(Data, E.Position - T.WindowOrigin());
+    Intf.DragLeave();
+  end;
+  FDropAccepted := False;
+  SetCursorShape(csDefault);
+  if Source <> nil then
+    DispatchPointer(Source, E);
+  UpdateHover(E.Position);
+end;
+
 procedure TWindow.SetCapture(AWidget: TWidget);
 begin
   FCapture := AWidget;
@@ -1583,6 +1716,11 @@ var
 begin
   Ev := E;
   FPointerPos := E.Position;
+  if FDrag <> nil then
+  begin
+    DragPointer(Ev);
+    Exit;
+  end;
   if E.Phase = ppLeave then
     HideTooltip();
   if E.Phase = ppDown then
@@ -1744,6 +1882,11 @@ var
   W: TWidget;
   I: Int;
 begin
+  if (FDrag <> nil) and (E.Phase = kpDown) and (E.Key = kcEscape) then
+  begin
+    CancelDrag();
+    Exit;
+  end;
   if (FKeyPreview <> nil) and FKeyPreview(E) then
   begin
     if E.Phase = kpDown then

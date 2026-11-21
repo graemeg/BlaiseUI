@@ -65,8 +65,18 @@ type
     function HasHeader(): Boolean;
   end;
 
+  { Makes what an item carries when it is dragged (TIconView.DragSource);
+    nil for an item that does not drag. }
+  TIconDragSource = reference to function(AItem: TIconItem): TDragData;
+
   TIconView = class(TWidget)
   private
+    FDragSource: TIconDragSource;
+    { An item to scroll to once the view has a size (it was asked for while
+      the view was hidden or not laid out yet). }
+    FScrollPending: TIconItem;
+    FPressIndex: Int;
+    FPressPos: TPointF;
     FGroups: TList<TIconGroup>;
     { Every item, in group order; FTiles holds each one's tile in content
       coordinates, empty while its group is collapsed. }
@@ -188,6 +198,9 @@ type
     { The group at the point (the view's coordinates); nil when none. }
     function GroupAt(const P: TPointF): TIconGroup;
     property AccessibleName: string read FAccessibleName write FAccessibleName;
+    { When set, pressing an item and moving the pointer a few pixels starts
+      a drag (TWindow.BeginDrag) of what this returns for the item. }
+    property DragSource: TIconDragSource read FDragSource write FDragSource;
   end;
 
 implementation
@@ -330,6 +343,7 @@ end;
 constructor TIconView.Create(AParent: TWidget);
 begin
   inherited Create(AParent);
+  FPressIndex := -1;
   FGroups := TList<TIconGroup>.Create();
   FItems := TList<TIconItem>.Create();
   FTiles := TList<TRectF>.Create();
@@ -775,6 +789,12 @@ var
   Index: Int;
   R: TRectF;
 begin
+  FScrollPending := nil;
+  if (AItem <> nil) and ((Bounds.Width <= 0) or not IsEffectivelyVisible()) then
+  begin
+    FScrollPending := AItem;
+    Exit;
+  end;
   EnsureLayout();
   if AItem = nil then
     Exit;
@@ -870,6 +890,8 @@ begin
   inherited ArrangeContent(ABounds);
   EnsureLayout();
   ClampScroll();
+  if (FScrollPending <> nil) and (Bounds.Width > 0) and (FItems.IndexOf(FScrollPending) >= 0) then
+    ScrollToItem(FScrollPending);
 end;
 
 procedure TIconView.PaintTile(ACanvas: ICanvas; AIndex: Int; const R: TRectF);
@@ -1031,14 +1053,28 @@ begin
   Index := ItemAt(E.Position);
   Choose(Index, mdShift in E.Modifiers, (mdControl in E.Modifiers) or (mdSuper in E.Modifiers));
   if (Index >= 0) and (E.ClickCount = 2) then
-    Activated.Emit(FItems[Index]);
+    Activated.Emit(FItems[Index])
+  else
+  begin
+    FPressIndex := Index;
+    FPressPos := E.Position;
+  end;
   Result := True;
 end;
 
 function TIconView.PointerMove(const E: TPointerEvent): Boolean;
 var
   B, Thumb: TRectF;
+  Data: TDragData;
 begin
+  if (FPressIndex >= 0) and Assigned(FDragSource) and ((E.Position - FPressPos).Length() > 4) then
+  begin
+    Data := FDragSource(FItems[FPressIndex]);
+    FPressIndex := -1;
+    if (Data <> nil) and (Window() <> nil) then
+      Window().BeginDrag(Data);
+    Exit(True);
+  end;
   if not FDraggingBar then
     Exit(False);
   B := VBarRect();
@@ -1052,6 +1088,7 @@ end;
 
 function TIconView.PointerUp(const E: TPointerEvent): Boolean;
 begin
+  FPressIndex := -1;
   if FDraggingBar then
   begin
     FDraggingBar := False;
@@ -1313,6 +1350,7 @@ begin
     ContextRequested.DisconnectAll();
   if GroupToggled <> nil then
     GroupToggled.DisconnectAll();
+  FDragSource := nil;
 end;
 
 end.

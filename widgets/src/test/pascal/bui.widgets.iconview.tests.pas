@@ -17,7 +17,7 @@ uses
   blaise.testing, SysUtils, strutils, generics.collections,
   bui.core.geometry, bui.core.colour, bui.graphics.image, bui.graphics.golden,
   bui.platform, bui.platform.events, bui.platform.headless,
-  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing,
+  bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.testing,
   bui.widgets.iconview;
 
 type
@@ -43,6 +43,7 @@ type
     procedure TestARightClickSelectsAndAsksForAMenu;
     procedure TestAContextRequestKnowsTheGroupItWasOver;
     procedure TestTheCurrentItemScrollsIntoView;
+    procedure TestAnItemSelectedWhileHiddenIsInViewWhenShown;
     procedure TestTilesAndHeadersAreDescribed;
     procedure TestTooltipsComeFromTheItemUnderThePointer;
     procedure TestMultiSelectToggleAndRangeWithTheMouse;
@@ -315,6 +316,43 @@ begin
   AssertTrue('on screen', (R.Top >= 0) and (R.Bottom() <= 200));
   D.Scroll(PointF(100, 100), -10000);
   AssertEquals('scrolled back to the top', Float64(0), Float64(FView.ScrollY), 0);
+end;
+
+{ Selected while the view is hidden (as a file dialog does before switching
+  to its icon view), the item is scrolled to for the width the view gets,
+  not the width it had while hidden. }
+procedure TIconViewTests.TestAnItemSelectedWhileHiddenIsInViewWhenShown;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  Box: TVBox;
+  V: TIconView;
+  G: TIconGroup;
+  D: TTestDriver;
+  R: TRectF;
+  I: Int;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Hidden', 440, 200);
+  { In a box, which lays out only the children that show. }
+  Box := TVBox.Create(nil);
+  V := TIconView.Create(Box);
+  V.Layout.Stretch := 1;
+  G := V.AddGroup('');
+  for I := 0 to 11 do
+    G.Add('item ' + IntToStr(I));
+  V.ItemsChanged();
+  V.Visible := False;
+  W.SetRoot(Box);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  D.RunFrames(1);
+  V.SelectItem(G.Item(5));
+  V.Visible := True;
+  D.RunFrames(1);
+  R := V.ItemRect(G.Item(5));
+  AssertTrue('on screen', (R.Top >= 0) and (R.Bottom() <= 200));
+  AssertTrue('not scrolled as if one column wide', V.ScrollY < 200);
 end;
 
 procedure TIconViewTests.TestTilesAndHeadersAreDescribed;

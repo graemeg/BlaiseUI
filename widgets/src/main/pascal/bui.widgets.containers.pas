@@ -32,7 +32,9 @@ type
     FIconOnly: Boolean;
     FChecked: Boolean;
     FDropDown: Boolean;
+    FTintIcon: Boolean;
     procedure SetIcon(AValue: THvifIcon);
+    procedure DrawIcon(ACanvas: ICanvas; const ABox: TRectF);
     procedure SetDropDown(AValue: Boolean);
     procedure PaintDropDownArrow(ACanvas: ICanvas; ACentreX, ACentreY: Float32);
     procedure SetIconOnly(AValue: Boolean);
@@ -53,6 +55,10 @@ type
     { Opens a menu when clicked (ShowDropDownMenu in Clicked): drawn with
       a down arrow after the text, and described as showing a menu. }
     property DropDown: Boolean read FDropDown write SetDropDown;
+    { Draws the icon in the text colour (the disabled text colour while the
+      button is disabled) instead of its own colours, for monochrome action
+      icons such as those in bui.widgets.fileicons. }
+    property TintIcon: Boolean read FTintIcon write FTintIcon;
   end;
 
   TToolBar = class(THBox)
@@ -281,11 +287,31 @@ begin
   if FIconOnly then
   begin
     Theme().PaintToolButton(ACanvas, R, St, TTextLine.Create(Theme().Font(tsBody), ''));
-    FIcon.Draw(ACanvas, RectF(R.Left + (R.Width - 16) / 2, R.Top + (R.Height - 16) / 2, 16, 16));
+    DrawIcon(ACanvas, RectF(R.Left + (R.Width - 16) / 2, R.Top + (R.Height - 16) / 2, 16, 16));
     Exit;
   end;
   Theme().PaintToolButton(ACanvas, RectF(R.Left + 20, R.Top, R.Width - 20, R.Height), St, Line());
-  FIcon.Draw(ACanvas, RectF(R.Left + 8, R.Top + (R.Height - 16) / 2, 16, 16));
+  DrawIcon(ACanvas, RectF(R.Left + 8, R.Top + (R.Height - 16) / 2, 16, 16));
+end;
+
+procedure TToolButton.DrawIcon(ACanvas: ICanvas; const ABox: TRectF);
+var
+  Ink: TColor;
+begin
+  if not FTintIcon then
+  begin
+    FIcon.Draw(ACanvas, ABox);
+    Exit;
+  end;
+  if IsEffectivelyEnabled() then
+    Ink := Theme().Color(crText)
+  else
+    Ink := Theme().Color(crTextDisabled);
+  FIcon.Draw(ACanvas, ABox,
+    function(const AColor: TColor): TColor
+    begin
+      Result := TColor.Create(Ink.R, Ink.G, Ink.B, AColor.A);
+    end);
 end;
 
 procedure TToolButton.PaintDropDownArrow(ACanvas: ICanvas; ACentreX, ACentreY: Float32);

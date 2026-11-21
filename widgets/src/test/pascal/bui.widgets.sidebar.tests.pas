@@ -39,12 +39,32 @@ type
     procedure TestIconsAreTintedLikeTheText;
     procedure TestItemsAreAccessible;
     procedure TestTabsCanBeHiddenAndTheSideBarDrivesThePages;
+    procedure TestItemsCanBeRemovedAndMoved;
+    procedure TestDraggingAnItemMovesIt;
+    procedure TestItemsDoNotMoveUnlessReorderable;
+    procedure TestADroppedPathIsOfferedWithItsPlace;
+    procedure TestARightClickDoesNotChooseTheItem;
+    procedure TestUntintedIconsKeepTheirColours;
+    procedure TestNothingNeedBeChosen;
   end;
 
 implementation
 
-{ A black square filling the icon, as a monochrome icon is. }
-function BlackSquareIcon(): THvifIcon;
+function Ptr(APhase: TPointerPhase; const P: TPointF): TPointerEvent;
+begin
+  Result.PointerId := 0;
+  Result.Kind := pkMouse;
+  Result.Phase := APhase;
+  Result.Position := P;
+  Result.Button := mbLeft;
+  Result.Buttons := [mbLeft];
+  Result.Modifiers := [];
+  Result.ClickCount := 1;
+  Result.Pressure := 0;
+  Result.TimestampNs := 0;
+end;
+
+function SquareIcon(const AColour: string): THvifIcon;
 var
   W: THvifWriter;
   P: THvifPath;
@@ -65,8 +85,14 @@ begin
   W := THvifWriter.Create();
   SetLength(Paths, 1);
   Paths[0] := W.AddPath(P);
-  W.AddFillShape(W.AddSolidStyle(TColor.FromHex('#000000')), Paths);
+  W.AddFillShape(W.AddSolidStyle(TColor.FromHex(AColour)), Paths);
   Result := THvifIcon.Parse(W.ToBytes());
+end;
+
+{ A black square filling the icon, as a monochrome icon is. }
+function BlackSquareIcon(): THvifIcon;
+begin
+  Result := SquareIcon('#000000');
 end;
 
 function TSideBarTests.NewDriver(): TTestDriver;
@@ -230,6 +256,153 @@ begin
   FPages.TabsVisible := True;
   D.RunFrames(1);
   AssertTrue('the tabs come back', D.Exists(srTab, 'Minecraft'));
+end;
+
+procedure TSideBarTests.TestItemsCanBeRemovedAndMoved;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FBar.Select(1);
+  D.RunFrames(1);
+  FChanged := '';
+  FBar.Move(1, 2);
+  AssertEquals('General', FBar.ItemText(0));
+  AssertEquals('Java', FBar.ItemText(1));
+  AssertEquals('Minecraft', FBar.ItemText(2));
+  AssertEquals('the choice follows the item', 2, FBar.SelectedIndex);
+  FBar.Move(2, 0);
+  AssertEquals('Minecraft', FBar.ItemText(0));
+  AssertEquals(0, FBar.SelectedIndex);
+  FBar.Remove(2);
+  AssertEquals(2, FBar.Count());
+  AssertEquals(0, FBar.SelectedIndex);
+  FBar.Remove(0);
+  AssertEquals(1, FBar.Count());
+  AssertEquals('removing the chosen item leaves none chosen', -1, FBar.SelectedIndex);
+  AssertEquals('and moving says nothing', '', FChanged);
+end;
+
+procedure TSideBarTests.TestDraggingAnItemMovesIt;
+var
+  D: TTestDriver;
+  B: TRectF;
+  Moves: string;
+begin
+  D := NewDriver();
+  FBar.Reorderable := True;
+  Moves := '';
+  FBar.Moved.Connect(procedure(AMove: TSideBarMove)
+    begin
+      Moves := Moves + IntToStr(AMove.FromIndex) + '>' + IntToStr(AMove.ToIndex) + ' ';
+    end);
+  B := FBar.WindowBounds();
+  { General (row 0) to the gap below Java (the last row). }
+  D.Drag(PointF(B.Left + 40, B.Top + 16), PointF(B.Left + 40, B.Top + 2 * 32 + 28));
+  AssertEquals('Minecraft', FBar.ItemText(0));
+  AssertEquals('Java', FBar.ItemText(1));
+  AssertEquals('General', FBar.ItemText(2));
+  AssertEquals('0>2 ', Moves);
+  AssertEquals('still chosen', 2, FBar.SelectedIndex);
+  { Back to the top: the gap above the first row. }
+  D.Drag(PointF(B.Left + 40, B.Top + 2 * 32 + 16), PointF(B.Left + 40, B.Top + 3));
+  AssertEquals('General', FBar.ItemText(0));
+  AssertEquals('0>2 2>0 ', Moves);
+  { Dropped where it already is: no move. }
+  D.Drag(PointF(B.Left + 40, B.Top + 16), PointF(B.Left + 40, B.Top + 30));
+  AssertEquals('0>2 2>0 ', Moves);
+end;
+
+procedure TSideBarTests.TestItemsDoNotMoveUnlessReorderable;
+var
+  D: TTestDriver;
+  B: TRectF;
+begin
+  D := NewDriver();
+  B := FBar.WindowBounds();
+  D.Drag(PointF(B.Left + 40, B.Top + 16), PointF(B.Left + 40, B.Top + 2 * 32 + 28));
+  AssertEquals('General', FBar.ItemText(0));
+  AssertEquals('Java', FBar.ItemText(2));
+end;
+
+procedure TSideBarTests.TestADroppedPathIsOfferedWithItsPlace;
+var
+  D: TTestDriver;
+  B: TRectF;
+  Got: string;
+begin
+  D := NewDriver();
+  Got := '';
+  FBar.Dropped.Connect(procedure(ADrop: TSideBarDrop)
+    begin
+      Got := Got + ADrop.Text + '@' + IntToStr(ADrop.Index) + ' ';
+    end);
+  B := FBar.WindowBounds();
+  { Not accepted until the kind is named. }
+  FWin.BeginDrag(TDragData.Create('text/uri-list', '/tmp/a', nil));
+  FWin.Pointer(Ptr(ppMove, PointF(B.Left + 40, B.Top + 30)));
+  FWin.Pointer(Ptr(ppUp, PointF(B.Left + 40, B.Top + 30)));
+  AssertEquals('', Got);
+  FBar.AcceptDropKind := 'text/uri-list';
+  FWin.BeginDrag(TDragData.Create('text/plain', 'words', nil));
+  FWin.Pointer(Ptr(ppMove, PointF(B.Left + 40, B.Top + 30)));
+  FWin.Pointer(Ptr(ppUp, PointF(B.Left + 40, B.Top + 30)));
+  AssertEquals('another kind is refused', '', Got);
+  FWin.BeginDrag(TDragData.Create('text/uri-list', '/tmp/a', nil));
+  FWin.Pointer(Ptr(ppMove, PointF(B.Left + 40, B.Top + 30)));
+  FWin.Pointer(Ptr(ppUp, PointF(B.Left + 40, B.Top + 30)));
+  AssertEquals('between the first and second', '/tmp/a@1 ', Got);
+  FWin.BeginDrag(TDragData.Create('text/uri-list', '/tmp/b', nil));
+  FWin.Pointer(Ptr(ppMove, PointF(B.Left + 40, B.Top + 250)));
+  FWin.Pointer(Ptr(ppUp, PointF(B.Left + 40, B.Top + 250)));
+  AssertEquals('below the rows: at the end', '/tmp/a@1 /tmp/b@3 ', Got);
+  AssertEquals('the bar leaves adding to its owner', 3, FBar.Count());
+end;
+
+procedure TSideBarTests.TestARightClickDoesNotChooseTheItem;
+var
+  D: TTestDriver;
+  B: TRectF;
+  Rows: string;
+begin
+  D := NewDriver();
+  Rows := '';
+  FBar.ContextRequested.Connect(procedure(ARow: Int) begin Rows := Rows + IntToStr(ARow) + ' '; end);
+  B := FBar.WindowBounds();
+  D.RightClickAt(PointF(B.Left + 40, B.Top + 2 * 32 + 16));
+  AssertEquals('2 ', Rows);
+  AssertEquals('the chosen item stays', 0, FBar.SelectedIndex);
+  AssertEquals('', FChanged);
+end;
+
+procedure TSideBarTests.TestUntintedIconsKeepTheirColours;
+var
+  D: TTestDriver;
+  B: TRectF;
+  Shot: TPixelBuffer;
+begin
+  D := NewDriver();
+  FBar.TintIcons := False;
+  FBar.Add('Red', SquareIcon('#ff0000'));
+  D.RunFrames(1);
+  Shot := D.Screenshot();
+  B := D.Find(srListItem, 'Red').Bounds;
+  AssertEquals('#ff0000ff', Shot.GetColor(Trunc(B.Left + 8 + 10), Trunc(B.Top + B.Height / 2)).ToHex());
+end;
+
+procedure TSideBarTests.TestNothingNeedBeChosen;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FBar.ClearChoice();
+  D.RunFrames(1);
+  AssertEquals(-1, FBar.SelectedIndex);
+  AssertFalse(ssSelected in D.Find(srListItem, 'General').States);
+  AssertEquals('silently', '', FChanged);
+  D.Perform(srListItem, 'General', saPress);
+  AssertEquals(0, FBar.SelectedIndex);
+  AssertEquals('choosing again says so', '0 ', FChanged);
 end;
 
 initialization

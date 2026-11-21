@@ -17,7 +17,9 @@ uses
   bui.text.font, bui.text.layout, bui.text.defaultfonts,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.testing,
-  bui.widgets.basic, bui.widgets.dialogs;
+  IO.Files,
+  bui.widgets.basic, bui.widgets.views, bui.widgets.menus, bui.widgets.sidebar, bui.widgets.places,
+  bui.widgets.dialogs;
 
 type
   TDialogTests = class(TTestCase)
@@ -26,7 +28,12 @@ type
     FApp: TApplication;
     FWin: TWindow;
     FButton: TButton;
-    function NewDriver(): TTestDriver;
+    FPlaces: TPlaces;
+    function NewDriver(AWidth: Float32 = 520; AHeight: Float32 = 460): TTestDriver;
+    function NewFileDriver(): TTestDriver;
+    function TempFolder(const AName: string): string;
+    function OpenIn(const ADir: string; AMode: TFileDialogMode = fdOpen; const AFilter: string = '*'): TFileDialog;
+    procedure RightClickRow(D: TTestDriver; const AName: string);
   published
     procedure TestWindowKnowsItsApplication;
     procedure TestMessageDialogEnterAndEscape;
@@ -37,6 +44,24 @@ type
     procedure TestFileDialogNavigatesAndFilters;
     procedure TestFolderDialogListsFoldersOnlyAndChoosesOne;
     procedure TestFolderDialogChoosesTheCurrentFolderWhenNoneIsSelected;
+    procedure TestFileSizesAndTimesAreFormatted;
+    procedure TestTheTableShowsSizeKindAndDate;
+    procedure TestBackForwardAndUp;
+    procedure TestLookInListsTheParents;
+    procedure TestBackspaceGoesUp;
+    procedure TestTheViewSwitchesBetweenDetailsAndIcons;
+    procedure TestFiltersChooseWhatIsListed;
+    procedure TestHiddenFilesShowOnRequest;
+    procedure TestNewFolderFromTheButton;
+    procedure TestRenameFromTheContextMenu;
+    procedure TestDeleteMovesToTheTrash;
+    procedure TestDeleteOffersToDeleteWhenThereIsNoTrash;
+    procedure TestSavingOverAFileAsksFirst;
+    procedure TestPlacesAreListedAndGoToTheirFolder;
+    procedure TestAFolderIsAddedToThePlacesFromTheMenu;
+    procedure TestAPlaceIsRemovedFromItsMenu;
+    procedure TestDraggingAFolderOntoThePlacesAddsIt;
+    procedure TestDraggingAPlaceReordersThePlaces;
     procedure TestColourConversions;
     procedure TestColourDialog;
     procedure TestFontDialog;
@@ -45,13 +70,23 @@ type
 
 implementation
 
-function TDialogTests.NewDriver(): TTestDriver;
+function StripTrailing(const APath: string): string;
+begin
+  Result := APath;
+  while (Length(Result) > 1) and (Result[Length(Result) - 1] = Ord('/')) do
+    Result := Copy(Result, 0, Length(Result) - 1);
+end;
+
+function TDialogTests.NewDriver(AWidth: Float32 = 520; AHeight: Float32 = 460): TTestDriver;
 var
   Box: TVBox;
 begin
   FPlatform := THeadlessPlatform.Create(1);
   FApp := TApplication.Create(FPlatform);
-  FWin := TWindow.Create(FApp, 'Dialogs', 520, 460);
+  FWin := TWindow.Create(FApp, 'Dialogs', AWidth, AHeight);
+  { File dialogs use these places, never the user's own file. }
+  FPlaces := TPlaces.Create();
+  SetSharedPlaces(FPlaces);
   Box := TVBox.Create(nil);
   Box.Padding := TInsets.Uniform(12);
   FButton := TButton.Create(Box, 'Behind');
@@ -185,15 +220,38 @@ begin
   AssertEquals('new.pas', Got);
 end;
 
+function TDialogTests.NewFileDriver(): TTestDriver;
+begin
+  Result := NewDriver(900, 680);
+end;
+
+function TDialogTests.TempFolder(const AName: string): string;
+begin
+  Result := StripTrailing(GetTempDir()) + '/bui-filedialog-' + IntToStr(GetProcessID()) + '-' + AName;
+  if GetFileKind(Result, False) <> fkNone then
+    DeleteTree(Result);
+  ForceDirectories(Result);
+end;
+
+function TDialogTests.OpenIn(const ADir: string; AMode: TFileDialogMode = fdOpen;
+  const AFilter: string = '*'): TFileDialog;
+begin
+  Result := ShowFileDialog(FWin, AMode, 'Files', ADir, AFilter, nil);
+end;
+
+procedure TDialogTests.RightClickRow(D: TTestDriver; const AName: string);
+begin
+  D.RightClickAt(D.Find(srRow, AName).Bounds.Center());
+end;
+
 procedure TDialogTests.TestFileDialogNavigatesAndFilters;
 var
   D: TTestDriver;
   F: TFileDialog;
   Ok: Boolean;
   Got: string;
-  I, GoldenRow: Int;
 begin
-  D := NewDriver();
+  D := NewFileDriver();
   Ok := False;
   { A folder of its own, so the rows asked for are always in view. }
   F := ShowFileDialog(FWin, fdOpen, 'Open', ModuleTestResource('filedialog'), '*.png',
@@ -203,23 +261,20 @@ begin
       Got := APath;
     end);
   D.RunFrames(1);
-  AssertEquals('parent entry first', '../', F.Entry(0));
-  GoldenRow := -1;
-  for I := 0 to F.EntryCount() - 1 do
-    if F.Entry(I) = 'images/' then
-      GoldenRow := I;
-  AssertTrue('directory listed', GoldenRow > 0);
-  D.Perform(srListItem, 'images/', saPress);
+  AssertEquals('only the folder: no parent row', 1, F.EntryCount());
+  AssertEquals('images', F.Entry(0));
+  AssertTrue(F.EntryIsFolder(0));
+  D.Perform(srRow, 'images', saPress);
   AssertTrue('navigated', Pos('/images', F.Directory) > 0);
-  AssertEquals('the parent and the two images', 3, F.EntryCount());
-  for I := 1 to F.EntryCount() - 1 do
-    AssertTrue('only png files: ' + F.Entry(I), Pos('.png', F.Entry(I)) > 0);
+  AssertEquals('the two images', 2, F.EntryCount());
+  AssertEquals('greeter-1x.png', F.Entry(0));
+  AssertEquals('other.png', F.Entry(1));
   D.Focus(srTextField, 'File name');
   D.TypeText('missing.png');
   D.PressKey(kcEnter, []);
   AssertTrue('a missing file is not accepted when opening', not Ok);
   AssertEquals('still open', 1, FWin.PopupCount());
-  D.Perform(srListItem, 'greeter-1x.png', saFocus);
+  D.Perform(srRow, 'greeter-1x.png', saFocus);
   AssertEquals('selection fills the name', 'greeter-1x.png', F.NameEdit.Text);
   D.Click(srButton, 'Open');
   AssertTrue('opened', Ok);
@@ -233,7 +288,7 @@ var
   Ok: Boolean;
   Got: string;
 begin
-  D := NewDriver();
+  D := NewFileDriver();
   Ok := False;
   F := ShowFileDialog(FWin, fdFolder, 'Choose a folder', ModuleTestResource('filedialog'), '*',
     procedure (AOk: Boolean; const APath: string)
@@ -242,16 +297,16 @@ begin
       Got := APath;
     end);
   D.RunFrames(1);
-  AssertEquals('the parent and the one folder', 2, F.EntryCount());
-  AssertEquals('../', F.Entry(0));
-  AssertEquals('images/', F.Entry(1));
-  { Inside, the files are left out: only the way back is listed. }
-  D.Perform(srListItem, 'images/', saPress);
+  AssertEquals('the one folder', 1, F.EntryCount());
+  AssertEquals('images', F.Entry(0));
+  AssertFalse('no file types to choose', D.Exists(srComboBox, 'Files of type'));
+  { Inside, the files are left out. }
+  D.Perform(srRow, 'images', saPress);
   AssertTrue('navigated', Pos('/images', F.Directory) > 0);
-  AssertEquals('no files in a folder chooser', 1, F.EntryCount());
-  D.Perform(srListItem, '../', saPress);
-  AssertEquals('back', 2, F.EntryCount());
-  D.Perform(srListItem, 'images/', saFocus);
+  AssertEquals('no files in a folder chooser', 0, F.EntryCount());
+  D.Click(srButton, 'Parent Folder');
+  AssertEquals('back', 1, F.EntryCount());
+  D.Perform(srRow, 'images', saFocus);
   AssertEquals('selecting a folder names it', 'images', F.NameEdit.Text);
   AssertTrue('Choose, not Open', D.Exists(srButton, 'Choose'));
   D.Click(srButton, 'Choose');
@@ -267,7 +322,7 @@ var
   Ok: Boolean;
   Got: string;
 begin
-  D := NewDriver();
+  D := NewFileDriver();
   Ok := False;
   F := ShowFileDialog(FWin, fdFolder, 'Choose a folder', ModuleTestResource('filedialog'), '*',
     procedure (AOk: Boolean; const APath: string)
@@ -276,11 +331,442 @@ begin
       Got := APath;
     end);
   D.RunFrames(1);
-  D.Perform(srListItem, 'images/', saPress);
+  D.Perform(srRow, 'images', saPress);
   D.Click(srButton, 'Choose');
   AssertTrue('chosen', Ok);
   AssertEquals('the folder navigated into', F.Directory, Got);
   AssertTrue(Pos('/filedialog/images', Got) > 0);
+end;
+
+procedure TDialogTests.TestFileSizesAndTimesAreFormatted;
+begin
+  AssertEquals('1 byte', FormatFileSize(1));
+  AssertEquals('361 bytes', FormatFileSize(361));
+  AssertEquals('1023 bytes', FormatFileSize(1023));
+  AssertEquals('1.00 KiB', FormatFileSize(1024));
+  AssertEquals('1.72 KiB', FormatFileSize(1761));
+  AssertEquals('11.48 KiB', FormatFileSize(11756));
+  AssertEquals('3.10 MiB', FormatFileSize(3250586));
+  AssertEquals('folders have none', '--', FormatFileSize(-1));
+  AssertEquals('01/01/1970 00:00', FormatFileTime(0, 0));
+  AssertEquals('21/11/2026 10:12', FormatFileTime(1795255920000, 0));
+  AssertEquals('an hour east', '21/11/2026 11:12', FormatFileTime(1795255920000, 3600));
+  AssertEquals('across midnight', '31/12/1969 23:00', FormatFileTime(0, -3600));
+  AssertEquals('leap day', '29/02/2024 12:00', FormatFileTime(1709208000000, 0));
+end;
+
+procedure TDialogTests.TestTheTableShowsSizeKindAndDate;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Row: TSemanticNode;
+  I: Int;
+  Cells: string;
+begin
+  D := NewFileDriver();
+  F := OpenIn(ModuleTestResource('filedialog') + '/images');
+  D.RunFrames(1);
+  AssertEquals(3, F.EntryCount());
+  AssertTrue(D.Exists(srColumnHeader, 'Name'));
+  AssertTrue(D.Exists(srColumnHeader, 'Size'));
+  AssertTrue(D.Exists(srColumnHeader, 'Kind'));
+  AssertTrue(D.Exists(srColumnHeader, 'Date Modified'));
+  Row := D.Find(srRow, 'notes.txt');
+  Cells := '';
+  for I := 0 to Row.Children.Count - 1 do
+    Cells := Cells + Row.Children[I].Name + '|';
+  AssertTrue(Cells, Pos('notes.txt|13 bytes|TXT File|', Cells) = 0);
+  AssertEquals('a date and a time', 16, Length(Row.Children[3].Name));
+  F.Done(drCancel);
+end;
+
+procedure TDialogTests.TestBackForwardAndUp;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Root: string;
+begin
+  D := NewFileDriver();
+  Root := StripTrailing(ExpandFileName(ModuleTestResource('filedialog')));
+  F := OpenIn(Root);
+  D.RunFrames(1);
+  AssertFalse('nowhere to go back to', F.CanGoBack());
+  AssertFalse(D.Find(srButton, 'Back').States * [ssDisabled] = []);
+  D.Perform(srRow, 'images', saPress);
+  AssertTrue(F.CanGoBack());
+  D.Click(srButton, 'Back');
+  AssertEquals(Root, F.Directory);
+  AssertTrue(F.CanGoForward());
+  D.Click(srButton, 'Forward');
+  AssertTrue(Pos('/images', F.Directory) > 0);
+  AssertFalse(F.CanGoForward());
+  D.Click(srButton, 'Parent Folder');
+  AssertEquals(Root, F.Directory);
+  AssertEquals('the folder come out of is selected', 'images', F.CurrentEntry().Name);
+  F.ChangeDirectory('/');
+  AssertTrue('no parent of the root', ssDisabled in D.Find(srButton, 'Parent Folder').States);
+  D.Click(srButton, 'Home Folder');
+  AssertEquals(HomeDirectory(), F.Directory);
+  F.Done(drCancel);
+end;
+
+procedure TDialogTests.TestLookInListsTheParents;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Root: string;
+begin
+  D := NewFileDriver();
+  Root := StripTrailing(ExpandFileName(ModuleTestResource('filedialog')));
+  F := OpenIn(Root + '/images');
+  D.RunFrames(1);
+  AssertEquals(Root + '/images', F.LookIn.ItemText(0));
+  AssertEquals(Root, F.LookIn.ItemText(1));
+  AssertEquals('/', F.LookIn.ItemText(F.LookIn.ItemCount() - 1));
+  AssertEquals(0, F.LookIn.ItemIndex);
+  F.LookIn.ItemIndex := 1;
+  AssertEquals('choosing a parent goes there', Root, F.Directory);
+  AssertEquals('and it heads the list', Root, F.LookIn.ItemText(0));
+  F.Done(drCancel);
+end;
+
+procedure TDialogTests.TestBackspaceGoesUp;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Root: string;
+begin
+  D := NewFileDriver();
+  Root := StripTrailing(ExpandFileName(ModuleTestResource('filedialog')));
+  F := OpenIn(Root + '/images');
+  D.RunFrames(1);
+  D.Focus(srTable, 'Files');
+  D.PressKey(kcBackspace, []);
+  AssertEquals(Root, F.Directory);
+  { In the name field Backspace edits the name. }
+  D.Focus(srTextField, 'File name');
+  D.TypeText('ab');
+  D.PressKey(kcBackspace, []);
+  AssertEquals('a', F.NameEdit.Text);
+  AssertEquals(Root, F.Directory);
+  F.Done(drCancel);
+end;
+
+procedure TDialogTests.TestTheViewSwitchesBetweenDetailsAndIcons;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+begin
+  D := NewFileDriver();
+  F := OpenIn(ModuleTestResource('filedialog') + '/images');
+  D.RunFrames(1);
+  AssertTrue(F.ViewMode = fvDetails);
+  AssertTrue(ssChecked in D.Find(srButton, 'Detail View').States);
+  D.Perform(srRow, 'other.png', saFocus);
+  D.Click(srButton, 'Icon View');
+  AssertTrue(F.ViewMode = fvIcons);
+  AssertTrue(ssChecked in D.Find(srButton, 'Icon View').States);
+  AssertFalse('the table is hidden', D.Exists(srTable, 'Files'));
+  AssertTrue(D.Exists(srListItem, 'notes.txt'));
+  AssertEquals('the selection is kept', 'other.png', F.CurrentEntry().Name);
+  D.Perform(srListItem, 'notes.txt', saFocus);
+  AssertEquals('notes.txt', F.NameEdit.Text);
+  D.Click(srButton, 'Detail View');
+  AssertTrue(D.Exists(srTable, 'Files'));
+  AssertEquals('notes.txt', F.CurrentEntry().Name);
+  F.Done(drCancel);
+end;
+
+procedure TDialogTests.TestFiltersChooseWhatIsListed;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+begin
+  D := NewFileDriver();
+  F := OpenIn(ModuleTestResource('filedialog') + '/images', fdOpen,
+    'Images (*.png;*.jpg)|Text files (*.txt)|All files (*)');
+  D.RunFrames(1);
+  AssertEquals(3, F.FilterCount());
+  AssertEquals('Images (*.png;*.jpg)', F.FilterText(0));
+  AssertEquals('Images (*.png;*.jpg)', D.Find(srComboBox, 'Files of type').Value);
+  AssertEquals(2, F.EntryCount());
+  F.FilterIndex := 1;
+  AssertEquals(1, F.EntryCount());
+  AssertEquals('notes.txt', F.Entry(0));
+  F.FilterIndex := 2;
+  AssertEquals(3, F.EntryCount());
+  F.Done(drCancel);
+end;
+
+procedure TDialogTests.TestHiddenFilesShowOnRequest;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Dir: string;
+begin
+  D := NewFileDriver();
+  Dir := TempFolder('hidden');
+  WriteFile(Dir + '/.secret', 'x');
+  WriteFile(Dir + '/plain', 'x');
+  F := OpenIn(Dir);
+  D.RunFrames(1);
+  AssertEquals(1, F.EntryCount());
+  RightClickRow(D, 'plain');
+  D.Perform(srMenuItem, 'Show Hidden Files', saPress);
+  AssertTrue(F.ShowHidden);
+  AssertEquals(2, F.EntryCount());
+  AssertEquals('.secret', F.Entry(0));
+  F.Done(drCancel);
+  DeleteTree(Dir);
+end;
+
+procedure TDialogTests.TestNewFolderFromTheButton;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Dir: string;
+begin
+  D := NewFileDriver();
+  Dir := TempFolder('newfolder');
+  F := OpenIn(Dir);
+  D.RunFrames(1);
+  D.Click(srButton, 'New Folder');
+  AssertTrue('asks for a name', D.Exists(srDialog, 'New Folder'));
+  D.TypeText('Made');
+  D.PressKey(kcEnter, []);
+  AssertTrue('made', GetFileKind(Dir + '/Made') = fkDirectory);
+  AssertEquals(1, F.EntryCount());
+  AssertEquals('and selected', 'Made', F.CurrentEntry().Name);
+  { The same name again is refused, and says so. }
+  D.Click(srButton, 'New Folder');
+  D.TypeText('Made');
+  D.PressKey(kcEnter, []);
+  AssertTrue(D.Exists(srLabel, 'Could not make a folder called "Made" here.'));
+  D.Click(srButton, 'OK');
+  AssertFalse(F.CreateFolder('a/b'));
+  AssertEquals('only the file dialog is left', 1, FWin.PopupCount());
+  F.Done(drCancel);
+  DeleteTree(Dir);
+end;
+
+procedure TDialogTests.TestRenameFromTheContextMenu;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Dir: string;
+begin
+  D := NewFileDriver();
+  Dir := TempFolder('rename');
+  WriteFile(Dir + '/before.txt', 'x');
+  F := OpenIn(Dir);
+  D.RunFrames(1);
+  RightClickRow(D, 'before.txt');
+  AssertTrue(D.Exists(srMenuItem, 'Delete'));
+  AssertFalse('only folders become places', D.Exists(srMenuItem, 'Add to Places'));
+  D.Perform(srMenuItem, 'Rename', saPress);
+  AssertEquals('before.txt', D.Find(srTextField, 'New name').Value);
+  D.TypeText('after.txt');
+  D.PressKey(kcEnter, []);
+  AssertTrue(FileExists(Dir + '/after.txt'));
+  AssertFalse(FileExists(Dir + '/before.txt'));
+  AssertEquals('after.txt', F.Entry(0));
+  F.Done(drCancel);
+  DeleteTree(Dir);
+end;
+
+procedure TDialogTests.TestDeleteMovesToTheTrash;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Dir, Trashed: string;
+begin
+  D := NewFileDriver();
+  Dir := TempFolder('trash');
+  WriteFile(Dir + '/junk.txt', 'x');
+  F := OpenIn(Dir);
+  Trashed := '';
+  F.TrashFunc := function(const APath: string): Boolean
+    begin
+      Trashed := APath;
+      DeleteTree(APath);
+      Result := True;
+    end;
+  D.RunFrames(1);
+  RightClickRow(D, 'junk.txt');
+  D.Perform(srMenuItem, 'Delete', saPress);
+  AssertTrue('asks first', D.Exists(srLabel, 'Move "junk.txt" to the trash?'));
+  D.Click(srButton, 'Yes');
+  AssertEquals(Dir + '/junk.txt', Trashed);
+  AssertEquals(0, F.EntryCount());
+  F.Done(drCancel);
+  DeleteTree(Dir);
+end;
+
+procedure TDialogTests.TestDeleteOffersToDeleteWhenThereIsNoTrash;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Dir: string;
+begin
+  D := NewFileDriver();
+  Dir := TempFolder('notrash');
+  ForceDirectories(Dir + '/full/inner');
+  WriteFile(Dir + '/full/inner/file', 'x');
+  F := OpenIn(Dir);
+  F.TrashFunc := function(const APath: string): Boolean
+    begin
+      Result := False;
+    end;
+  D.RunFrames(1);
+  RightClickRow(D, 'full');
+  D.Perform(srMenuItem, 'Delete', saPress);
+  D.Click(srButton, 'Yes');
+  AssertTrue('asks again', D.Exists(srLabel,
+    '"full" cannot be moved to the trash. Delete it permanently? This cannot be undone.'));
+  AssertTrue('nothing gone yet', GetFileKind(Dir + '/full') = fkDirectory);
+  D.Click(srButton, 'Yes');
+  AssertTrue('gone, contents and all', GetFileKind(Dir + '/full') = fkNone);
+  AssertEquals(0, F.EntryCount());
+  F.Done(drCancel);
+  DeleteTree(Dir);
+end;
+
+procedure TDialogTests.TestSavingOverAFileAsksFirst;
+var
+  D: TTestDriver;
+  Dir, Got: string;
+  Ok: Boolean;
+begin
+  D := NewFileDriver();
+  Dir := TempFolder('save');
+  WriteFile(Dir + '/taken.txt', 'x');
+  Ok := False;
+  ShowFileDialog(FWin, fdSave, 'Save', Dir, '*', procedure (AOk: Boolean; const APath: string)
+    begin
+      Ok := AOk;
+      Got := APath;
+    end);
+  D.RunFrames(1);
+  D.TypeText('taken.txt');
+  D.PressKey(kcEnter, []);
+  AssertFalse(Ok);
+  AssertTrue(D.Exists(srLabel, '"taken.txt" already exists. Do you want to replace it?'));
+  D.Click(srButton, 'No');
+  AssertFalse('still choosing', Ok);
+  D.Click(srButton, 'Save');
+  D.Click(srButton, 'Yes');
+  AssertTrue(Ok);
+  AssertEquals(Dir + '/taken.txt', Got);
+  AssertEquals(0, FWin.PopupCount());
+  DeleteTree(Dir);
+end;
+
+procedure TDialogTests.TestPlacesAreListedAndGoToTheirFolder;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Root: string;
+begin
+  D := NewFileDriver();
+  Root := StripTrailing(ExpandFileName(ModuleTestResource('filedialog')));
+  FPlaces.Add('/');
+  FPlaces.Add(Root + '/images');
+  F := OpenIn(Root);
+  D.RunFrames(1);
+  AssertTrue(D.Exists(srListItem, 'Computer'));
+  AssertEquals('no place is this folder', -1, F.PlacesBar.SelectedIndex);
+  D.Perform(srListItem, 'images', saPress);
+  AssertEquals(Root + '/images', F.Directory);
+  AssertEquals(1, F.PlacesBar.SelectedIndex);
+  D.Click(srButton, 'Back');
+  AssertEquals('leaving the place unchooses it', -1, F.PlacesBar.SelectedIndex);
+  F.Done(drCancel);
+end;
+
+procedure TDialogTests.TestAFolderIsAddedToThePlacesFromTheMenu;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Root: string;
+begin
+  D := NewFileDriver();
+  Root := StripTrailing(ExpandFileName(ModuleTestResource('filedialog')));
+  F := OpenIn(Root);
+  D.RunFrames(1);
+  RightClickRow(D, 'images');
+  D.Perform(srMenuItem, 'Add to Places', saPress);
+  AssertEquals(1, FPlaces.Count());
+  AssertEquals(Root + '/images', FPlaces.Item(0).Path);
+  AssertEquals(1, F.PlacesBar.Count());
+  AssertEquals('images', F.PlacesBar.ItemText(0));
+  { Below the rows: the folder shown. }
+  D.RightClickAt(PointF(D.Find(srTable, 'Files').Bounds.Center().X, D.Find(srTable, 'Files').Bounds.Bottom() - 20));
+  D.Perform(srMenuItem, 'Add This Folder to Places', saPress);
+  AssertEquals(2, FPlaces.Count());
+  AssertEquals(Root, FPlaces.Item(1).Path);
+  AssertEquals('it is the folder shown', 1, F.PlacesBar.SelectedIndex);
+  F.Done(drCancel);
+end;
+
+procedure TDialogTests.TestAPlaceIsRemovedFromItsMenu;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+begin
+  D := NewFileDriver();
+  FPlaces.Add('/');
+  FPlaces.Add('/tmp', 'Scratch');
+  F := OpenIn(ModuleTestResource('filedialog'));
+  D.RunFrames(1);
+  D.RightClickAt(D.Find(srListItem, 'Scratch').Bounds.Center());
+  AssertTrue('the click does not go there', Pos('filedialog', F.Directory) > 0);
+  D.Perform(srMenuItem, 'Remove', saPress);
+  AssertEquals(1, FPlaces.Count());
+  AssertEquals('/', FPlaces.Item(0).Path);
+  AssertFalse(D.Exists(srListItem, 'Scratch'));
+  F.Done(drCancel);
+end;
+
+procedure TDialogTests.TestDraggingAFolderOntoThePlacesAddsIt;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Root: string;
+  Bar: TRectF;
+begin
+  D := NewFileDriver();
+  Root := StripTrailing(ExpandFileName(ModuleTestResource('filedialog')));
+  FPlaces.Add('/');
+  F := OpenIn(Root);
+  D.RunFrames(1);
+  Bar := D.Find(srList, 'Places').Bounds;
+  D.Drag(D.Find(srRow, 'images').Bounds.Center(), PointF(Bar.Center().X, Bar.Top + 3));
+  AssertEquals(2, FPlaces.Count());
+  AssertEquals('dropped above the computer', Root + '/images', FPlaces.Item(0).Path);
+  AssertEquals('/', FPlaces.Item(1).Path);
+  AssertEquals('images', F.PlacesBar.ItemText(0));
+  F.Done(drCancel);
+end;
+
+procedure TDialogTests.TestDraggingAPlaceReordersThePlaces;
+var
+  D: TTestDriver;
+  F: TFileDialog;
+  Bar: TRectF;
+begin
+  D := NewFileDriver();
+  FPlaces.Add('/', 'One');
+  FPlaces.Add('/tmp', 'Two');
+  FPlaces.Add('/usr', 'Three');
+  F := OpenIn(ModuleTestResource('filedialog'));
+  D.RunFrames(1);
+  Bar := D.Find(srList, 'Places').Bounds;
+  D.Drag(D.Find(srListItem, 'One').Bounds.Center(), PointF(Bar.Center().X, Bar.Top + 3 * 32 - 2));
+  AssertEquals('Two', FPlaces.Item(0).Name);
+  AssertEquals('Three', FPlaces.Item(1).Name);
+  AssertEquals('One', FPlaces.Item(2).Name);
+  AssertEquals('One', F.PlacesBar.ItemText(2));
+  F.Done(drCancel);
 end;
 
 procedure TDialogTests.TestColourConversions;

@@ -178,6 +178,21 @@ Widgets that accept drops implement `IDropTarget` (`DragEnter`, `DragOver`
 returning the accepted action and an optional drop indicator, `DragLeave`,
 `Drop`).  Internal and external drags use the same interface and data model.
 
+*Implementation status (2026-11-21):* drags inside one window work.  A
+widget holding the pointer calls `TWindow.BeginDrag` with a `TDragData`
+(a kind such as `text/uri-list`, its text, the source widget and an index
+of the source's own).  Until the button is released the window sends the
+pointer to the `IDropTarget` under it instead of the source: `DragOver`
+(the first one stands in for `DragEnter`) answers whether a drop there
+would be taken, the target drawing its own indicator; `Drop` follows on
+release over a target that accepted; `DragLeave` when the pointer leaves
+a target and whenever the drag ends over one.  Escape cancels.  The
+cursor shows whether a drop would be taken.  `TRowView` and `TIconView`
+start drags through their `DragSource` property, and `TSideBar` reorders
+its items and takes drops of one kind (the file dialog's places).  Drags
+between windows and applications, and the platforms' drag sessions, are
+not built yet.
+
 == Focus
 
 * The focus chain is tree order, adjustable with a `TabOrder` value per

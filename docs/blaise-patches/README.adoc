@@ -8,7 +8,8 @@ the toolkit.  It is shared by every session working on the toolkit: record
 an issue here when it is found, so that other sessions know about it and
 the Blaise maintainers can reproduce it.
 
-*Open issues:* one, a generic class's private members (below).  Every
+*Open issues:* two: a generic class's private members, and a method call
+through a property as a statement (below).  Every
 earlier issue is fixed upstream as of Blaise `master` `88b45b57`
 (2026-11-05), which is the minimum compiler for the toolkit.  Fixed entries are
 removed from this document; their history is in its git log (for example
@@ -107,10 +108,79 @@ the specialisation is compiled in a scope that does not see the generic's
 own unit.  Using the specialisation only in the implementation (the field
 declared `TObject` and cast there) compiles.
 
+The same message was seen again on 2026-11-21 (Blaise `master` `d8c79e55`,
+macOS arm64), from the toolkit's own test runner (`toolkit/src/test`,
+`TestRunner`, "at line 0 col 0"), whenever the unit cache in
+`toolkit/target/test-units` was reused after a toolkit main unit had
+changed: the cached `bui.toolkit.tasks.tests` uses `TList<TTaskProgress>`.
+It happens with the toolkit's sources unchanged too, as soon as any of
+them is rebuilt; a fresh test build passes.  Workaround while working:
+`rm -rf toolkit/target/test-units` before `pasbuild test`.
+
 *Workaround in the toolkit:* in `bui.toolkit.tasks`, `TBackgroundTask<T>`
 keeps its fields and `Start` in a second `public` section marked internal,
 and `TTaskContext` offers `SetDeliver` instead of the generic writing its
 private `FDeliver`.  Once fixed, make those members private again.
+
+== Open: a method call through a property, as a statement, is not found
+
+*Status:* worked around; found 2026-11-21 with Blaise `master` `d8c79e55`,
+macOS arm64.
+
+A statement that calls a method of the object a property of the current
+class returns, `Sel.Clear();`, fails to compile:
+
+----
+Semantic error: Undeclared variable 'Sel' at line 30 col 3 in Repro5
+----
+
+The property may be the class's own or inherited, and the statement may
+stand alone or follow `then`.  A longer chain through the same kind of
+property compiles (`Selection.Changed.ConnectMethod(...)` in
+`TSideBar.Create`), and so does `Self.Sel.Clear();`.
+
+[source,pascal]
+----
+program Repro5;
+
+type
+  TSel = class
+  public
+    procedure Clear();
+  end;
+
+  TOne = class
+  private
+    FSel: TSel;
+  public
+    constructor Create();
+    procedure Go();
+    property Sel: TSel read FSel;
+  end;
+
+procedure TSel.Clear();
+begin
+  WriteLn('sel cleared');
+end;
+
+constructor TOne.Create();
+begin
+  FSel := TSel.Create();
+end;
+
+procedure TOne.Go();
+begin
+  Sel.Clear();   { expected: compiles and prints "sel cleared" }
+end;
+
+begin
+  TOne.Create().Go();
+end.
+----
+
+*Workaround in the toolkit:* `TSideBar.SetChosenSilently`
+(`bui.widgets.sidebar`) writes `Self.Selection.Clear()`.  Once fixed, drop
+the `Self.`.
 
 == Porting note: pointer arithmetic is byte-addressed
 
