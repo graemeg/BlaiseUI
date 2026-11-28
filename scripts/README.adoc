@@ -13,9 +13,9 @@ full details; this page says what each one is for and when to use it.
 | `setup-dev-env.sh`
 | Prepare a Linux x86_64 machine (or a cloud session) to build the toolkit.
 
-| `check-win32.sh`
-| Check that the Win32 backend still compiles, while Blaise has no Windows
-  code generator.
+| `windows-test.sh`
+| Cross-build the toolkit for Windows and run its tests (or the examples)
+  in a Windows guest.
 
 | `arm64-emu.sh`
 | Reproduce a Mac-only (arm64) failure on Linux under qemu.
@@ -52,22 +52,31 @@ override the defaults.
 BLAISE_TARBALL=~/Downloads/blaise-v0.16.0-pre-linux-x86_64.tar.gz scripts/setup-dev-env.sh
 ----
 
-== check-win32.sh
+== windows-test.sh
 
-Type-checks the Win32 backend (`platform-win32`) and the toolkit and
-widgets for `windows-x86_64`.  Blaise lists that target but cannot generate
-code for it yet, so the script compiles a small program with `--dump-ast`,
-which runs semantic analysis over every unit and stops before code
-generation.  Run it after changing the Win32 backend, or a toolkit
-interface it uses, to keep it from rotting until it can be built (M9; see
-`docs/platform-win32.adoc`).
+Cross-compiles the toolkit for `windows-x86_64` and runs it in the Blaise
+project's Windows 11 guest (Blaise's `scripts/windows-vm.sh` starts it;
+Windows on Arm runs the x64 programs through its emulation), over ssh.
 
 [source,sh]
 ----
-scripts/check-win32.sh [path-to-blaise]
+scripts/windows-test.sh build [module...]   # cross-compile only; no VM
+scripts/windows-test.sh test [module...]    # run the test runners in the guest
+scripts/windows-test.sh gui [example...]    # copy examples to C:\blaise-test\gui
 ----
 
-The compiler is the argument, else `$PASBUILD_COMPILER`, else `blaise`.
+`test` copies `data/` and every `src/test/resources` to
+`C:\blaise-test\blaiseui` and runs each module's runner from its own folder
+there, as `pasbuild test` would; it prints `WINDOWS_TESTS_OK` when all pass.
+The default modules are those that run on Windows (core, platform, graphics,
+text, toolkit, widgets).  `gui` builds the greeter, the mini IDE and the
+media player; a program started over ssh has no desktop, so run them on the
+guest's own screen.  The output is in `target/windows`.
+
+The compiler is `$BLAISE`, else `$PASBUILD_COMPILER`, else `blaise`.  The
+guest is reached as Blaise's script does: `BLAISE_WINDOWS_SSH_PORT`
+(2222), `BLAISE_WINDOWS_USER` (blaise) and `BLAISE_WINDOWS_KEY`
+(`~/.ssh/blaise_windows`).
 
 == check-metal-goldens.sh
 

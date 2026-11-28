@@ -4,11 +4,14 @@
 
 [NOTE]
 ====
-Status (2026-10-31): written and type-checked, never run.  Blaise
-v0.16.0-pre lists a `windows-x86_64` target but its native code generator
-is not implemented yet ("native backend not yet implemented for target
-windows-x86_64").  M9 continues when a Blaise release generates Windows
-code (D24).
+Status (2026-11-28): runs.  Blaise generates `windows-x86_64` code from
+master `9d76624c`.  The toolkit's tests pass in a Windows 11 guest (x64
+emulation on an Arm Mac) with every golden image byte-identical, and the
+greeter, the media player and the mini IDE run there: mouse, wheel,
+keyboard shortcuts, menus, resizing and the file dialog with the
+computer's drives.  Not yet checked: scaling other than 100 %, several
+monitors, IME, real x64 hardware.  UI Automation and OLE drag and drop are
+not written.
 ====
 
 == What exists
@@ -56,12 +59,36 @@ platform contract on Win32:
 
 `bui.platform.native` selects it under `{$IFDEF WINDOWS}`.
 
-The module is not in the root reactor, because PasBuild would try to
-build it on every host.  `scripts/check-win32.sh` runs Blaise's semantic
-analysis (`--dump-ast`) for `windows-x86_64` over the backend, the native
-selector, the toolkit and the widget set.  It passes; it found real errors
-while the backend was written, so it is worth running after changes to the
-platform contract.
+The module is not in the root reactor, because PasBuild would build it
+for the host.  `scripts/windows-test.sh` cross-compiles the test runners
+and the examples for `windows-x86_64` (`build`, no Windows needed), runs
+the test runners in the Blaise project's Windows guest (`test`), and copies
+the examples there to be tried by hand on its desktop (`gui`).  The
+`windows` profile in the root `project.xml` passes `--target
+windows-x86_64` to Blaise for a PasBuild build.
+
+Modules that run on Windows use no POSIX bindings: `bui.platform.posix`,
+D-Bus, IBus and AT-SPI are for Linux and the BSDs, and the test runners and
+examples leave them (and the macOS units) out under `{$IFNDEF WINDOWS}`.
+The file dialog and places use `bui.core.paths` for paths in Windows form
+(`C:\Users`, either separator) and `bui.platform.drives` for the drives
+listed under "Computer".
+
+=== Paths and the computer
+
+* *Decision:* on Windows the file dialog shows and returns paths in their
+  own form (`C:\Users\blaise\notes.txt`) and accepts either separator.
+  `ComputerPath` (`'/'`) stays the top of the tree on every platform: on
+  POSIX the root folder, on Windows the computer, which lists the drives
+  with their kind and volume label, as Explorer's "This PC" does.  Up from
+  `C:\` goes to it, and Look in ends with "Computer".
+* *Alternatives rejected:* forward slashes everywhere (fewer changes, but
+  foreign to Windows users and to the paths other programs show); listing
+  the drives in Look in only, with no computer view.
+* *Rationale:* applications pass the dialog's result to other programs
+  and show it to people, so it should look as Windows writes it.  Keeping
+  `'/'` as the computer means the places file is the same on every
+  platform, and no real Windows path has that form.
 
 == Still to write
 
@@ -104,14 +131,18 @@ drop").
 * `UpdateLayeredWindow` for popup windows with shadows, if native popups
   are added (D28).
 
-== Verification checklist (when Blaise targets Windows)
+== Verification checklist
 
-. `scripts/check-win32.sh` passes, then build `examples/greeter` and
-  `examples/ide` with `--target windows-x86_64`.
+Done on 2026-11-28 in the Windows 11 guest: `scripts/windows-test.sh test`
+passes; the greeter, media player and mini IDE run, take mouse and keyboard
+input, scroll with the wheel, resize, open menus, quit on Ctrl+Q and browse
+the drives in the file dialog.  Still to do:
+
+. The same on real x64 hardware.
 . The window opens at 100 % and 150 % scaling with sharp text; dragging it
   between monitors of different scale re-renders at the new scale.
-. Mouse, wheel, keyboard shortcuts (Ctrl), Tab focus, clipboard, cursors
-  over edits and splitters.
+. Tab focus, the clipboard to and from another application, cursors over
+  edits and splitters.
 . IME: Japanese (Microsoft IME) composition appears underlined in the field,
   candidates open by the caret, committing inserts the text once.
 . Timers: the caret blinks; `InvokeLater` from a worker thread wakes the

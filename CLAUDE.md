@@ -15,7 +15,7 @@ ideas.
 decided, what is pending), then `docs/README.adoc` and
 `docs/design-overview.adoc`.
 
-Status (2026-10-31): milestones M0–M8 and M10 are implemented (M9, Windows, is written but blocked on Blaise; the GPU renderer is implemented for Metal) (see "Implementation
+Status (2026-11-28): milestones M0–M10 are implemented (M9, Windows, runs in a Windows 11 guest; the GPU renderer is implemented for Metal) (see "Implementation
 progress" in `docs/handoff.adoc`); the Cocoa backend is verified on macOS.
 Run everything with `pasbuild test` (Blaise compiler) from the root; the
 widget tests use the headless backend and golden images, and the D-Bus and
@@ -24,6 +24,9 @@ with `dbus-daemon --session --fork --print-address`)
 (`BUI_UPDATE_GOLDEN=1` rewrites goldens: review them before committing).
 The GPU renderer's widget goldens: `BUI_RENDERER=reference pasbuild test -m
 bui-widgets` (any host) and `scripts/check-metal-goldens.sh` (macOS).
+Windows: `scripts/windows-test.sh test` cross-builds the test runners and runs
+them in the Blaise project's Windows guest (`gui` copies the examples there
+to try by hand); see `docs/platform-win32.adoc`.
 To reproduce a Mac-only (arm64) failure on Linux, use
 `scripts/arm64-emu.sh` (`docs/arm64-emulation.adoc`).
 Before trusting a surprising result, check `docs/blaise-patches/README.adoc`
@@ -126,7 +129,9 @@ not assume FPC behaviour.
   (the Cocoa backend uses the Objective-C runtime C API).
 - Fibres: `async.fibers`, reactors `async.reactor.epoll` / `.kqueue`.
 - Tests: `blaise.testing`.
-- No Windows target yet; no Linux arm64 target yet.
+- Windows x86_64 is a target (`--target windows-x86_64`, from Blaise master
+  `9d76624c`); there is no Linux arm64 target yet.  Path code must accept
+  Windows paths: use `bui.core.paths`, not literal `'/'` joins.
 
 ## Project conventions
 

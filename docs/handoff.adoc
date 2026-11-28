@@ -200,10 +200,11 @@ Working on `master` without interruption, as asked:
   real bus, checked with gdbus), NSAccessibility bridge (cross-compiled).
   Not yet tried with Orca or VoiceOver; see "Implementation status" in
   `accessibility-design.adoc`.
-| M9 | Blocked: Blaise lists `windows-x86_64` but cannot generate its code
-  yet.  The Win32 backend is written and passes semantic analysis for that
-  target (`scripts/check-win32.sh`); UI Automation and OLE drag and drop
-  are designed only.  See `platform-win32.adoc`.
+| M9 | Runs (2026-11-28): Blaise master generates `windows-x86_64` code; the
+  tests pass in a Windows 11 guest with byte-identical goldens
+  (`scripts/windows-test.sh`), and the examples run there, the file dialog
+  with the drives.  UI Automation and OLE drag and drop are designed only.
+  See `platform-win32.adoc`.
 | M10 | Software performance done: a 1280×800 editor frame went from 654 ms
   to 15 ms, 4K from 14.7 s to 33 ms; band rendering on four threads; the
   glyph cache (D29); media widgets (`TVideoView`, `TTimelineView`) and
@@ -280,8 +281,8 @@ owner's machines or an upstream Blaise release:
   (`BUI_ATSPI=1` if accessibility is not already on), Wayland
   text-input-v3 with IBus or Fcitx, and the X11 IBus path with a Chinese
   or Japanese engine (Fcitx 5 too).
-. When Blaise generates Windows code: `scripts/check-win32.sh`, then the
-  checklist in `platform-win32.adoc`, then UI Automation.
+. Windows: the rest of the checklist in `platform-win32.adoc` (scaling,
+  IME, real x64 hardware), then UI Automation.
 . The GPU renderer: Metal is implemented; the deferred items are listed
   under "Implementation notes" in `rendering-design.adoc` (frames in
   flight, keeping glyphs on the GPU, clip-sized layers, analytic strokes).

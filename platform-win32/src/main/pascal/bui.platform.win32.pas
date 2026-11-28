@@ -21,10 +21,9 @@
   * Clipboard (CF_UNICODETEXT), system cursors, settings (double-click
     time, caret blink), OpenUrl through ShellExecuteW.
 
-  STATUS: Blaise cannot generate Windows code yet (v0.16.0-pre).  This unit
-  is type-checked for windows-x86_64 with scripts/check-win32.sh; it has
-  never run.  OLE drag and drop and the UI Automation bridge are designed
-  in docs/platform-win32.adoc but not written. }
+  Built for windows-x86_64 and run with scripts/windows-test.sh.  OLE drag
+  and drop and the UI Automation bridge are designed in
+  docs/platform-win32.adoc but not written. }
 
 unit bui.platform.win32;
 
