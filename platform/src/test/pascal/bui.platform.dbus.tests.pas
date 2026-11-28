@@ -191,6 +191,25 @@ begin
   C.Close();
 end;
 
+type
+  TPumpDone = reference to function(): Boolean;
+
+{ Pump AConn until ADone holds, for up to AMs.  One Pump returns as soon as
+  any bytes arrive (the bus's own traffic, or part of a message), so a
+  single Pump can return before the message a test waits for: on a slow
+  machine the test then saw no reply. }
+procedure PumpUntil(AConn: TDBusConnection; ADone: TPumpDone; AMs: Int);
+var
+  Waited: Int;
+begin
+  Waited := 0;
+  while not ADone() and (Waited < AMs) do
+  begin
+    AConn.Pump(50);
+    Waited := Waited + 50;
+  end;
+end;
+
 procedure TDBusTests.TestExportedObjectAndSignal;
 var
   Server, Client: TDBusConnection;
@@ -199,13 +218,16 @@ var
   SignalText: string;
   Serial: UInt32;
   Raised: Boolean;
+  Calls: Int;
 begin
   Server := Bus();
   Client := TDBusConnection.Create(SessionBusAddress());
+  Calls := 0;
   Server.Handler := function (AConn: TDBusConnection; AMsg: TDBusMessage): Boolean
     var
       Reply: TDBusWriter;
     begin
+      Calls := Calls + 1;
       Result := False;
       if (AMsg.Path = '/demo') and (AMsg.Member = 'Upper') then
       begin
@@ -221,7 +243,7 @@ begin
   W.WriteString('hello');
   M.SetBody(W);
   Serial := Client.Send(M);
-  Server.Pump(1000);
+  PumpUntil(Server, () -> Calls >= 1, 5000);
   R := Client.WaitReply(Serial);
   AssertEquals('HELLO', R.Reader().ReadString());
   Client.AddMatch('type=''signal'',interface=''org.blaise.Demo''');
@@ -234,13 +256,12 @@ begin
   W := TDBusWriter.Create();
   W.WriteString('pong');
   Server.EmitSignal('/demo', 'org.blaise.Demo', 'Ping', W);
-  Client.Pump(1000);
-  Client.Pump(200);
+  PumpUntil(Client, () -> SignalText <> '', 5000);
   AssertEquals('signal delivered', 'pong', SignalText);
   { Unknown methods get an error reply. }
   M := MethodCall(Server.UniqueName, '/nothing', 'org.blaise.Demo', 'Nope');
   Serial := Client.Send(M);
-  Server.Pump(1000);
+  PumpUntil(Server, () -> Calls >= 2, 5000);
   Raised := False;
   try
     Client.WaitReply(Serial);
