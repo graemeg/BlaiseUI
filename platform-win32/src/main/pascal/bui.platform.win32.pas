@@ -206,6 +206,10 @@ type
     Left, Top, Right, Bottom: Int32;
   end;
 
+  TWinPoint = record
+    X, Y: Int32;
+  end;
+
   TPaintStruct = record
     Hdc: Pointer;
     Rest: array[0..63] of UInt8;
@@ -272,6 +276,7 @@ function DestroyWindow(AHwnd: Pointer): Int32; cdecl; external 'user32' name 'De
 function ShowWindow(AHwnd: Pointer; ACmd: Int32): Int32; cdecl; external 'user32' name 'ShowWindow';
 function SetWindowTextW(AHwnd: Pointer; AText: Pointer): Int32; cdecl; external 'user32' name 'SetWindowTextW';
 function GetClientRect(AHwnd: Pointer; var ARect: TWinRect): Int32; cdecl; external 'user32' name 'GetClientRect';
+function ScreenToClient(AHwnd: Pointer; var APoint: TWinPoint): Int32; cdecl; external 'user32' name 'ScreenToClient';
 function SetWindowPos(AHwnd, AAfter: Pointer; AX, AY, ACx, ACy: Int32; AFlags: UInt32): Int32; cdecl;
   external 'user32' name 'SetWindowPos';
 function AdjustWindowRectExForDpi(var ARect: TWinRect; AStyle: UInt32; AMenu: Int32; AExStyle: UInt32;
@@ -714,7 +719,11 @@ var
 begin
   if FSink = nil then
     Exit;
-  if not FTracking then
+  { Arm leave tracking only while the pointer is inside: armed from the
+    leave itself, with the pointer outside, Windows posts WM_MOUSELEAVE at
+    once, and the endless stream of posted messages starves mouse and
+    keyboard input (posted messages are retrieved before input). }
+  if (not FTracking) and (APhase <> ppLeave) then
   begin
     T.Size := 24;
     T.Flags := TME_LEAVE;
@@ -843,6 +852,7 @@ var
   Rp: ^TWinRect;
   Mm: ^TMinMaxInfo;
   Old: Float32;
+  Pt: TWinPoint;
 begin
   AResult := 0;
   Result := True;
@@ -950,15 +960,19 @@ begin
     WM_MOUSEWHEEL, WM_MOUSEHWHEEL:
       if FSink <> nil then
       begin
-        { Wheel positions are in screen coordinates; the toolkit uses the
-          last pointer position, so pass the delta only. }
-        E.Position := PointF(0, 0);
+        { Wheel positions are in screen coordinates; the toolkit finds the
+          widget to scroll from the position, so make it window-relative. }
+        Pt.X := SignedLoWord(ALParam);
+        Pt.Y := SignedHiWord(ALParam);
+        ScreenToClient(FHwnd, Pt);
+        E.Position := PointF(Pt.X / FScale, Pt.Y / FScale);
         E.Delta := PointF(0, 0);
         if AMsg = WM_MOUSEWHEEL then
           E.Delta.Y := -SignedHiWord(Int64(AWParam)) / 120 * 48
         else
           E.Delta.X := SignedHiWord(Int64(AWParam)) / 120 * 48;
         E.Precise := (SignedHiWord(Int64(AWParam)) mod 120) <> 0;
+        E.Phase := wpNone;
         E.Modifiers := Modifiers();
         E.TimestampNs := FPlatform.NowNs();
         FSink.Wheel(E);
