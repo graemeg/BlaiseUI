@@ -17,7 +17,8 @@ uses
   bui.core.colour.tests,
   bui.core.signals.tests,
   bui.core.deflate.tests,
-  bui.core.segmentation.tests;
+  bui.core.segmentation.tests,
+  bui.core.paths.tests;
 
 begin
   Halt(RunAll());

@@ -14,7 +14,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.widgets.places;
+  bui.core.paths, bui.widgets.places;
 
 type
   TPlacesTests = class(TTestCase)
@@ -69,6 +69,10 @@ begin
   AssertEquals('pasbuild', P.Item(0).Name);
   AssertEquals('Computer', P.Item(1).Name);
   AssertEquals('Programs', P.Item(2).Name);
+  {$IFDEF WINDOWS}
+  P.Add('D:\');
+  AssertEquals('a drive is named after its letter', 'D:', P.Item(3).Name);
+  {$ENDIF}
 end;
 
 procedure TPlacesTests.TestPlacesMoveAndGo;
@@ -170,8 +174,13 @@ begin
   P := TPlaces.Create();
   P.AddDefaults();
   AssertEquals(2, P.Count());
-  AssertEquals('/', P.Item(0).Path);
+  AssertEquals(ComputerPath, P.Item(0).Path);
+  AssertEquals('Computer', P.Item(0).Name);
+  {$IFDEF WINDOWS}
+  AssertEquals(GetEnvironmentVariable('USERPROFILE'), P.Item(1).Path);
+  {$ELSE}
   AssertEquals(GetEnvironmentVariable('HOME'), P.Item(1).Path);
+  {$ENDIF}
 end;
 
 procedure TPlacesTests.TestTheDefaultFileIsPerUser;
@@ -179,12 +188,16 @@ var
   F: string;
 begin
   F := DefaultPlacesFileName();
+  {$IFDEF WINDOWS}
+  AssertEquals(GetEnvironmentVariable('APPDATA') + '\BlaiseUI\places', F);
+  {$ELSE}
   AssertTrue('under the home folder or XDG_CONFIG_HOME: ' + F,
     (Pos(GetEnvironmentVariable('HOME'), F) = 0) or ((GetEnvironmentVariable('XDG_CONFIG_HOME') <> '') and (Pos(GetEnvironmentVariable('XDG_CONFIG_HOME'), F) = 0)));
   {$IFDEF DARWIN}
   AssertTrue(F, Pos('/Library/Application Support/BlaiseUI/places', F) > 0);
   {$ELSE}
   AssertTrue(F, Pos('/blaiseui/places', F) > 0);
+  {$ENDIF}
   {$ENDIF}
 end;
 

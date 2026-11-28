@@ -21,7 +21,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.signals,
+  bui.core.geometry, bui.core.colour, bui.core.signals, bui.core.paths,
   bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas,
   bui.text.font, bui.text.layout, bui.text.defaultfonts,
   bui.platform, bui.platform.events,
@@ -100,6 +100,9 @@ type
     Size: Int64;
     { Milliseconds since the Unix epoch; -1 when unknown. }
     Modified: Int64;
+    { Shown in the Kind column instead of the kind worked out from the
+      name (a drive's kind and label); '' for none. }
+    Description: string;
   end;
 
   { One choice of a file dialog's "Files of type": the text shown and the
@@ -160,6 +163,8 @@ type
     FTypesRow: THBox;
     procedure Navigate(const ADirectory: string; ARecord: Boolean);
     procedure UpdateNavigation();
+    procedure AddListing(AItems: TList<TFileEntry>);
+    procedure AddDrives(AItems: TList<TFileEntry>);
     procedure RebuildLookIn();
     procedure RebuildPlaces();
     procedure SyncPlaceChoice();
@@ -342,7 +347,7 @@ function TryHexToColour(const S: string; out C: TColor): Boolean;
 implementation
 
 uses
-  IO.Files, DateUtils, bui.widgets.fileicons;
+  IO.Files, DateUtils, bui.platform.drives, bui.widgets.fileicons;
 
 { ------------------------------------------------------------------------
   TDialog
@@ -553,29 +558,6 @@ function _PathKind(const Path: string; FollowLinks: Int32): Int32; external name
 const
   KindDirectory = 2;
 
-function JoinPath(const ADir, AName: string): string;
-begin
-  if (Length(ADir) > 0) and (ADir[Length(ADir) - 1] = Ord('/')) then
-    Result := ADir + AName
-  else
-    Result := ADir + '/' + AName;
-end;
-
-function ParentOf(const ADir: string): string;
-var
-  I: Int;
-begin
-  I := Length(ADir) - 1;
-  while (I > 0) and (ADir[I] = Ord('/')) do
-    I := I - 1;
-  while (I > 0) and (ADir[I] <> Ord('/')) do
-    I := I - 1;
-  if I <= 0 then
-    Result := '/'
-  else
-    Result := Copy(ADir, 0, I);
-end;
-
 function GlobMatch(const AName, APattern: string): Boolean;
 var
   N, P, StarP, StarN: Int;
@@ -609,13 +591,6 @@ begin
   while (P < Length(APattern)) and (APattern[P] = Ord('*')) do
     P := P + 1;
   Result := P = Length(APattern);
-end;
-
-function StripTrailingSlash(const APath: string): string;
-begin
-  Result := APath;
-  while (Length(Result) > 1) and (Result[Length(Result) - 1] = Ord('/')) do
-    Result := Copy(Result, 0, Length(Result) - 1);
 end;
 
 function Pad2(N: Int64): string;
@@ -692,6 +667,8 @@ function KindOf(AEntry: TFileEntry): string;
 var
   I: Int;
 begin
+  if AEntry.Description <> '' then
+    Exit(AEntry.Description);
   if AEntry.IsFolder then
     Exit('Folder');
   I := Length(AEntry.Name) - 1;
@@ -851,7 +828,7 @@ const
 
 function PlaceIcon(const APath: string): THvifIcon;
 begin
-  if APath = '/' then
+  if APath = ComputerPath then
     Result := ComputerIcon()
   else if APath = HomeDirectory() then
     Result := HomeFolderIcon()
@@ -1083,9 +1060,14 @@ procedure TFileDialog.Navigate(const ADirectory: string; ARecord: Boolean);
 var
   D: string;
 begin
-  D := StripTrailingSlash(ExpandFileName(ADirectory));
+  { ComputerPath is the top of the tree; on Windows it is no real
+    directory (it lists the drives), so it is not expanded. }
+  if (ADirectory = ComputerPath) or (ADirectory = '') then
+    D := ComputerPath
+  else
+    D := StripTrailingSeparator(NativePath(ExpandFileName(ADirectory)));
   if D = '' then
-    D := '/';
+    D := ComputerPath;
   if D = FDirectory then
     Exit;
   if ARecord and (FDirectory <> '') then
@@ -1142,10 +1124,10 @@ procedure TFileDialog.GoUp();
 var
   Child: string;
 begin
-  if FDirectory = '/' then
+  if FDirectory = ComputerPath then
     Exit;
-  Child := PlaceNameOf(FDirectory);
-  ChangeDirectory(ParentOf(FDirectory));
+  Child := PathName(FDirectory);
+  ChangeDirectory(ParentPath(FDirectory));
   { The folder come out of stays selected, as file managers do. }
   SelectEntry(Child);
 end;
@@ -1159,7 +1141,17 @@ procedure TFileDialog.UpdateNavigation();
 begin
   FBackButton.Enabled := FBack.Count > 0;
   FForwardButton.Enabled := FForward.Count > 0;
-  FUpButton.Enabled := FDirectory <> '/';
+  FUpButton.Enabled := FDirectory <> ComputerPath;
+end;
+
+{ How Look in shows a folder: the path, and on Windows "Computer" for the
+  drives' parent (on POSIX the root is a real folder, shown as '/'). }
+function LookInText(const APath: string): string;
+begin
+  if (HostPathStyle = psWindows) and (APath = ComputerPath) then
+    Result := 'Computer'
+  else
+    Result := APath;
 end;
 
 procedure TFileDialog.RebuildLookIn();
@@ -1173,10 +1165,10 @@ begin
   while True do
   begin
     FLookInPaths.Add(D);
-    FLookIn.AddItem(D);
-    if D = '/' then
+    FLookIn.AddItem(LookInText(D));
+    if D = ComputerPath then
       Break;
-    D := StripTrailingSlash(ParentOf(D));
+    D := ParentPath(D);
   end;
   FLookIn.ItemIndex := 0;
   FUpdating := False;
@@ -1189,7 +1181,8 @@ begin
   ChangeDirectory(FLookInPaths[AIndex]);
 end;
 
-procedure TFileDialog.Refresh();
+{ The entries of the folder shown, filtered. }
+procedure TFileDialog.AddListing(AItems: TList<TFileEntry>);
 var
   Listing: TList<TDirEntry>;
   I: Int;
@@ -1197,12 +1190,8 @@ var
   E: TFileEntry;
   Path: string;
   Kind: TFileKind;
-  Items: TList<TFileEntry>;
-  G: TIconGroup;
-  It: TIconItem;
   Filter: TFileFilter;
 begin
-  Items := TList<TFileEntry>.Create();
   Filter := FFilters[FFilterIndex];
   try
     Listing := ListDirectory(FDirectory);
@@ -1232,8 +1221,45 @@ begin
     else
       E.Modified := DE.ModifiedMillis;
     if E.IsFolder or ((FMode <> fdFolder) and Filter.Matches(E.Name)) then
-      Items.Add(E);
+      AItems.Add(E);
   end;
+end;
+
+{ The computer's drives (Windows), as folders named 'C:' and described by
+  their kind and label. }
+procedure TFileDialog.AddDrives(AItems: TList<TFileEntry>);
+var
+  Drives: TList<TDriveInfo>;
+  I: Int;
+  E: TFileEntry;
+begin
+  Drives := ListDrives();
+  for I := 0 to Drives.Count - 1 do
+  begin
+    E := TFileEntry.Create();
+    E.Name := PathName(Drives[I].Root);
+    E.IsFolder := True;
+    E.Size := -1;
+    E.Modified := -1;
+    E.Description := DriveKindText(Drives[I].Kind);
+    if Drives[I].VolumeLabel <> '' then
+      E.Description := E.Description + ' (' + Drives[I].VolumeLabel + ')';
+    AItems.Add(E);
+  end;
+end;
+
+procedure TFileDialog.Refresh();
+var
+  I: Int;
+  Items: TList<TFileEntry>;
+  G: TIconGroup;
+  It: TIconItem;
+begin
+  Items := TList<TFileEntry>.Create();
+  if (HostPathStyle = psWindows) and (FDirectory = ComputerPath) then
+    AddDrives(Items)
+  else
+    AddListing(Items);
   Items.Sort((A, B) -> CompareEntries(A, B));
   FEntries := Items;
   TFileTableModel(FTableModel).SetEntries(FEntries);
@@ -1432,7 +1458,7 @@ function TFileDialog.CreateFolder(const AName: string): Boolean;
 var
   P: string;
 begin
-  if (Trim(AName) = '') or (Pos('/', AName) >= 0) or (AName = '.') or (AName = '..') then
+  if not IsValidFileName(AName) then
     Exit(False);
   P := JoinPath(FDirectory, AName);
   if _PathKind(P, 0) <> 0 then
@@ -1448,7 +1474,7 @@ function TFileDialog.RenameEntry(const AOld, ANew: string): Boolean;
 var
   Target: string;
 begin
-  if (Trim(ANew) = '') or (Pos('/', ANew) >= 0) or (ANew = '.') or (ANew = '..') then
+  if not IsValidFileName(ANew) then
     Exit(False);
   if ANew = AOld then
     Exit(True);
@@ -1725,8 +1751,8 @@ begin
       Exit(FDirectory);
     Exit('');
   end;
-  if FName.Text[0] = Ord('/') then
-    Result := FName.Text
+  if IsAbsolutePath(FName.Text) then
+    Result := NativePath(FName.Text)
   else
     Result := JoinPath(FDirectory, FName.Text);
 end;

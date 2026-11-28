@@ -19,8 +19,9 @@
 
   SharedPlaces is the list every file dialog of every BlaiseUI application
   uses by default: it is read from DefaultPlacesFileName, a per-user file
-  ($XDG_CONFIG_HOME/blaiseui/places, or ~/.config/blaiseui/places, and on
-  macOS ~/Library/Application Support/BlaiseUI/places), and starts as the
+  ($XDG_CONFIG_HOME/blaiseui/places, or ~/.config/blaiseui/places; on
+  macOS ~/Library/Application Support/BlaiseUI/places; on Windows
+  %APPDATA%\BlaiseUI\places), and starts as the
   computer and the home folder when there is no file yet.  An application
   that keeps its own list passes it to SetSharedPlaces, or to a dialog's
   Places property. }
@@ -31,7 +32,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.signals;
+  bui.core.signals, bui.core.paths;
 
 type
   TPlace = class
@@ -74,10 +75,11 @@ type
     property FileName: string read FFileName write FFileName;
   end;
 
-{ The name a folder is shown under by default: its last name, or "Computer"
-  for the root. }
+{ The name a folder is shown under by default: its last name ("C:" for a
+  drive), or "Computer" for ComputerPath (the root; on Windows, the drives). }
 function PlaceNameOf(const APath: string): string;
-{ The user's home folder ($HOME), '/' when unset. }
+{ The user's home folder ($HOME; %USERPROFILE% on Windows), ComputerPath
+  when unset. }
 function HomeDirectory(): string;
 { The per-user places file shared by every BlaiseUI application. }
 function DefaultPlacesFileName(): string;
@@ -96,30 +98,28 @@ var
 
 function StripSlash(const APath: string): string;
 begin
-  Result := APath;
-  while (Length(Result) > 1) and (Result[Length(Result) - 1] = Ord('/')) do
-    Result := Copy(Result, 0, Length(Result) - 1);
+  Result := StripTrailingSeparator(APath);
 end;
 
 function PlaceNameOf(const APath: string): string;
 var
   P: string;
-  I: Int;
 begin
   P := StripSlash(APath);
-  if (P = '/') or (P = '') then
+  if (P = ComputerPath) or (P = '') then
     Exit('Computer');
-  I := Length(P) - 1;
-  while (I >= 0) and (P[I] <> Ord('/')) do
-    I := I - 1;
-  Result := Copy(P, I + 1, Length(P) - I - 1);
+  Result := PathName(P);
 end;
 
 function HomeDirectory(): string;
 begin
+  {$IFDEF WINDOWS}
+  Result := StripSlash(GetEnvironmentVariable('USERPROFILE'));
+  {$ELSE}
   Result := StripSlash(GetEnvironmentVariable('HOME'));
+  {$ENDIF}
   if Result = '' then
-    Result := '/';
+    Result := ComputerPath;
 end;
 
 function DefaultPlacesFileName(): string;
@@ -129,10 +129,17 @@ begin
   {$IFDEF DARWIN}
   Result := HomeDirectory() + '/Library/Application Support/BlaiseUI/places';
   {$ELSE}
+  {$IFDEF WINDOWS}
+  Dir := StripSlash(GetEnvironmentVariable('APPDATA'));
+  if Dir = '' then
+    Dir := JoinPath(JoinPath(HomeDirectory(), 'AppData'), 'Roaming');
+  Result := JoinPath(JoinPath(Dir, 'BlaiseUI'), 'places');
+  {$ELSE}
   Dir := StripSlash(GetEnvironmentVariable('XDG_CONFIG_HOME'));
   if Dir = '' then
     Dir := HomeDirectory() + '/.config';
   Result := Dir + '/blaiseui/places';
+  {$ENDIF}
   {$ENDIF}
 end;
 
@@ -250,7 +257,7 @@ end;
 
 procedure TPlaces.AddDefaults();
 begin
-  Add('/');
+  Add(ComputerPath);
   Add(HomeDirectory());
 end;
 
@@ -312,14 +319,9 @@ begin
       Text := Text + #9 + FItems[I].Name;
     Text := Text + #10;
   end;
-  I := Length(AFileName) - 1;
-  while (I > 0) and (AFileName[I] <> Ord('/')) do
-    I := I - 1;
-  if I > 0 then
-  begin
-    Dir := Copy(AFileName, 0, I);
+  Dir := ParentPath(AFileName);
+  if Dir <> ComputerPath then
     ForceDirectories(Dir);
-  end;
   WriteFile(AFileName, Text);
 end;
 
