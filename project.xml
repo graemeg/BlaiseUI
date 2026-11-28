@@ -9,6 +9,14 @@
     <packaging>pom</packaging>
   </build>
 
+  <!-- BlaiseUI is written in Blaise; every module inherits this -->
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
+
   <!-- Each layer is a module; dependencies point strictly downwards (see
        docs/design-overview.adoc, "Repository and module layout").  Modules
        whose milestone has not started yet are inactive by default; build
