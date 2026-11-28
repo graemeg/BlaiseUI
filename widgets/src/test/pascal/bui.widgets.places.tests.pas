@@ -14,7 +14,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.platform.posix, bui.widgets.places;
+  bui.widgets.places;
 
 type
   TPlacesTests = class(TTestCase)
@@ -171,7 +171,7 @@ begin
   P.AddDefaults();
   AssertEquals(2, P.Count());
   AssertEquals('/', P.Item(0).Path);
-  AssertEquals(GetEnv('HOME'), P.Item(1).Path);
+  AssertEquals(GetEnvironmentVariable('HOME'), P.Item(1).Path);
 end;
 
 procedure TPlacesTests.TestTheDefaultFileIsPerUser;
@@ -180,7 +180,7 @@ var
 begin
   F := DefaultPlacesFileName();
   AssertTrue('under the home folder or XDG_CONFIG_HOME: ' + F,
-    (Pos(GetEnv('HOME'), F) = 0) or ((GetEnv('XDG_CONFIG_HOME') <> '') and (Pos(GetEnv('XDG_CONFIG_HOME'), F) = 0)));
+    (Pos(GetEnvironmentVariable('HOME'), F) = 0) or ((GetEnvironmentVariable('XDG_CONFIG_HOME') <> '') and (Pos(GetEnvironmentVariable('XDG_CONFIG_HOME'), F) = 0)));
   {$IFDEF DARWIN}
   AssertTrue(F, Pos('/Library/Application Support/BlaiseUI/places', F) > 0);
   {$ELSE}

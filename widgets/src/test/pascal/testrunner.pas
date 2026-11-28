@@ -27,7 +27,9 @@ uses
   bui.widgets.places.tests,
   bui.widgets.dialogs.tests,
   bui.widgets.codeedit.tests,
-  bui.widgets.atspi.tests,
+  {$IFNDEF WINDOWS}
+  bui.widgets.atspi.tests,   { AT-SPI is for Linux and the BSDs }
+  {$ENDIF}
   bui.widgets.media.tests,
   bui.widgets.imageview.tests,
   bui.widgets.richtext.tests,

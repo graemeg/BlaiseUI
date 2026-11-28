@@ -23,14 +23,16 @@
 program MediaPlayer;
 
 uses
-  SysUtils,
+  SysUtils, Math,
   bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.signals,
   bui.graphics.png,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command, bui.toolkit.widget,
   bui.toolkit.layouts, bui.toolkit.testing,
   bui.widgets.basic, bui.widgets.media,
+  {$IFNDEF WINDOWS}
   bui.toolkit.atspi, bui.toolkit.nsaccessibility, bui.toolkit.metal,
+  {$ENDIF}
   bui.platform.native;
 
 const

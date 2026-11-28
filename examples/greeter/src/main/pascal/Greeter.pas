@@ -29,7 +29,9 @@ uses
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command, bui.toolkit.widget,
   bui.toolkit.layouts, bui.toolkit.testing,
   bui.widgets.basic, bui.widgets.edit, bui.widgets.scrollarea,
+  {$IFNDEF WINDOWS}
   bui.toolkit.atspi, bui.toolkit.nsaccessibility, bui.toolkit.metal,
+  {$ENDIF}
   bui.platform.native;
 
 type

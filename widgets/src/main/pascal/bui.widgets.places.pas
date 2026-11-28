@@ -31,7 +31,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.signals, bui.platform.posix;
+  bui.core.signals;
 
 type
   TPlace = class
@@ -117,7 +117,7 @@ end;
 
 function HomeDirectory(): string;
 begin
-  Result := StripSlash(GetEnv('HOME'));
+  Result := StripSlash(GetEnvironmentVariable('HOME'));
   if Result = '' then
     Result := '/';
 end;
@@ -129,7 +129,7 @@ begin
   {$IFDEF DARWIN}
   Result := HomeDirectory() + '/Library/Application Support/BlaiseUI/places';
   {$ELSE}
-  Dir := StripSlash(GetEnv('XDG_CONFIG_HOME'));
+  Dir := StripSlash(GetEnvironmentVariable('XDG_CONFIG_HOME'));
   if Dir = '' then
     Dir := HomeDirectory() + '/.config';
   Result := Dir + '/blaiseui/places';

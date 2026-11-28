@@ -26,12 +26,14 @@ uses
   bui.core.geometry, bui.core.colour, bui.core.bytes, bui.core.signals,
   bui.graphics.png,
   bui.text.font, bui.text.layout,
-  bui.platform, bui.platform.events, bui.platform.headless, bui.platform.posix,
+  bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command, bui.toolkit.widget,
   bui.toolkit.layouts, bui.toolkit.testing,
   bui.widgets.basic, bui.widgets.edit, bui.widgets.controls, bui.widgets.menus,
   bui.widgets.containers, bui.widgets.views, bui.widgets.dialogs, bui.widgets.codeedit,
+  {$IFNDEF WINDOWS}
   bui.toolkit.atspi, bui.toolkit.nsaccessibility, bui.toolkit.metal,
+  {$ENDIF}
   bui.platform.native;
 
 function _PathKind(const Path: string; FollowLinks: Int32): Int32; external name '_PathKind';
@@ -572,7 +574,7 @@ function ProjectRoot(): string;
 begin
   if ParamCount() >= 1 then
     Exit(ParamStr(1));
-  Result := GetEnv('BUI_IDE_ROOT');
+  Result := GetEnvironmentVariable('BUI_IDE_ROOT');
   if Result = '' then
     Result := GetCurrentDir();
 end;

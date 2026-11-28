@@ -35,7 +35,7 @@ uses
   bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.signals,
   bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas, bui.graphics.displaylist,
   bui.graphics.gpu.frame, bui.graphics.gpu.canvas,
-  bui.platform, bui.platform.events, bui.platform.posix,
+  bui.platform, bui.platform.events, runtime.thread,
   bui.text.layout,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command;
 
@@ -1402,7 +1402,7 @@ begin
   D := RectF(Dev.Left / FScale, Dev.Top / FScale, Dev.Width / FScale, Dev.Height / FScale);
   Threads := FRenderThreads;
   if Threads <= 0 then
-    Threads := MinI(ProcessorCount(), 4);
+    Threads := MinI(Int32(GetCPUCount()), 4);
   if (Threads > 1) and (Int64(Dev.Width) * Dev.Height >= FBandMinArea) then
     RenderBands(Surface, Dev, D, Threads)
   else

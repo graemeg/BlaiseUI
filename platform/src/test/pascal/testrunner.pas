@@ -14,9 +14,12 @@ uses
   blaise.testing,
   blaise.testing.runner.text,
   bui.platform.loop.tests,
-  bui.platform.headless.tests,
-  bui.platform.dbus.tests,
-  bui.platform.ibus.tests;
+  bui.platform.headless.tests
+  {$IFNDEF WINDOWS}
+  { D-Bus and IBus are for Linux and the BSDs. }
+  , bui.platform.dbus.tests,
+  bui.platform.ibus.tests
+  {$ENDIF};
 
 begin
   Halt(RunAll());

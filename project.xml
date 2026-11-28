@@ -60,6 +60,13 @@
     </profile>
 
     <profile>
+      <id>windows</id>
+      <compilerOptions>
+        <option>--target windows-x86_64</option>
+      </compilerOptions>
+    </profile>
+
+    <profile>
       <id>release</id>
       <defines>
         <define>RELEASE</define>
