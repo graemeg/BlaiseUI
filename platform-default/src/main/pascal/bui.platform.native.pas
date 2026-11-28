@@ -13,7 +13,14 @@
   FreeBSD, $BUI_BACKEND (wayland or x11) wins; otherwise Wayland is used when $WAYLAND_DISPLAY is set,
   then X11 when $DISPLAY is set.  This module depends on every backend
   module; applications that want only one backend use that module
-  directly. }
+  directly.
+
+  One exception, until the toolkit draws its own window frames
+  (TWindowFrame, docs/platform-wayland.adoc "Gaps"): a Wayland compositor
+  that draws none (GNOME, weston) would leave windows without a title bar
+  or border, so when Wayland was chosen only because $WAYLAND_DISPLAY is
+  set and X11 is reachable too (XWayland), X11 is used instead.
+  $BUI_BACKEND=wayland keeps Wayland regardless. }
 
 unit bui.platform.native;
 
@@ -43,11 +50,26 @@ function CreateNativePlatform(): IPlatform;
   why. }
 function TryCreateNativePlatform(out AReason: string): IPlatform;
 
+{ Whether to use X11 rather than a Wayland compositor whose capabilities
+  are AWaylandCaps: True when Wayland was not asked for by name (ABackend,
+  $BUI_BACKEND), the compositor draws no window frames, and X11 is
+  reachable (ADisplay, $DISPLAY). }
+function PreferX11ForFrames(const ABackend, ADisplay: string;
+  AWaylandCaps: TPlatformCapabilities): Boolean;
+
 implementation
+
+function PreferX11ForFrames(const ABackend, ADisplay: string;
+  AWaylandCaps: TPlatformCapabilities): Boolean;
+begin
+  Result := (ABackend = '') and (ADisplay <> '') and
+    not (pcServerDecorations in AWaylandCaps);
+end;
 
 function TryCreateNativePlatform(out AReason: string): IPlatform;
 var
   Backend: string;
+  Wayland: IPlatform;
 begin
   Result := nil;
   AReason := '';
@@ -62,7 +84,22 @@ begin
     Result := CreateWin32Platform();
     {$ELSE}
     if (Backend = 'wayland') or ((Backend = '') and (GetEnvironmentVariable('WAYLAND_DISPLAY') <> '')) then
-      Result := CreateWaylandPlatform()
+    begin
+      { held in a local, not Result: on x86-64 a method call through an
+        interface Result assigned a class-typed function result crashes
+        (BUG-20261128-x86-interface-result-from-class, Blaise) }
+      Wayland := CreateWaylandPlatform();
+      { a compositor that draws no frames: X11 (XWayland) instead, where one
+        is reachable }
+      if PreferX11ForFrames(Backend, GetEnvironmentVariable('DISPLAY'),
+        Wayland.Capabilities()) then
+      begin
+        Wayland := nil;
+        Result := CreateX11Platform();
+      end
+      else
+        Result := Wayland;
+    end
     else if (Backend = 'x11') or (GetEnvironmentVariable('DISPLAY') <> '') then
       Result := CreateX11Platform()
     else

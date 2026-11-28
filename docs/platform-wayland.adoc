@@ -56,9 +56,14 @@ XDG_RUNTIME_DIR=... WAYLAND_DISPLAY=wayland-test pasbuild test -m bui-platform-w
 
 == Gaps
 
-* Client-side decorations when the compositor draws none (GNOME): a
-  window has no title bar there yet.  `TWindowFrame` (toolkit-drawn) is
-  planned.
+* Client-side decorations when the compositor draws none (GNOME,
+  weston): a Wayland window has no title bar or border there yet.
+  `TWindowFrame` (toolkit-drawn) is planned.  Until then the default
+  backend choice (`bui.platform.native`) avoids it: when Wayland was chosen
+  only because `$WAYLAND_DISPLAY` is set, the compositor offers no
+  `zxdg_decoration_manager_v1`, and `$DISPLAY` reaches an X server
+  (XWayland, which GNOME runs), the program uses X11 and gets the window
+  manager's frame.  `BUI_BACKEND=wayland` keeps Wayland regardless.
 * System clipboard (`wl_data_device`) and primary selection: the backend
   keeps an in-process clipboard for now.
 * `text-input-v3` (input methods) is written but untested: headless weston
