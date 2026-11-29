@@ -69,6 +69,7 @@ type
     FVisible: Boolean;
     FClosed: Boolean;
     FState: TWindowState;
+    FPosition: TPointF;
     FMinSize, FMaxSize: TSizeF;
     FFrameRequested: Boolean;
     FBackBuffer: TPixelBuffer;
@@ -93,6 +94,8 @@ type
     procedure SetSize(const ASize: TSizeF);
     function Size(): TSizeF;
     procedure SetPosition(const APos: TPointF);
+    function Position(): TPointF;
+    function State(): TWindowState;
     procedure SetState(AState: TWindowState);
     procedure SetMinMaxSize(const AMin, AMax: TSizeF);
     function ScaleFactor(): Float32;
@@ -309,6 +312,17 @@ end;
 
 procedure THeadlessWindow.SetPosition(const APos: TPointF);
 begin
+  FPosition := APos;
+end;
+
+function THeadlessWindow.Position(): TPointF;
+begin
+  Result := FPosition;
+end;
+
+function THeadlessWindow.State(): TWindowState;
+begin
+  Result := FState;
 end;
 
 procedure THeadlessWindow.SetState(AState: TWindowState);

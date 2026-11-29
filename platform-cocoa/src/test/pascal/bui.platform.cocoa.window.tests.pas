@@ -16,7 +16,7 @@ interface
 
 uses
   blaise.testing,
-  bui.platform, bui.platform.cocoa.objc, bui.platform.cocoa;
+  bui.core.geometry, bui.platform, bui.platform.cocoa.objc, bui.platform.cocoa;
 
 type
   TCocoaWindowTests = class(TTestCase)
@@ -25,6 +25,9 @@ type
   published
     procedure TestAClosedWindowFreesItsNativeWindowAndView;
     procedure TestClosingTheKeyWindowMakesTheNextWindowKey;
+    procedure TestPositionIsTopLeftDown;
+    procedure TestAPositionOffEveryScreenCentres;
+    procedure TestZoomedIsMaximised;
   end;
 
 implementation
@@ -120,6 +123,79 @@ begin
   Main.Close();
   Dialog := nil;
   Main := nil;
+  SendV(Pool, 'drain');
+end;
+
+{ Positions are the frame's top-left, from the primary screen's top-left
+  with y down (AppKit's own run from the bottom-left, y up), and read back
+  as set. }
+procedure TCocoaWindowTests.TestPositionIsTopLeftDown;
+var
+  P: TCocoaPlatform;
+  W: IPlatformWindow;
+  Pool, Win: Id;
+  F, S: NSRect;
+  Pos: TPointF;
+begin
+  if not Available() then Exit;
+  Pool := Send(Send(Cls('NSAutoreleasePool'), 'alloc'), 'init');
+  P := CreateCocoaPlatform();
+  W := P.CreateWindow(DefaultWindowOptions('Placed', 300, 200));
+  W.SetPosition(PointF(120, 90));
+  W.Show();
+  Pos := W.Position();
+  AssertEquals('x', 120, Round(Pos.X));
+  AssertEquals('y', 90, Round(Pos.Y));
+  { In AppKit's terms: the frame's top edge 90 below the primary screen's. }
+  Win := Send(Id(W.NativeHandle()), 'window');
+  F := MsgRect(Win, Sel('frame'));
+  S := MsgRect(Send1(Send(Cls('NSScreen'), 'screens'), 'objectAtIndex:', nil), Sel('frame'));
+  AssertEquals('AppKit''s top edge', Round(S.Height - 90), Round(F.Y + F.Height));
+  W.Close();
+  W := nil;
+  SendV(Pool, 'drain');
+end;
+
+{ A position on no screen (one saved on a monitor since unplugged) centres
+  the window instead. }
+procedure TCocoaWindowTests.TestAPositionOffEveryScreenCentres;
+var
+  P: TCocoaPlatform;
+  W: IPlatformWindow;
+  Pool: Id;
+  Pos: TPointF;
+begin
+  if not Available() then Exit;
+  Pool := Send(Send(Cls('NSAutoreleasePool'), 'alloc'), 'init');
+  P := CreateCocoaPlatform();
+  W := P.CreateWindow(DefaultWindowOptions('Lost', 300, 200));
+  W.SetPosition(PointF(-50000, -50000));
+  W.Show();
+  Pos := W.Position();
+  AssertTrue('back on a screen', (Pos.X > -1000) and (Pos.Y > -1000));
+  W.Close();
+  W := nil;
+  SendV(Pool, 'drain');
+end;
+
+procedure TCocoaWindowTests.TestZoomedIsMaximised;
+var
+  P: TCocoaPlatform;
+  W: IPlatformWindow;
+  Pool: Id;
+begin
+  if not Available() then Exit;
+  Pool := Send(Send(Cls('NSAutoreleasePool'), 'alloc'), 'init');
+  P := CreateCocoaPlatform();
+  W := P.CreateWindow(DefaultWindowOptions('Zoomed', 300, 200));
+  W.Show();
+  AssertTrue('normal at first', W.State() = wsNormal);
+  W.SetState(wsMaximised);
+  AssertTrue('zoomed', W.State() = wsMaximised);
+  W.SetState(wsNormal);
+  AssertTrue('unzoomed', W.State() = wsNormal);
+  W.Close();
+  W := nil;
   SendV(Pool, 'drain');
 end;
 

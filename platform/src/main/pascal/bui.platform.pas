@@ -113,9 +113,15 @@ type
     function Title(): string;
     procedure SetSize(const ASize: TSizeF);
     function Size(): TSizeF;
-    { Ignored without pcWindowPosition. }
+    { Where the window's frame (title bar included) has its top-left
+      corner, in logical units from the primary screen's top-left, y down;
+      the same on every platform.  Ignored without pcWindowPosition; a
+      position on no screen puts the window where the platform would. }
     procedure SetPosition(const APos: TPointF);
+    { As SetPosition takes it; (0, 0) without pcWindowPosition. }
+    function Position(): TPointF;
     procedure SetState(AState: TWindowState);
+    function State(): TWindowState;
     procedure SetMinMaxSize(const AMin, AMax: TSizeF);
     function ScaleFactor(): Float32;
     { Ask for a Frame callback at the next opportunity. }

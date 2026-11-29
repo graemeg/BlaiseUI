@@ -99,6 +99,8 @@ type
     procedure SetSize(const ASize: TSizeF);
     function Size(): TSizeF;
     procedure SetPosition(const APos: TPointF);
+    function Position(): TPointF;
+    function State(): TWindowState;
     procedure SetState(AState: TWindowState);
     procedure SetMinMaxSize(const AMin, AMax: TSizeF);
     function ScaleFactor(): Float32;
@@ -639,23 +641,85 @@ begin
   Result := FSize;
 end;
 
+{ AppKit's screen coordinates run from the primary screen's bottom-left,
+  y up; the platform's from its top-left, y down. }
+function PrimaryScreenHeight(): Float64;
+begin
+  Result := MsgRect(Send1(Send(Cls('NSScreen'), 'screens'), 'objectAtIndex:', nil), Sel('frame')).Height;
+end;
+
+{ AFrame (AppKit's coordinates) overlaps a screen. }
+function OnAScreen(const AFrame: NSRect): Boolean;
+var
+  Screens: Id;
+  I, N: Int64;
+  S: NSRect;
+begin
+  Screens := Send(Cls('NSScreen'), 'screens');
+  N := MsgInt(Screens, Sel('count'));
+  for I := 0 to N - 1 do
+  begin
+    S := MsgRect(Send1(Screens, 'objectAtIndex:', Id(Pointer(I))), Sel('frame'));
+    if (AFrame.X < S.X + S.Width) and (AFrame.X + AFrame.Width > S.X) and
+       (AFrame.Y < S.Y + S.Height) and (AFrame.Y + AFrame.Height > S.Y) then
+      Exit(True);
+  end;
+  Result := False;
+end;
+
 procedure TCocoaWindow.SetPosition(const APos: TPointF);
 var
   P: NSPoint;
 begin
   P.X := APos.X;
-  P.Y := APos.Y;
+  P.Y := PrimaryScreenHeight() - APos.Y;
   MsgVoidPoint(FWindow, Sel('setFrameTopLeftPoint:'), P);
+  { Saved on a screen since unplugged: where a new window would go. }
+  if not OnAScreen(MsgRect(FWindow, Sel('frame'))) then
+    SendV(FWindow, 'center');
+end;
+
+function TCocoaWindow.Position(): TPointF;
+var
+  F: NSRect;
+begin
+  F := MsgRect(FWindow, Sel('frame'));
+  Result := PointF(Float32(F.X), Float32(PrimaryScreenHeight() - (F.Y + F.Height)));
+end;
+
+const
+  NSWindowStyleMaskFullScreen = 1 shl 14;
+
+function TCocoaWindow.State(): TWindowState;
+begin
+  if MsgBool(FWindow, Sel('isMiniaturized')) then
+    Result := wsMinimised
+  else if (UInt64(MsgInt(FWindow, Sel('styleMask'))) and NSWindowStyleMaskFullScreen) <> 0 then
+    Result := wsFullScreen
+  else if MsgBool(FWindow, Sel('isZoomed')) then
+    Result := wsMaximised
+  else
+    Result := wsNormal;
 end;
 
 procedure TCocoaWindow.SetState(AState: TWindowState);
 begin
+  { zoom: and toggleFullScreen: toggle, so each is sent only for a change. }
   case AState of
     wsMinimised: SendV1(FWindow, 'miniaturize:', nil);
-    wsMaximised: SendV1(FWindow, 'zoom:', nil);
-    wsFullScreen: SendV1(FWindow, 'toggleFullScreen:', nil);
+    wsMaximised:
+      if not MsgBool(FWindow, Sel('isZoomed')) then
+        SendV1(FWindow, 'zoom:', nil);
+    wsFullScreen:
+      if State() <> wsFullScreen then
+        SendV1(FWindow, 'toggleFullScreen:', nil);
   else
-    SendV1(FWindow, 'deminiaturize:', nil);
+    begin
+      if MsgBool(FWindow, Sel('isMiniaturized')) then
+        SendV1(FWindow, 'deminiaturize:', nil);
+      if MsgBool(FWindow, Sel('isZoomed')) then
+        SendV1(FWindow, 'zoom:', nil);
+    end;
   end;
 end;
 

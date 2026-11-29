@@ -102,6 +102,8 @@ type
     procedure SetSize(const ASize: TSizeF);
     function Size(): TSizeF;
     procedure SetPosition(const APos: TPointF);
+    function Position(): TPointF;
+    function State(): TWindowState;
     procedure SetState(AState: TWindowState);
     procedure SetMinMaxSize(const AMin, AMax: TSizeF);
     function ScaleFactor(): Float32;
@@ -275,6 +277,9 @@ function DestroyWindow(AHwnd: Pointer): Int32; cdecl; external 'user32' name 'De
 function ShowWindow(AHwnd: Pointer; ACmd: Int32): Int32; cdecl; external 'user32' name 'ShowWindow';
 function SetWindowTextW(AHwnd: Pointer; AText: Pointer): Int32; cdecl; external 'user32' name 'SetWindowTextW';
 function GetClientRect(AHwnd: Pointer; var ARect: TWinRect): Int32; cdecl; external 'user32' name 'GetClientRect';
+function GetWindowRect(AHwnd: Pointer; var ARect: TWinRect): Int32; cdecl; external 'user32' name 'GetWindowRect';
+function IsZoomed(AHwnd: Pointer): Int32; cdecl; external 'user32' name 'IsZoomed';
+function IsIconic(AHwnd: Pointer): Int32; cdecl; external 'user32' name 'IsIconic';
 function ScreenToClient(AHwnd: Pointer; var APoint: TWinPoint): Int32; cdecl; external 'user32' name 'ScreenToClient';
 function SetWindowPos(AHwnd, AAfter: Pointer; AX, AY, ACx, ACy: Int32; AFlags: UInt32): Int32; cdecl;
   external 'user32' name 'SetWindowPos';
@@ -1089,6 +1094,26 @@ procedure TWin32Window.SetPosition(const APos: TPointF);
 begin
   SetWindowPos(FHwnd, nil, RoundHalfUp(APos.X * FScale), RoundHalfUp(APos.Y * FScale), 0, 0,
     SWP_NOSIZE or SWP_NOZORDER);
+end;
+
+{ The outer window's top-left, as SetWindowPos places it. }
+function TWin32Window.Position(): TPointF;
+var
+  R: TWinRect;
+begin
+  if GetWindowRect(FHwnd, R) = 0 then
+    Exit(PointF(0, 0));
+  Result := PointF(R.Left / FScale, R.Top / FScale);
+end;
+
+function TWin32Window.State(): TWindowState;
+begin
+  if IsIconic(FHwnd) <> 0 then
+    Result := wsMinimised
+  else if IsZoomed(FHwnd) <> 0 then
+    Result := wsMaximised
+  else
+    Result := wsNormal;
 end;
 
 procedure TWin32Window.SetState(AState: TWindowState);

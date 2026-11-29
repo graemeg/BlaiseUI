@@ -46,6 +46,7 @@ type
     procedure TestInvokeLaterRunsOnProcess;
     procedure TestRunReturnsOnQuit;
     procedure TestClipboardAndUrls;
+    procedure TestPositionAndState;
   end;
 
 implementation
@@ -233,6 +234,22 @@ begin
   AssertFalse(P.Clipboard(ckPrimary).HasText());
   P.OpenUrl('https://example.com');
   AssertEquals(1, Int64(P.OpenedUrlCount()));
+end;
+
+procedure THeadlessTests.TestPositionAndState;
+var
+  P: THeadlessPlatform;
+  W: IPlatformWindow;
+begin
+  P := THeadlessPlatform.Create();
+  W := P.CreateWindow(DefaultWindowOptions('W', 200, 100));
+  AssertEquals(0, Round(W.Position().X));
+  W.SetPosition(PointF(40, 30));
+  AssertEquals(40, Round(W.Position().X));
+  AssertEquals(30, Round(W.Position().Y));
+  AssertTrue(W.State() = wsNormal);
+  W.SetState(wsMaximised);
+  AssertTrue(W.State() = wsMaximised);
 end;
 
 initialization

@@ -75,6 +75,9 @@ type
     procedure SetText(const AText: string);
   end;
 
+  { The items of a 32-bit property. }
+  TCardinals = array of UInt32;
+
   TX11Window = class(IPlatformWindow)
   private
     [Weak] FPlatform: TX11Platform;
@@ -107,6 +110,12 @@ type
     procedure SetSize(const ASize: TSizeF);
     function Size(): TSizeF;
     procedure SetPosition(const APos: TPointF);
+    function Position(): TPointF;
+    function State(): TWindowState;
+    { The 32-bit items of property AName on this window (empty when unset). }
+    function CardinalProperty(const AName: string): TCardinals;
+    { A ClientMessage to the root window for the window manager (EWMH). }
+    procedure SendToWindowManager(const AType: string; A0, A1, A2: UInt32);
     procedure SetState(AState: TWindowState);
     procedure SetMinMaxSize(const AMin, AMax: TSizeF);
     function ScaleFactor(): Float32;
@@ -212,6 +221,7 @@ const
   X_ConfigureWindow = 12;
   X_ChangeProperty = 18;
   X_GetProperty = 20;
+  X_SendEvent = 25;
   X_TranslateCoordinates = 40;
   X_CreateGC = 55;
   X_PutImage = 72;
@@ -436,9 +446,133 @@ begin
   FPlatform.FConn.Send(R);
 end;
 
-procedure TX11Window.SetState(AState: TWindowState);
+function TX11Window.CardinalProperty(const AName: string): TCardinals;
+var
+  R: TX11Request;
+  P: TX11Packet;
+  I, N: Int;
 begin
-  { _NET_WM_STATE requests follow with the EWMH work. }
+  R := TX11Request.Create(X_GetProperty, 0);
+  R.L(FId);
+  R.L(FPlatform.FConn.InternAtom(AName));
+  R.L(0);
+  R.L(0);
+  R.L(64);
+  P := FPlatform.FConn.WaitReply(FPlatform.FConn.Send(R));
+  { Reply: format at byte 1, the value's length (in items) at 16, the
+    value from 32. }
+  N := 0;
+  if (P <> nil) and (P.U8(1) = 32) then
+    N := Int(P.U32(16));
+  SetLength(Result, N);
+  for I := 0 to N - 1 do
+    Result[I] := P.U32(32 + 4 * I);
+end;
+
+{ The frame's top-left: the client's origin on the root window, less the
+  decorations the window manager reports (_NET_FRAME_EXTENTS: left,
+  right, top, bottom), as a NorthWest-gravity ConfigureWindow places it. }
+function TX11Window.Position(): TPointF;
+var
+  R: TX11Request;
+  P: TX11Packet;
+  X, Y: Int32;
+  Extents: TCardinals;
+begin
+  R := TX11Request.Create(X_TranslateCoordinates, 0);
+  R.L(FId);
+  R.L(FPlatform.FConn.Root);
+  R.W(0);
+  R.W(0);
+  P := FPlatform.FConn.WaitReply(FPlatform.FConn.Send(R));
+  if P = nil then
+    Exit(PointF(0, 0));
+  X := P.I16(12);
+  Y := P.I16(14);
+  Extents := CardinalProperty('_NET_FRAME_EXTENTS');
+  if Length(Extents) = 4 then
+  begin
+    X := X - Int32(Extents[0]);
+    Y := Y - Int32(Extents[2]);
+  end;
+  Result := PointF(X / FPlatform.FScale, Y / FPlatform.FScale);
+end;
+
+{ From _NET_WM_STATE (EWMH). }
+function TX11Window.State(): TWindowState;
+var
+  Atoms: TCardinals;
+  A, Vert, Horz, Full, Hidden: UInt32;
+  HasVert, HasHorz: Boolean;
+begin
+  Result := wsNormal;
+  Atoms := CardinalProperty('_NET_WM_STATE');
+  if Length(Atoms) = 0 then
+    Exit;
+  Vert := FPlatform.FConn.InternAtom('_NET_WM_STATE_MAXIMIZED_VERT');
+  Horz := FPlatform.FConn.InternAtom('_NET_WM_STATE_MAXIMIZED_HORZ');
+  Full := FPlatform.FConn.InternAtom('_NET_WM_STATE_FULLSCREEN');
+  Hidden := FPlatform.FConn.InternAtom('_NET_WM_STATE_HIDDEN');
+  HasVert := False;
+  HasHorz := False;
+  for A in Atoms do
+  begin
+    if A = Full then
+      Exit(wsFullScreen);
+    if A = Hidden then
+      Exit(wsMinimised);
+    if A = Vert then HasVert := True;
+    if A = Horz then HasHorz := True;
+  end;
+  if HasVert and HasHorz then
+    Result := wsMaximised;
+end;
+
+procedure TX11Window.SendToWindowManager(const AType: string; A0, A1, A2: UInt32);
+var
+  R: TX11Request;
+begin
+  R := TX11Request.Create(X_SendEvent, 0);
+  R.L(FPlatform.FConn.Root);
+  { SubstructureNotify | SubstructureRedirect }
+  R.L($80000 or $100000);
+  R.B(ClientMessage);
+  R.B(32);
+  R.W(0);
+  R.L(FId);
+  R.L(FPlatform.FConn.InternAtom(AType));
+  R.L(A0);
+  R.L(A1);
+  R.L(A2);
+  { The source: a normal application. }
+  R.L(1);
+  R.L(0);
+  FPlatform.FConn.Send(R);
+end;
+
+{ EWMH: the window manager is asked to add or remove _NET_WM_STATE atoms
+  (action 1 adds, 0 removes); minimising is ICCCM's WM_CHANGE_STATE to
+  IconicState (3). }
+procedure TX11Window.SetState(AState: TWindowState);
+var
+  Vert, Horz, Full: UInt32;
+begin
+  Vert := FPlatform.FConn.InternAtom('_NET_WM_STATE_MAXIMIZED_VERT');
+  Horz := FPlatform.FConn.InternAtom('_NET_WM_STATE_MAXIMIZED_HORZ');
+  Full := FPlatform.FConn.InternAtom('_NET_WM_STATE_FULLSCREEN');
+  case AState of
+    wsMaximised:
+      SendToWindowManager('_NET_WM_STATE', 1, Vert, Horz);
+    wsFullScreen:
+      SendToWindowManager('_NET_WM_STATE', 1, Full, 0);
+    wsMinimised:
+      SendToWindowManager('WM_CHANGE_STATE', 3, 0, 0);
+  else
+    begin
+      SendToWindowManager('_NET_WM_STATE', 0, Full, 0);
+      SendToWindowManager('_NET_WM_STATE', 0, Vert, Horz);
+    end;
+  end;
 end;
 
 procedure TX11Window.SetMinMaxSize(const AMin, AMax: TSizeF);

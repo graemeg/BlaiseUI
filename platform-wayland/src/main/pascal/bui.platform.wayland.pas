@@ -92,6 +92,8 @@ type
     FSurface, FXdgSurface, FToplevel, FDecoration: TWlObject;
     FSize: TSizeF;
     FPendingSize: TSizeF;
+    { From the compositor's last configure. }
+    FState: TWindowState;
     FScale: Int32;
     FTitle: string;
     FConfigured: Boolean;
@@ -119,6 +121,8 @@ type
     procedure SetSize(const ASize: TSizeF);
     function Size(): TSizeF;
     procedure SetPosition(const APos: TPointF);
+    function Position(): TPointF;
+    function State(): TWindowState;
     procedure SetState(AState: TWindowState);
     procedure SetMinMaxSize(const AMin, AMax: TSizeF);
     function ScaleFactor(): Float32;
@@ -374,13 +378,29 @@ end;
 procedure TWaylandWindow.HandleToplevel(AOpcode: Int; R: TWlReader);
 var
   W, H: Int32;
+  States: TBytes;
+  I: Int;
+  V: UInt32;
 begin
   case AOpcode of
     0:  { configure(width, height, states) }
       begin
         W := R.ReadI();
         H := R.ReadI();
-        R.ReadArr();
+        States := R.ReadArr();
+        { xdg_toplevel.state: 1 maximized, 2 fullscreen (uint32s). }
+        FState := wsNormal;
+        I := 0;
+        while I + 4 <= Length(States) do
+        begin
+          V := UInt32(States[I]) or (UInt32(States[I + 1]) shl 8) or
+            (UInt32(States[I + 2]) shl 16) or (UInt32(States[I + 3]) shl 24);
+          if (V = 2) then
+            FState := wsFullScreen
+          else if (V = 1) and (FState = wsNormal) then
+            FState := wsMaximised;
+          I := I + 4;
+        end;
         FPendingSize := SizeF(W, H);
       end;
     1:  { close }
@@ -446,6 +466,16 @@ end;
 procedure TWaylandWindow.SetPosition(const APos: TPointF);
 begin
   { Wayland clients cannot position toplevels. }
+end;
+
+function TWaylandWindow.Position(): TPointF;
+begin
+  Result := PointF(0, 0);
+end;
+
+function TWaylandWindow.State(): TWindowState;
+begin
+  Result := FState;
 end;
 
 procedure TWaylandWindow.SetState(AState: TWindowState);
