@@ -162,6 +162,10 @@ type
     FCollapsed: TSplitterCollapse;
     FKeepSecond: Boolean;
     FLastExtent: Float32;
+    { A second pane size set before the first layout; -1 for none. }
+    FPendingSecond: Float32;
+    function GetSecondPaneSize(): Float32;
+    procedure SetSecondPaneSize(AValue: Float32);
     procedure SetCollapsed(AValue: TSplitterCollapse);
     FMinPane: Float32;
     FDragging: Boolean;
@@ -196,6 +200,10 @@ type
     { When the splitter is resized, keep the second pane's size (a bottom
       tool window under an editor) instead of the first's. }
     property KeepSecondPaneSize: Boolean read FKeepSecond write FKeepSecond;
+    { The second pane's size (a bottom tool window's height); set before
+      the splitter is laid out (restored with its window), it applies at
+      the first layout. }
+    property SecondPaneSize: Float32 read GetSecondPaneSize write SetSecondPaneSize;
   end;
 
 implementation
@@ -926,6 +934,7 @@ begin
   FOrientation := AOrientation;
   FPosition := 200;
   FMinPane := 40;
+  FPendingSecond := -1;
   PositionChanged := TSignal<Float32>.Create();
   Focusable := True;
   Layout.HAlign := alStretch;
@@ -983,12 +992,35 @@ begin
   Invalidate();
 end;
 
+function TSplitter.GetSecondPaneSize(): Float32;
+begin
+  if FPendingSecond >= 0 then
+    Result := FPendingSecond
+  else if FLastExtent > 0 then
+    Result := MaxF(0, FLastExtent - FPosition - HandleSize)
+  else
+    Result := 0;
+end;
+
+procedure TSplitter.SetSecondPaneSize(AValue: Float32);
+begin
+  if FLastExtent > 0 then
+    SetPosition(RoundHalfUp(MaxF(FMinPane, FLastExtent - HandleSize - AValue)))
+  else
+    FPendingSecond := AValue;
+end;
+
 procedure TSplitter.ArrangeContent(const ABounds: TRectF);
 var
   P, E: Float32;
 begin
   E := Extent();
-  if FKeepSecond and (FLastExtent > 0) and (E <> FLastExtent) then
+  if (FPendingSecond >= 0) and (E > 0) then
+  begin
+    FPosition := RoundHalfUp(MaxF(FMinPane, E - HandleSize - FPendingSecond));
+    FPendingSecond := -1;
+  end
+  else if FKeepSecond and (FLastExtent > 0) and (E <> FLastExtent) then
     FPosition := RoundHalfUp(MaxF(FMinPane, FPosition + E - FLastExtent));
   FLastExtent := E;
   if FCollapsed <> scNone then

@@ -61,6 +61,7 @@ type
     procedure TestSplitterDragAndKeys;
     procedure TestSplitterCollapse;
     procedure TestSplitterKeepsSecondPaneSize;
+    procedure TestSplitterSecondPaneSize;
     procedure TestListSelectionAndScrolling;
     procedure TestListMultiSelection;
     procedure TestListVirtualSemantics;
@@ -605,6 +606,38 @@ begin
   D.RunFrames(1);
   AssertEquals('second pane unchanged', Float64(Second), Float64(FWin.Split.Child(1).Bounds.Width), 0);
   AssertEquals('first pane grew', Float64(280), Float64(FWin.Split.Position), 0);
+end;
+
+{ The second pane's size, set before the splitter knows its own (a bottom
+  tool window restored with its window), is applied at the first layout
+  and read back; set later, it moves the divider. }
+procedure TViewsTests.TestSplitterSecondPaneSize;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  S: TSplitter;
+  D: TTestDriver;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Split', 400, 300);
+  S := TSplitter.Create(nil, orVertical);
+  TLabel.Create(S, 'first');
+  TLabel.Create(S, 'second');
+  S.KeepSecondPaneSize := True;
+  S.SecondPaneSize := 90;
+  AssertEquals('before layout, as set', 90, Round(S.SecondPaneSize));
+  W.SetRoot(S);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  D.RunFrames(1);
+  AssertEquals('the second pane', 90, Round(S.Child(1).Bounds.Height));
+  AssertEquals(90, Round(S.SecondPaneSize));
+  S.SecondPaneSize := 120;
+  D.RunFrames(1);
+  AssertEquals('moved', 120, Round(S.Child(1).Bounds.Height));
+  D.Resize(400, 400);
+  D.RunFrames(1);
+  AssertEquals('kept as the window grows', 120, Round(S.SecondPaneSize));
 end;
 
 procedure TViewsTests.TestListSelectionAndScrolling;
