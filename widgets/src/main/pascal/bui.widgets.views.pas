@@ -97,6 +97,7 @@ type
     FExpanded: Boolean;
     FData: TObject;
     FIcon: THvifIcon;
+    FIconTooltip: string;
     FDetail: string;
     FMayHaveChildren: Boolean;
   public
@@ -115,6 +116,8 @@ type
     property Data: TObject read FData write FData;
     { Drawn at 16 x 16 before the text. }
     property Icon: THvifIcon read FIcon write FIcon;
+    { Shown as a tooltip over the icon (what it stands for). }
+    property IconTooltip: string read FIconTooltip write FIconTooltip;
     { Shown after the text in the secondary colour (a signature after a
       name); screen readers get it as the item's description. }
     property Detail: string read FDetail write FDetail;
@@ -271,6 +274,8 @@ type
     function RowExpand(ARow: Int; AExpand: Boolean): Boolean; override;
   public
     procedure ReleaseHandlers(); override;
+    { An item's IconTooltip over its icon. }
+    function TooltipAt(const APoint: TPointF; out ARegion: TRectF): string; override;
     { Emitted before an item marked MayHaveChildren first expands. }
     Expanding: TSignal<TTreeItem>;
     constructor Create(AParent: TWidget);
@@ -1489,6 +1494,28 @@ begin
     Exit(True);
   end;
   Result := False;
+end;
+
+function TTreeView.TooltipAt(const APoint: TPointF; out ARegion: TRectF): string;
+var
+  Row: Int;
+  It: TTreeItem;
+  X, Top: Float32;
+begin
+  Row := RowAt(APoint.Y);
+  if (Row >= 0) and (Row < FRows.Count) then
+  begin
+    It := FRows[Row];
+    { The icon sits after the expander column (as PaintRow draws it). }
+    X := 4 + It.Depth() * Indent + 16 - ScrollX;
+    if (It.FIcon <> nil) and (It.FIconTooltip <> '') and (APoint.X >= X) and (APoint.X < X + 16) then
+    begin
+      Top := HeaderHeight() + Row * RowHeight() - ScrollY;
+      ARegion := RectF(X, Top, 16, RowHeight());
+      Exit(It.FIconTooltip);
+    end;
+  end;
+  Result := inherited TooltipAt(APoint, ARegion);
 end;
 
 function TTreeView.RowKey(const E: TKeyEvent): Boolean;

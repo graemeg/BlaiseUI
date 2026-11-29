@@ -71,6 +71,7 @@ type
     procedure TestTreeLazyItemWithoutChildren;
     procedure TestTreeItemIcon;
     procedure TestTreeItemDetail;
+    procedure TestTreeItemIconTooltip;
     procedure TestToolButtonIcon;
     procedure TestToolButtonDropDown;
     procedure TestToolButtonIconAndText;
@@ -774,6 +775,30 @@ begin
   Shot := D.Screenshot();
   { The icon sits after the expander column: 4 + 16 from the row's left. }
   AssertEquals('#ff0000ff', Shot.GetColor(Trunc(B.Left + 4 + 16 + 8), Trunc(B.Top + B.Height / 2)).ToHex());
+end;
+
+{ An item's icon has its own tooltip (what the icon means); the rest of
+  the row has none. }
+procedure TViewsTests.TestTreeItemIconTooltip;
+var
+  D: TTestDriver;
+  It: TTreeItem;
+  B: TRectF;
+begin
+  D := NewDriver();
+  It := FWin.Tree.AddRoot('iconic');
+  It.Icon := RedSquareIcon();
+  It.IconTooltip := 'Red square';
+  FWin.Tree.ItemsChanged();
+  D.RunFrames(1);
+  B := D.Find(srTreeItem, 'iconic').Bounds;
+  D.MoveTo(PointF(B.Left + 4 + 16 + 8, B.Top + B.Height / 2));
+  D.AdvanceTime(700);
+  AssertTrue('shown over the icon', FWin.CurrentTooltip() <> nil);
+  AssertEquals('Red square', FWin.CurrentTooltip().Text());
+  D.MoveTo(PointF(B.Left + 4 + 16 + 20 + 10, B.Top + B.Height / 2));
+  D.AdvanceTime(700);
+  AssertTrue('none over the text', FWin.CurrentTooltip() = nil);
 end;
 
 { A detail after the text in the secondary colour (a signature after a
