@@ -232,7 +232,7 @@ pasbuild install
 
 Run it again after updating the toolkit.  Use the version you installed
 in your dependencies: the `<version>` in this repository's `project.xml`,
-which ends in `-SNAPSHOT` on `master` between releases (`0.1.0-SNAPSHOT`,
+which ends in `-SNAPSHOT` on `master` between releases (`0.2.0-SNAPSHOT`,
 say).  Snapshot versions are never in the registry; PasBuild always looks
 in its local repository first.
 

@@ -1,4 +1,4 @@
-= Tutorial: Pocket Ledger
+= BlaiseUI Tutorial: Pocket Ledger
 :toc: left
 :toclevels: 2
 :sectnums:

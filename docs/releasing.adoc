@@ -21,8 +21,6 @@ applications can depend on it with no checkout.
 . The version in the example `project.xml` in
   `docs/guide/getting-started.adoc` ("Using the toolkit in your own
   project") is the version being released.
-. The guide's EPUB copies (`docs/guide/*.epub`) are rebuilt from the
-  AsciiDoc sources.
 . The publish rehearsal below succeeds.
 
 === Rehearsing the publish
@@ -78,9 +76,22 @@ The library modules are every module whose `project.xml` says
 them in dependency order.  Each must state its own `<author>` and
 `<license>`: modules do not inherit them from the root `project.xml`,
 and the manifest would otherwise say `Unknown` and `Proprietary`.
+. Build EPUB copies of the two guides from the tagged sources, with
+  `asciidoctor-epub3` (a Ruby gem; install it, and `rouge` for syntax
+  highlighting, with Homebrew's Ruby: `gem install asciidoctor-epub3
+  rouge`):
++
+[source,sh]
+----
+cd docs/guide
+asciidoctor-epub3 -a revnumber=<version> -a rouge-style=github -a author="Graeme Geldenhuys" -a title-separator=' |' -o blaiseui-<version>-getting-started.epub getting-started.adoc
+asciidoctor-epub3 -a revnumber=<version> -a rouge-style=github -a author="Graeme Geldenhuys" -a title-separator=' |' -o blaiseui-<version>-tutorial.epub tutorial.adoc
+----
++
+They are release downloads only; `*.epub` is not committed.
 . Create the GitHub release for the tag, with release notes (what is new,
-  supported platforms, known limitations) and the source archives
-  attached.
+  supported platforms, known limitations), and attach the source
+  archives, the EPUBs and a `SHA256SUMS` file covering them all.
 
 == Publishing to the PasBuild registry
 
@@ -103,6 +114,14 @@ points at the wrong file.  Review each dry run
 before submitting.  Every package of the release must be merged before
 the release is announced: an application that resolves `bui-widgets`
 needs every package below it.
+
+Run `publish` from the same clean export of the tag that the archives
+were made from, so that the rebuilt archives match.  Each module gets a
+branch `publish/<module>-<version>` and a pull request of its own on
+`graemeg/pasbuild-registry` (14 for 0.1.0).  The registry has no CI, so
+review the manifests in each pull request, then merge them with merge
+commits and delete the branches.  The archive URLs must download without
+signing in (an anonymous `curl -L` gives 200) before `publish` is run.
 
 Then check the release from the registry, on a machine (or account) with
 no BlaiseUI in `~/.pasbuild/repository`: a small project that depends on
