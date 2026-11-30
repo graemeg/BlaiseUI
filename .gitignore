@@ -8,5 +8,8 @@ target/
 # Generated documentation (EPUB builds of the guides)
 *.epub
 
+# Notes between working sessions (kept out of the repository)
+/handoff.adoc
+
 # CodeGraph index
 .codegraph/

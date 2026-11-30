@@ -1,0 +1,77 @@
+= Releasing BlaiseUI
+:toc: left
+:sectnums:
+
+The steps for making a BlaiseUI release.  A release is a tag in this
+repository, a GitHub release with the source archives, and an entry for
+each library module in the
+https://github.com/graemeg/pasbuild-registry[PasBuild registry], so that
+applications can depend on it with no checkout.
+
+== Before the release
+
+. `pasbuild test` passes on macOS, and on Linux (headless, with a D-Bus
+  session bus); `pasbuild compile -p windows` cross-builds every module,
+  and `scripts/windows-test.sh test` passes in the Windows guest.
+. `BUI_RENDERER=reference pasbuild test -m bui-widgets` and
+  `scripts/check-metal-goldens.sh` pass (the GPU renderer's goldens).
+. The examples run by hand on macOS, Linux (X11 and Wayland) and Windows.
+. `README.adoc` ("Platforms", "Known limitations") and
+  `docs/guide/getting-started.adoc` describe this release.
+. The version in the example `project.xml` in
+  `docs/guide/getting-started.adoc` ("Using the toolkit in your own
+  project") is the version being released.
+. The guide's EPUB copies (`docs/guide/*.epub`) are rebuilt from the
+  AsciiDoc sources.
+
+== Making the release
+
+. Set `<version>` in the root `project.xml` to the release version (for
+  example `0.1.0`, without `-SNAPSHOT`).  The modules inherit it.
+. Commit, then tag the commit `v<version>` and push the branch and the
+  tag.
+. Make a source archive for each library module:
++
+[source,sh]
+----
+pasbuild source-package -m <module>
+----
++
+The library modules are every module whose `project.xml` says
+`<packaging>library</packaging>`; `pasbuild dependency-tree --all` lists
+them in dependency order.
+. Create the GitHub release for the tag, with release notes (what is new,
+  supported platforms, known limitations) and the source archives
+  attached.
+
+== Publishing to the PasBuild registry
+
+Publish each library module, in dependency order (`bui-core` first), with
+the URL of its archive on the GitHub release:
+
+[source,sh]
+----
+export PASBUILD_GITHUB_TOKEN=...      # or GITHUB_TOKEN
+pasbuild publish -m <module> --archive-url <url of its -src.zip> --dry-run
+pasbuild publish -m <module> --archive-url <url of its -src.zip>
+----
+
+`publish` downloads the archive and records its SHA-256, translates the
+module's `<moduleDependencies>` into registry dependencies on its sibling
+packages, and opens a pull request on the registry.  Review each dry run
+before submitting.  Every package of the release must be merged before
+the release is announced: an application that resolves `bui-widgets`
+needs every package below it.
+
+Then check the release from the registry, on a machine (or account) with
+no BlaiseUI in `~/.pasbuild/repository`: a small project that depends on
+`bui-widgets`, `bui-platform-default` and `bui-toolkit-cocoa` at the
+release version builds with `pasbuild compile` alone.
+
+== After the release
+
+. Set `<version>` in the root `project.xml` to the next snapshot (for
+  example `0.2.0-SNAPSHOT`) and commit.
+. Move applications that depend on BlaiseUI (Hexagram, Facet) to the
+  release version.
+. Announce the release.

@@ -19,10 +19,12 @@ https://github.com/graemeg/blaise[Blaise], an Object Pascal compiler.
   renderer.  There is no GTK, Qt or native widget set underneath, so an
   application looks the same on every platform.
 * *No third-party dependencies.*  The toolkit talks only to the operating
-  system: Cocoa on macOS, the Wayland and X11 protocols on Linux.  Fonts,
+  system: Cocoa on macOS, the Wayland and X11 protocols on Linux and
+  FreeBSD, Win32 on Windows.  Fonts,
   text layout, images and Unicode support are all part of the toolkit.
 * *Identical pixels.*  The software renderer is deterministic, so a
-  screenshot taken in a test is byte-for-byte the same on macOS and Linux.
+  screenshot taken in a test is byte-for-byte the same on macOS, Linux
+  and Windows.
 * *Accessible and testable.*  Every widget describes itself in a semantic
   tree.  Screen readers use that tree, and so do your tests.
 
@@ -30,29 +32,33 @@ https://github.com/graemeg/blaise[Blaise], an Object Pascal compiler.
 
 You need three things:
 
-. *The Blaise compiler*, from `master` at commit `88b45b57` or later (or a
-  pre-release bundle built from it).  Older compilers miscompile the
-  toolkit.  `CLAUDE.md` in the repository root explains where to get one.
-. *PasBuild*, from its `master` branch, which builds Blaise projects made
-  of several modules.
+. *The Blaise compiler*, release 0.16.0 or later, from
+  https://github.com/graemeg/blaise/releases[Blaise's releases].  Each
+  archive holds the compiler, its RTL and stdlib sources and a
+  `blaise.cfg` that finds them, so it works wherever it is unpacked.
+. *PasBuild*, release 1.11.0 or later, from
+  https://github.com/graemeg/PasBuild/releases[PasBuild's releases].  It
+  builds Blaise projects made of several modules.
 . *This repository.*
 
-On a Debian or Ubuntu machine, `scripts/setup-dev-env.sh` installs PasBuild
-and a Blaise bundle for you:
+Unpack both and put their directories on your `PATH` (or tell PasBuild
+where the compiler is with `--compiler` or `PASBUILD_COMPILER`):
 
 [source,sh]
 ----
-BLAISE_TARBALL=~/Downloads/blaise-v0.16.0-pre-linux-x86_64.tar.gz scripts/setup-dev-env.sh
+tar xzf blaise-v0.16.0-linux-x86_64.tar.gz
+export PATH="$PWD/blaise-v0.16.0-linux-x86_64:$PATH"
 ----
 
-Tell PasBuild which compiler to use, then build and test everything from
-the repository root:
+Then build and test everything from the repository root:
 
 [source,sh]
 ----
-export PASBUILD_COMPILER=~/blaise-pre/blaise
 pasbuild test
 ----
+
+On a Debian or Ubuntu machine, `scripts/setup-dev-env.sh` does the same
+for you: `BLAISE_TARBALL=<archive> scripts/setup-dev-env.sh`.
 
 The first build takes a few minutes; later builds only recompile what
 changed.
@@ -93,9 +99,11 @@ examples/greeter/target/greeter
 | Pocket Ledger, the application built in the link:tutorial.adoc[tutorial].
 |===
 
-On Linux the toolkit uses Wayland when `WAYLAND_DISPLAY` is set and X11
-when `DISPLAY` is set.  Set `BUI_BACKEND` to `wayland`, `x11` or `headless`
-to choose.  The examples run headless (without a display) when there is
+On Linux and FreeBSD the toolkit uses Wayland when `WAYLAND_DISPLAY` is
+set and X11 when `DISPLAY` is set.  A Wayland compositor that draws no
+window frames (GNOME, weston) gets X11 through XWayland instead, until the
+toolkit draws its own.  Set `BUI_BACKEND` to `wayland`, `x11` or
+`headless` to choose.  The examples run headless (without a display) when there is
 none, and write a screenshot instead.
 
 == How the toolkit is organised
@@ -121,8 +129,8 @@ tests.  Lower layers never depend on higher ones.
 | The contract every backend implements, the event loop, timers, and the
   headless backend.
 
-| `platform-cocoa`, `platform-wayland`, `platform-x11`
-| The macOS and Linux backends.
+| `platform-cocoa`, `platform-wayland`, `platform-x11`, `platform-win32`
+| The macOS, Linux and FreeBSD, and Windows backends.
 
 | `platform-default` (`bui.platform.native`)
 | Picks the right backend for the running desktop.
@@ -151,28 +159,8 @@ lists them as modules:
 
 === Using the toolkit in your own project
 
-A project outside this repository uses the toolkit as installed
-dependencies.  First install the modules into PasBuild's local repository
-(`~/.pasbuild/repository`), from this repository's root:
-
-[source,sh]
-----
-pasbuild install
-----
-
-Run it again after updating the toolkit.  This needs PasBuild built from
-`master` after its v1.10.0 release.
-
-Each installed module holds its compiled units and its sources.  Blaise
-uses a compiled unit only when the same compiler binary built it and
-nothing it depends on has been rebuilt since; otherwise it recompiles the
-unit from source, into your project's `target/units`.  So after you rebuild
-or upgrade the compiler, your project's next build prints "recompiling from
-source" notes for the toolkit's units and takes longer; builds after that
-reuse the result.
-
-Then list the modules as dependencies, with the version from this
-repository's `project.xml`:
+A project outside this repository lists the toolkit's modules as
+dependencies in its `project.xml`:
 
 [source,xml]
 ----
@@ -185,30 +173,83 @@ repository's `project.xml`:
     <executableName>pocket-ledger</executableName>
   </build>
 
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
+
   <dependencies>
     <dependency>
       <name>bui-widgets</name>
-      <version>0.1.0-SNAPSHOT</version>
+      <version>0.1.0</version>
     </dependency>
     <dependency>
       <name>bui-platform-default</name>
-      <version>0.1.0-SNAPSHOT</version>
+      <version>0.1.0</version>
     </dependency>
     <dependency>
       <name>bui-toolkit-cocoa</name>
-      <version>0.1.0-SNAPSHOT</version>
+      <version>0.1.0</version>
     </dependency>
   </dependencies>
 </project>
 ----
 
-The modules these depend on (`bui-toolkit`, `bui-text`, `bui-graphics` and
-so on) are found through the installed modules' own metadata, so they need
-no entries of their own.  `pasbuild compile` in your project then builds
-against the installed toolkit.  Installed modules are kept per compiler,
-target and compiler version (for example
-`blaise-aarch64-darwin-0.16.0-SNAPSHOT`), so install again after moving to
-a new compiler version.
+The `<compilers>` section tells PasBuild to build with Blaise.  The
+modules these depend on (`bui-toolkit`, `bui-text`, `bui-graphics` and so
+on) are found through the toolkit's own metadata, so they need no entries
+of their own.
+
+==== From the PasBuild registry
+
+BlaiseUI's releases are published to the
+https://github.com/graemeg/pasbuild-registry[PasBuild registry].  With a
+release version in your dependencies, nothing else is needed:
+
+[source,sh]
+----
+pasbuild compile
+----
+
+The first time, PasBuild downloads the source of each BlaiseUI module
+from the registry, checks its SHA-256, builds it with your compiler and
+installs it into its local repository (`~/.pasbuild/repository`).  Later
+builds use the installed modules and need no network.  PasBuild loads
+OpenSSL 3 to reach the registry: most Linux and FreeBSD systems have it;
+on macOS install it with Homebrew or MacPorts.
+
+==== From a checkout of this repository
+
+To build against the toolkit's `master`, or against changes of your own,
+install the modules from this repository's root instead:
+
+[source,sh]
+----
+pasbuild install
+----
+
+Run it again after updating the toolkit.  Use the version you installed
+in your dependencies: the `<version>` in this repository's `project.xml`,
+which ends in `-SNAPSHOT` on `master` between releases (`0.1.0-SNAPSHOT`,
+say).  Snapshot versions are never in the registry; PasBuild always looks
+in its local repository first.
+
+==== Compiled units
+
+Installed modules are kept per compiler, target and compiler version (for
+example `blaise-aarch64-darwin-0.16.0`), so after moving to a new compiler
+version PasBuild needs them again: a release is fetched and built from the
+registry once more, and a checkout must be installed again.
+
+Each installed module holds its compiled units and its sources.  Blaise
+uses a compiled unit only when the same compiler binary built it and
+nothing it depends on has been rebuilt since; otherwise it recompiles the
+unit from source, into your project's `target/units`.  So after you rebuild
+the compiler, your project's next build prints "recompiling from source"
+notes for the toolkit's units and takes longer; builds after that reuse
+the result.
 
 == Core concepts
 
@@ -336,9 +377,9 @@ rectangles, ellipses, paths, lines, images and text.  Coordinates are the
 widget's own, with `(0, 0)` at its top-left corner.
 
 The canvas does not draw straight to the screen.  It records a *display
-list*, which a renderer then executes.  Today that is the software
-renderer, on several threads; a GPU renderer can execute the same list
-later without any widget changing.
+list*, which a renderer then executes: the software renderer, on several
+threads, or the GPU renderer (Metal on macOS).  Both execute the same list,
+so no widget knows which one draws it.
 
 When your widget's appearance changes, call `Invalidate()`; the window
 repaints just that area on the next frame.

@@ -11,12 +11,13 @@ platform**. It is a separate project from fpGUI (Graeme's earlier toolkit,
 written for Free Pascal), not a port of it, though it reuses fpGUI's good
 ideas.
 
-**Read first:** `docs/handoff.adoc` (how the project started, what was
-decided, what is pending), then `docs/README.adoc` and
+**Read first:** `handoff.adoc` in the repository root (how the project
+started, what was decided, what is pending; untracked, kept out of git, so
+it exists only in the owner's checkout), then `docs/README.adoc` and
 `docs/design-overview.adoc`.
 
 Status (2026-11-28): milestones M0–M10 are implemented (M9, Windows, runs in a Windows 11 guest; the GPU renderer is implemented for Metal) (see "Implementation
-progress" in `docs/handoff.adoc`); the Cocoa backend is verified on macOS.
+progress" in `handoff.adoc`); the Cocoa backend is verified on macOS.
 Run everything with `pasbuild test` (Blaise compiler) from the root; the
 widget tests use the headless backend and golden images, and the D-Bus and
 AT-SPI tests use the bus in `DBUS_SESSION_BUS_ADDRESS` (start a private one

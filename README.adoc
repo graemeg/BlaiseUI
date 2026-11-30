@@ -1,32 +1,135 @@
 = BlaiseUI
 :icons: font
+:toc: macro
 
 A cross-platform GUI toolkit written in
-https://github.com/graemeg/blaise[Blaise] Object Pascal.  It is custom-drawn,
-has no third-party runtime dependencies, and renders identical pixels on
-every platform.  Units use the `bui` prefix; the display name is provisional.
+https://github.com/graemeg/blaise[Blaise] Object Pascal.  It is
+custom-drawn, has no third-party runtime dependencies, and renders
+identical pixels on every platform.
 
-*Status:* milestones M0 to M8 and M10 are implemented: the Cocoa, Wayland
-and X11 backends, the widget set, accessibility bridges and a fast software
-renderer.  Windows waits on Blaise's Windows code generator, and the GPU
-renderer is not started.
+* *Custom-drawn.*  Every widget draws itself with the toolkit's own
+  renderer; there is no GTK, Qt or native widget set underneath.
+* *No third-party dependencies.*  The toolkit talks only to the operating
+  system.  Fonts (Noto Sans is embedded), text shaping and layout, Unicode
+  segmentation and bidi, PNG and JPEG, inflate and a D-Bus client are all
+  part of it.
+* *Identical pixels.*  The software renderer is deterministic: the golden
+  images in the tests are byte-for-byte the same on macOS, Linux and
+  Windows.
+* *Accessible and testable.*  Every widget describes itself in a semantic
+  tree.  The screen-reader bridges (NSAccessibility, AT-SPI) read that
+  tree, and so does the headless test driver.
 
-*New here?*  Read link:docs/guide/getting-started.adoc[Getting Started],
-then build an application step by step in the
+https://github.com/graemeg/hexagram[Hexagram], an IDE for Blaise, is
+built on BlaiseUI.
+
+toc::[]
+
+== Platforms
+
+[cols="1,2,3", options="header"]
+|===
+| Platform | Backend | Notes
+
+| macOS (arm64)
+| Cocoa, with a Metal renderer
+| Bound at run time through the Objective-C runtime; VoiceOver works
+  through the NSAccessibility bridge.
+
+| Linux (x86_64)
+| Wayland and X11
+| Both speak the protocols directly (no Xlib or libwayland); AT-SPI over
+  the toolkit's own D-Bus client.  `libxkbcommon` is loaded on Wayland
+  for keymaps.
+
+| FreeBSD (x86_64)
+| Wayland and X11
+| As Linux; tested less often.
+
+| Windows (x86_64)
+| Win32
+| Runs on Windows 11; the tests pass with the same goldens as the other
+  platforms.
+
+| Any
+| Headless
+| No display: tests, CI and screenshots.
+|===
+
+The operating systems supported are the current and previous release of
+each.
+
+== What is in the box
+
+* Widgets: labels, buttons, check boxes, radio buttons, edits, memos, a code
+  editor (folding, gutters, marks), sliders, spin boxes, progress bars,
+  combo boxes, menus and a menu bar, tool bars, tabs, splitters, scroll
+  areas, list, tree, table, icon and card views, tooltips, dialogs, a file
+  dialog with places and drag and drop, and media widgets (video view and
+  timeline).
+* Layout: box, grid and stack containers with pixel snapping and
+  right-to-left mirroring.
+* Commands and shortcuts that follow each platform's conventions (Cmd on
+  macOS, Ctrl elsewhere).
+* Themes with light and dark variants, painted through overridable
+  painters; a high-contrast theme.
+* Text: TrueType and CFF fonts, kerning and basic GSUB/GPOS, grapheme and
+  line segmentation, bidi (Unicode 15.1, all conformance tests pass), input
+  methods.
+* Rendering: an exact, multi-threaded software rasteriser with a glyph
+  cache, and a GPU renderer for Metal.
+
+== Known limitations
+
+This is the first release.  The gaps known today:
+
+* *Windows:* no screen-reader support yet (the UI Automation bridge is
+  designed, not written), no drag and drop between applications, and
+  scaling and input methods have not been checked on real hardware.
+* *Linux:* the system clipboard is not connected yet on either backend,
+  so copy and paste work within the application only.  On a Wayland
+  compositor that draws no window frames (GNOME, weston) the toolkit uses
+  X11 through XWayland, as it cannot draw its own frames yet; set
+  `BUI_BACKEND=wayland` to keep Wayland.  Orca and input methods on
+  Wayland have not been tried on a desktop.
+* *macOS:* VoiceOver works but has rough edges; there is no global menu
+  bar yet (menus are in the window).
+* *Widgets still to come:* a stand-alone scroll bar, toolkit-drawn window
+  frames.
+* *GPU rendering:* Metal only; Linux and Windows render in software.
+* The API may change between 0.x releases.
+
+The platform documents in link:docs/README.adoc[docs] list each backend's
+gaps in detail.
+
+== Getting started
+
+Read link:docs/guide/getting-started.adoc[Getting Started], then build an
+application step by step in the
 link:docs/guide/tutorial.adoc[Pocket Ledger tutorial].  The design is in
 link:docs/README.adoc[the design documents].
 
 == Building
 
-The project uses the https://github.com/graemeg/PasBuild[PasBuild]
-multi-module layout and needs a current pre-release Blaise compiler (see
-`CLAUDE.md`).  `scripts/setup-dev-env.sh` installs PasBuild on Linux.
+You need:
+
+* https://github.com/graemeg/blaise/releases[Blaise] 0.16.0 or later.
+  Each release archive holds the compiler with its RTL and stdlib sources;
+  unpack it anywhere and put the directory on your `PATH`.
+* https://github.com/graemeg/PasBuild/releases[PasBuild] 1.11.0 or later.
+
+Then, from the repository root:
 
 [source,shell]
 ----
-pasbuild dependency-tree --all
-pasbuild test --compiler ~/blaise-pre/blaise
+pasbuild test                          # build and run every module's tests
+pasbuild compile -m example-greeter    # build one example
+examples/greeter/target/greeter
+pasbuild install                       # for applications that use BlaiseUI
 ----
+
+PasBuild finds the compiler on the `PATH`, or through `--compiler` or
+`PASBUILD_COMPILER`.
 
 == Licence
 

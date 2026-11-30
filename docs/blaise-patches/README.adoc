@@ -29,7 +29,7 @@ Add one section per issue, open issues first, containing:
   undo once Blaise is fixed.
 
 When Blaise fixes an issue, remove the workaround, raise the minimum
-compiler in `CLAUDE.md` and `docs/handoff.adoc` if the toolkit now depends
+compiler in `CLAUDE.md` and the guide if the toolkit now depends
 on the fix, and delete the entry.
 
 == Open: a generic's private members are checked from the specialising unit

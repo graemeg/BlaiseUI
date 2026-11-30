@@ -22,10 +22,6 @@ design overview; the questions still open are listed there.
 |===
 | Document | Covers
 
-| link:handoff.adoc[Hand-off]
-| How the project started (the original question and answer), what was
-  decided and done in the first session, open questions and next steps.
-
 | link:design-overview.adoc[Design Overview]
 | Goals, non-goals, the dependency policy, layering, module layout, lessons
   carried over from fpGUI, the decision log, Blaise feature requirements,
@@ -59,9 +55,10 @@ design overview; the questions still open are listed there.
 | How the Cocoa backend is built, and the checklist for verifying it on a
   Mac (it was written and cross-compiled on Linux).
 
-| link:platform-wayland.adoc[Wayland Backend Status], link:platform-win32.adoc[Win32 backend (M9, unverified)] +
+| link:platform-wayland.adoc[Wayland Backend Status], link:platform-win32.adoc[Win32 Backend Status] +
 link:platform-x11.adoc[X11 Backend Status]
-| What the Linux backends do, how they are tested, and their gaps.
+| What the Wayland, Win32 and X11 backends do, how they are tested, and
+  their gaps.
 
 | link:blaise-patches/README.adoc[Blaise Patches]
 | Open Blaise compiler issues found while writing the toolkit, with
@@ -73,4 +70,8 @@ link:platform-x11.adoc[X11 Backend Status]
 | link:testing-design.adoc[Testing]
 | Unit, conformance, golden-image and headless widget tests, determinism
   requirements, and developer tooling.
+
+| link:releasing.adoc[Releasing BlaiseUI]
+| The release checklist: tagging, source archives, and publishing each
+  library module to the PasBuild registry.
 |===
