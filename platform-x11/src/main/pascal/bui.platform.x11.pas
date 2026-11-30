@@ -30,9 +30,11 @@
     rectangle is sent in screen pixels for the candidate window.  XIM is
     not implemented.
 
-  Gaps (docs/platform-x11.adoc): MIT-SHM, the CLIPBOARD and PRIMARY
-  selections (an in-process clipboard stands in), cursors, XInput 2
-  precise scrolling, XIM. }
+  * Clipboard: the CLIPBOARD and PRIMARY selections
+    (bui.platform.x11.selection).
+
+  Gaps (docs/platform-x11.adoc): MIT-SHM, cursors, XInput 2 precise
+  scrolling, XIM, handing the clipboard to a clipboard manager on exit. }
 
 unit bui.platform.x11;
 
@@ -42,7 +44,8 @@ uses
   SysUtils, Generics.Collections,
   bui.core.geometry, bui.core.pixels, bui.core.bytes,
   bui.platform, bui.platform.events, bui.platform.loop, bui.platform.posix,
-  bui.platform.keysyms, bui.platform.x11.wire, bui.platform.ibus;
+  bui.platform.keysyms, bui.platform.x11.wire, bui.platform.x11.selection,
+  bui.platform.ibus;
 
 type
   TX11Platform = class;
@@ -63,16 +66,6 @@ type
   public
     constructor Create(AShape: TCursorShape);
     function Shape(): TCursorShape;
-  end;
-
-  TX11LocalClipboard = class(IPlatformClipboard)
-  private
-    FText: string;
-    FHas: Boolean;
-  public
-    function HasText(): Boolean;
-    function GetText(): string;
-    procedure SetText(const AText: string);
   end;
 
   { The items of a 32-bit property. }
@@ -152,7 +145,7 @@ type
     FTimers: TTimerQueue;
     FInvoke: TInvokeQueue;
     FWake: TX11Wake;
-    FClipboard, FPrimary: TX11LocalClipboard;
+    FSelections: TX11Selections;
     FQuit: Boolean;
     FKeySyms: array of UInt32;
     FSymsPerCode: Int;
@@ -254,7 +247,7 @@ begin
   Result := TX11Platform.Create(ADisplay);
 end;
 
-{ TX11Surface, TX11Cursor, TX11LocalClipboard }
+{ TX11Surface, TX11Cursor }
 
 constructor TX11Surface.Create(APixels: TPixelBuffer; AScale: Float32);
 begin
@@ -280,22 +273,6 @@ end;
 function TX11Cursor.Shape(): TCursorShape;
 begin
   Result := FShape;
-end;
-
-function TX11LocalClipboard.HasText(): Boolean;
-begin
-  Result := FHas;
-end;
-
-function TX11LocalClipboard.GetText(): string;
-begin
-  Result := FText;
-end;
-
-procedure TX11LocalClipboard.SetText(const AText: string);
-begin
-  FText := AText;
-  FHas := True;
 end;
 
 { TX11Window }
@@ -731,8 +708,7 @@ begin
   FTimers := TTimerQueue.Create();
   FInvoke := TInvokeQueue.Create();
   FWake := TX11Wake.Create();
-  FClipboard := TX11LocalClipboard.Create();
-  FPrimary := TX11LocalClipboard.Create();
+  FSelections := TX11Selections.Create(FConn);
   AtomWmProtocols := FConn.InternAtom('WM_PROTOCOLS');
   AtomWmDelete := FConn.InternAtom('WM_DELETE_WINDOW');
   AtomNetWmName := FConn.InternAtom('_NET_WM_NAME');
@@ -1045,6 +1021,11 @@ var
   R: TRectI;
 begin
   Code := P.Code() and $7F;
+  { The time of user input, for taking selection ownership. }
+  if (Code >= KeyPress) and (Code <= MotionNotify) then
+    FSelections.LastEventTime := P.U32(4);
+  if FSelections.HandleEvent(P) then
+    Exit;
   case Code of
     KeyPress, KeyRelease:
       begin
@@ -1221,10 +1202,7 @@ end;
 
 function TX11Platform.Clipboard(AKind: TClipboardKind): IPlatformClipboard;
 begin
-  if AKind = ckPrimary then
-    Result := FPrimary
-  else
-    Result := FClipboard;
+  Result := FSelections.Clipboard(AKind);
 end;
 
 function TX11Platform.CreateCursor(AShape: TCursorShape): IPlatformCursor;

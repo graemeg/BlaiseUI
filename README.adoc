@@ -86,10 +86,13 @@ This is the first release.  The gaps known today:
 * *Windows:* no screen-reader support yet (the UI Automation bridge is
   designed, not written), no drag and drop between applications, and
   scaling and input methods have not been checked on real hardware.
-* *Linux:* the system clipboard is not connected yet on either backend,
-  so copy and paste work within the application only.  On a Wayland
-  compositor that draws no window frames (GNOME, weston) the toolkit uses
-  X11 through XWayland, as it cannot draw its own frames yet; set
+* *Linux:* the system clipboard works on X11 (including XWayland), but
+  not yet on the Wayland backend, where copy and paste work within the
+  application only (`BUI_BACKEND=x11` gives the system clipboard there).
+  Text copied on X11 is lost when the application quits unless a
+  clipboard manager has kept a copy.  On a Wayland compositor that draws
+  no window frames (GNOME, weston) the toolkit uses X11 through
+  XWayland, as it cannot draw its own frames yet; set
   `BUI_BACKEND=wayland` to keep Wayland.  Orca and input methods on
   Wayland have not been tried on a desktop.
 * *macOS:* VoiceOver works but has rough edges; there is no global menu

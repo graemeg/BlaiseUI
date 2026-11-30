@@ -39,6 +39,9 @@ type
     function Sequence(): UInt32;
   end;
 
+  { Chooses one queued event (TX11Connection.TakeEvent). }
+  TX11PacketMatch = reference to function(P: TX11Packet): Boolean;
+
   TX11Visual = record
     Id: UInt32;
     Depth: UInt32;
@@ -93,8 +96,13 @@ type
     function WaitReply(ASequence: UInt32): TX11Packet;
     { Read whatever is available without blocking. }
     procedure Pump();
+    { Flush, then wait up to ATimeoutMs for input and read it. }
+    procedure PumpWait(ATimeoutMs: Int32);
     function HasEvent(): Boolean;
     function NextEvent(): TX11Packet;
+    { Remove and return the first queued event AMatch accepts (nil when
+      none does); the other events stay queued, in order. }
+    function TakeEvent(AMatch: TX11PacketMatch): TX11Packet;
     function InternAtom(const AName: string): UInt32;
     procedure Close();
     property Fd: Int32 read FFd;
@@ -511,6 +519,32 @@ end;
 procedure TX11Connection.Pump();
 begin
   ReadSome(False);
+end;
+
+procedure TX11Connection.PumpWait(ATimeoutMs: Int32);
+var
+  PF: array[0..0] of TPollFd;
+begin
+  Flush();
+  PF[0].Fd := FFd;
+  PF[0].Events := POLLIN;
+  PF[0].REvents := 0;
+  if PollFds(PF, ATimeoutMs) > 0 then
+    ReadSome(True);
+end;
+
+function TX11Connection.TakeEvent(AMatch: TX11PacketMatch): TX11Packet;
+var
+  I: Int;
+begin
+  for I := 0 to FQueue.Count - 1 do
+    if AMatch(FQueue[I]) then
+    begin
+      Result := FQueue[I];
+      FQueue.Delete(I);
+      Exit;
+    end;
+  Result := nil;
 end;
 
 function TX11Connection.HasEvent(): Boolean;

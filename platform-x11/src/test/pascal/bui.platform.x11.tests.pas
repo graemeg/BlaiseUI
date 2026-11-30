@@ -18,10 +18,10 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.bytes,
   bui.platform, bui.platform.events, bui.platform.posix, bui.platform.dbus,
   bui.platform.ibus, bui.platform.ibus.testing,
-  bui.platform.x11.wire, bui.platform.x11;
+  bui.platform.x11.wire, bui.platform.x11.selection, bui.platform.x11;
 
 type
   TCheck = reference to function(): Boolean;
@@ -56,6 +56,11 @@ type
     procedure Fake(AType, ADetail: UInt32; AX, AY: Int32);
     function KeycodeOf(AKeySym: UInt32): UInt32;
     function PixelAt(W: TX11Window; AX, AY: Int32): UInt32;
+    { Ask FPlatform for selection ASelection as ATarget from AClient's
+      window W, as another X client would; the property's type and bytes
+      come back ('' with type 0 when refused). }
+    function Request(AClient: TX11Platform; W: TX11Window;
+      const ASelection, ATarget: string; out AType: UInt32): string;
   published
     procedure TestConnectsAndReadsSetup;
     procedure TestWindowMapsAndPixelsReachTheScreen;
@@ -63,6 +68,11 @@ type
     procedure TestKeyboardInputThroughXTest;
     procedure TestInputMethodThroughIBus;
     procedure TestResizeIsReported;
+    procedure TestCopiedTextReachesAnotherClient;
+    procedure TestLargeTextIsTransferredIncrementally;
+    procedure TestPrimaryIsSeparateFromClipboard;
+    procedure TestAnotherClientTakesTheClipboard;
+    procedure TestServesTargetsAndLatin1String;
   end;
 
 implementation
@@ -395,6 +405,171 @@ begin
   StepUntil(() -> S.Frames >= 2, 100);
   AssertContains('resized:260x150;', S.Log);
   AssertEquals('the new area is painted', Int64($2F6FDE), Int64(PixelAt(W, 255, 145)));
+end;
+
+function TX11Tests.Request(AClient: TX11Platform; W: TX11Window;
+  const ASelection, ATarget: string; out AType: UInt32): string;
+var
+  C: TX11Connection;
+  R: TX11Request;
+  P, Notify: TX11Packet;
+  Prop: UInt32;
+  I: Int;
+begin
+  C := AClient.Connection();
+  Prop := C.InternAtom('TEST_SELECTION');
+  R := TX11Request.Create(24, 0);   { ConvertSelection }
+  R.L(W.XId);
+  R.L(C.InternAtom(ASelection));
+  R.L(C.InternAtom(ATarget));
+  R.L(Prop);
+  R.L(0);
+  C.Send(R);
+  C.Flush();
+  Notify := nil;
+  for I := 1 to 200 do
+  begin
+    FPlatform.Step(0);
+    C.PumpWait(10);
+    Notify := C.TakeEvent((E) -> (E.Code() and $7F) = 31);
+    if Notify <> nil then
+      Break;
+  end;
+  AssertTrue('SelectionNotify for ' + ATarget, Notify <> nil);
+  AType := 0;
+  if Notify.U32(20) = 0 then
+    Exit('');
+  R := TX11Request.Create(20, 1);   { GetProperty, delete }
+  R.L(W.XId);
+  R.L(Prop);
+  R.L(0);
+  R.L(0);
+  R.L($100000);
+  P := C.WaitReply(C.Send(R));
+  AType := P.U32(8);
+  Result := PacketString(P, 32, Int(P.U32(16)) * Int(P.U8(1) div 8));
+end;
+
+procedure TX11Tests.TestCopiedTextReachesAnotherClient;
+var
+  Other: TX11Platform;
+  Owner: TX11Platform;
+begin
+  if not Available() then Exit;
+  Other := CreateX11Platform();
+  Owner := FPlatform;
+  FPlatform.Clipboard(ckStandard).SetText('Grüße, 世界');
+  X11SelectionWaitHook := procedure begin Owner.Step(0); end;
+  try
+    AssertTrue('the other client sees an owner', Other.Clipboard(ckStandard).HasText());
+    AssertEquals('Grüße, 世界', Other.Clipboard(ckStandard).GetText());
+    AssertEquals('the owner reads its own text', 'Grüße, 世界',
+      FPlatform.Clipboard(ckStandard).GetText());
+  finally
+    X11SelectionWaitHook := nil;
+  end;
+end;
+
+procedure TX11Tests.TestLargeTextIsTransferredIncrementally;
+var
+  Other, Owner: TX11Platform;
+  B: TByteBuilder;
+  Big, Got: string;
+  I: Int;
+begin
+  if not Available() then Exit;
+  Other := CreateX11Platform();
+  Owner := FPlatform;
+  { Larger than one request can carry, so INCR is needed. }
+  B := TByteBuilder.Create(800000);
+  for I := 0 to 799999 do
+    B.AddByte(UInt8(Ord('a') + I mod 26));
+  Big := StringOfBytes(B.ToBytes());
+  AssertTrue('bigger than a request', Length(Big) > FPlatform.Connection().MaxRequestBytes);
+  FPlatform.Clipboard(ckStandard).SetText(Big);
+  X11SelectionWaitHook := procedure begin Owner.Step(0); end;
+  try
+    Got := Other.Clipboard(ckStandard).GetText();
+  finally
+    X11SelectionWaitHook := nil;
+  end;
+  AssertEquals('length', Int64(Length(Big)), Int64(Length(Got)));
+  AssertTrue('content', Got = Big);
+end;
+
+procedure TX11Tests.TestPrimaryIsSeparateFromClipboard;
+var
+  Other, Owner: TX11Platform;
+begin
+  if not Available() then Exit;
+  Other := CreateX11Platform();
+  Owner := FPlatform;
+  FPlatform.Clipboard(ckStandard).SetText('copied');
+  FPlatform.Clipboard(ckPrimary).SetText('selected');
+  X11SelectionWaitHook := procedure begin Owner.Step(0); end;
+  try
+    AssertEquals('copied', Other.Clipboard(ckStandard).GetText());
+    AssertEquals('selected', Other.Clipboard(ckPrimary).GetText());
+  finally
+    X11SelectionWaitHook := nil;
+  end;
+end;
+
+procedure TX11Tests.TestAnotherClientTakesTheClipboard;
+var
+  Other: TX11Platform;
+  I: Int;
+begin
+  if not Available() then Exit;
+  Other := CreateX11Platform();
+  FPlatform.Clipboard(ckStandard).SetText('mine');
+  Other.Clipboard(ckStandard).SetText('theirs');
+  for I := 1 to 5 do
+    FPlatform.Step(10);   { the SelectionClear }
+  X11SelectionWaitHook := procedure begin Other.Step(0); end;
+  try
+    AssertEquals('the new owner''s text', 'theirs', FPlatform.Clipboard(ckStandard).GetText());
+  finally
+    X11SelectionWaitHook := nil;
+  end;
+end;
+
+procedure TX11Tests.TestServesTargetsAndLatin1String;
+var
+  Other: TX11Platform;
+  W: TX11Window;
+  C: TX11Connection;
+  Targets: string;
+  T: UInt32;
+  I: Int;
+  Found: Boolean;
+  Utf8: UInt32;
+begin
+  if not Available() then Exit;
+  Other := CreateX11Platform();
+  W := TX11Window(Other.CreateWindow(DefaultWindowOptions('requestor', 10, 10)));
+  C := Other.Connection();
+  FPlatform.Clipboard(ckStandard).SetText('café €');
+  Targets := Request(Other, W, 'CLIPBOARD', 'TARGETS', T);
+  AssertEquals('ATOM list', Int64(4), Int64(T));
+  Utf8 := C.InternAtom('UTF8_STRING');
+  Found := False;
+  I := 0;
+  while I + 4 <= Length(Targets) do
+  begin
+    if (UInt32(Targets[I]) or (UInt32(Targets[I + 1]) shl 8) or (UInt32(Targets[I + 2]) shl 16)
+      or (UInt32(Targets[I + 3]) shl 24)) = Utf8 then
+      Found := True;
+    I := I + 4;
+  end;
+  AssertTrue('UTF8_STRING offered', Found);
+  AssertEquals('UTF-8', 'café €', Request(Other, W, 'CLIPBOARD', 'UTF8_STRING', T));
+  AssertEquals('UTF8_STRING type', Int64(Utf8), Int64(T));
+  { STRING is Latin-1: é is one byte, and € has no Latin-1 form. }
+  AssertEquals('Latin-1', StringOfBytes(HexToBytes('636166e9203f')), Request(Other, W, 'CLIPBOARD', 'STRING', T));
+  AssertEquals('STRING type', Int64(31), Int64(T));
+  AssertEquals('an unknown target is refused', '', Request(Other, W, 'CLIPBOARD', 'image/png', T));
+  AssertEquals('refused', Int64(0), Int64(T));
 end;
 
 initialization

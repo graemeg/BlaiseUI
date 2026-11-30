@@ -27,6 +27,8 @@ second part (D19: X11 is first-class for Linux and FreeBSD).
 * `bui.platform.native` selects X11 when `$DISPLAY` is set and Wayland is
   not (or `BUI_BACKEND=x11`).
 * Input methods through IBus (see below).
+* The system clipboard: the `CLIPBOARD` and `PRIMARY` selections (see
+  below).
 
 == Input methods (IBus)
 
@@ -66,6 +68,44 @@ Rationale:: The toolkit already has a D-Bus client for accessibility, the
   signals), and it covers IBus and Fcitx 5, which between them are the
   input methods of nearly every Linux desktop.
 
+== Clipboard (selections)
+
+`bui.platform.x11.selection` implements the ICCCM selection protocol for
+`Clipboard(ckStandard)` (`CLIPBOARD`) and `Clipboard(ckPrimary)`
+(`PRIMARY`).
+
+* *Owning.*  An unmapped `InputOnly` window owns the selections.
+  `SetText` keeps the text and calls `SetSelectionOwner` with the time of
+  the latest key or pointer event, then checks that ownership was taken.
+  `SelectionClear` ends ownership.
+* *Serving.*  A `SelectionRequest` is answered with `UTF8_STRING` (also
+  for `TEXT` and `text/plain;charset=utf-8`), Latin-1 `STRING` (also for
+  `text/plain`; characters outside Latin-1 become `?`), `TARGETS` or
+  `TIMESTAMP`; other targets, including `MULTIPLE`, are refused.  Text
+  larger than one request is sent with `INCR`, 64 KiB per chunk.
+* *Reading.*  While this client owns the selection, `GetText` returns the
+  kept text.  Otherwise it sends `ConvertSelection` for `UTF8_STRING`
+  (then `STRING`) and waits up to a second for the `SelectionNotify`,
+  reading `INCR` replies chunk by chunk.  Other events that arrive while
+  it waits stay queued, in order, for the event loop; selection requests
+  to this client are answered meanwhile.
+
+Decision (2026-11-30):: `GetText` waits for the owner's reply, keeping
+  `IPlatformClipboard` synchronous.
+Alternatives rejected:: An asynchronous read (`ReadText` with a
+  callback, as `platform-design.adoc` proposes): it changes the backend
+  contract, every backend and the text widgets' paste commands, which is
+  too much for the first release.
+Rationale:: Owners answer within milliseconds, the wait is bounded, and
+  no event is lost or reordered, since the wait only reads from the
+  connection and leaves dispatch to the loop.  The asynchronous API
+  remains the plan once a backend needs it (Wayland reads from a pipe).
+
+Not implemented: handing the clipboard to a clipboard manager on exit
+(`CLIPBOARD_MANAGER`, `SAVE_TARGETS`), so text copied from an application
+is lost when it quits unless a clipboard manager has already taken a
+copy; `MULTIPLE`; drag and drop (XDND).
+
 == Tests
 
 `platform-x11` tests run when `$DISPLAY` is set.  They inject input with
@@ -73,7 +113,11 @@ XTEST and read pixels back with `GetImage`: setup parsing, mapping and
 on-screen pixels (two frames), pointer motion, click and wheel,
 keyboard text with Shift and Enter, resizing, and an input method: keys
 typed through XTEST go to a fake IBus (`bui.platform.ibus.testing`, on the
-session bus) that composes "nihon" into 日本.  In the cloud session:
+session bus) that composes "nihon" into 日本.  The clipboard tests use a
+second connection as the other client: UTF-8 text in both directions,
+800 KB over `INCR`, `PRIMARY` kept apart from `CLIPBOARD`, ownership
+passing to another client, and the `TARGETS`, Latin-1 `STRING` and
+refused targets as another client sees them.  In the cloud session:
 
 [source,shell]
 ----
@@ -83,6 +127,10 @@ DISPLAY=:99 pasbuild test -m bui-platform-x11
 
 `examples/greeter` runs on it (`BUI_BACKEND=x11`).
 
+The clipboard was also checked against `xclip` on Xvfb (2026-11-30): UTF-8
+text and 2 MB over `INCR` in both directions, and the `TARGETS` and
+`STRING` targets.
+
 The IBus path was also checked once by hand against a real ibus-daemon
 with the Hangul engine (`ibus-hangul`) on Xvfb: typing `gksrnr` produced
 the compositions ㅎ, 하, 한, then committed 한, and so on to 국, with the
@@ -91,8 +139,7 @@ caret at the right byte offset each time.
 == Gaps
 
 * MIT-SHM (`ShmPutImage`) for faster presentation.
-* The `CLIPBOARD` and `PRIMARY` selections (an in-process clipboard stands
-  in), XDND.
+* XDND, and handing the clipboard to a clipboard manager on exit.
 * Cursors, `WM_NORMAL_HINTS` (minimum and maximum size), `_NET_WM_STATE`.
 * XInput 2 (precise scrolling, touch), RandR (per-monitor scale), XKB
   group switching, XIM (input methods work through IBus instead).
