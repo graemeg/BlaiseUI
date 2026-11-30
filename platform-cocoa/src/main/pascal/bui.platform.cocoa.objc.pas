@@ -159,8 +159,15 @@ implementation
 const
   RTLD_NOW = 2;
 
+{$IFDEF WINDOWS}
+{ Windows has no dlopen; the module's library program links every unit,
+  so these stand in and nothing is ever loaded. }
+function _dlopen(APath: PChar; AMode: Int32): Pointer; begin Result := nil; end;
+function _dlsym(AHandle: Pointer; ASymbol: PChar): Pointer; begin Result := nil; end;
+{$ELSE}
 function _dlopen(APath: PChar; AMode: Int32): Pointer; external name 'dlopen';
 function _dlsym(AHandle: Pointer; ASymbol: PChar): Pointer; external name 'dlsym';
+{$ENDIF}
 
 var
   GObjc, GAppKit, GCoreGraphics, GCoreFoundation: Pointer;

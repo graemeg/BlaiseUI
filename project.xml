@@ -29,6 +29,9 @@
     <module>platform-cocoa</module>
     <module>platform-wayland</module>
     <module>platform-x11</module>
+    <!-- Builds on every host (the unit is empty except on Windows); runs
+         only on Windows.  Cross-compile with the windows profile. -->
+    <module>platform-win32</module>
     <module>platform-default</module>
     <module>graphics</module>
     <module>graphics-gpu</module>

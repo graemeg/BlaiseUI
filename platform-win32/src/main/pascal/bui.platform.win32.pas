@@ -23,12 +23,17 @@
 
   Built for windows-x86_64 and run with scripts/windows-test.sh.  OLE drag
   and drop and the UI Automation bridge are designed in
-  docs/platform-win32.adoc but not written. }
+  docs/platform-win32.adoc but not written.
+
+  On every other target the unit is empty: its routines are imported from
+  Windows DLLs (kernel32, user32, ...), which no other host can link, and
+  PasBuild builds the module on whatever host it runs on. }
 
 unit bui.platform.win32;
 
 interface
 
+{$IFDEF WINDOWS}
 uses
   SysUtils, Generics.Collections,
   bui.core.geometry, bui.core.colour, bui.core.pixels,
@@ -170,7 +175,11 @@ type
 function ToWide(const S: string): TWideBuffer;
 function FromWide(P: Pointer; ACount: Int): string;
 
+{$ENDIF}
+
 implementation
+
+{$IFDEF WINDOWS}
 
 { ------------------------------------------------------------------------
   Win32 API (x64: one calling convention, the C one, written cdecl)
@@ -1425,5 +1434,7 @@ begin
   Url := ToWide(AUrl);
   ShellExecuteW(nil, @Op[0], @Url[0], nil, nil, SW_SHOWNORMAL);
 end;
+
+{$ENDIF}
 
 end.

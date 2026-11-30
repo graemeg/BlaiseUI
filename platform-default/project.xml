@@ -16,5 +16,6 @@
     <module>../platform-cocoa</module>
     <module>../platform-wayland</module>
     <module>../platform-x11</module>
+    <module>../platform-win32</module>
   </moduleDependencies>
 </project>

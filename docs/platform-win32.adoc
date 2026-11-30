@@ -59,17 +59,44 @@ platform contract on Win32:
 
 `bui.platform.native` selects it under `{$IFDEF WINDOWS}`.
 
-The module is not in the root reactor, because PasBuild would build it
-for the host.  `scripts/windows-test.sh` cross-compiles the test runners
-and the examples for `windows-x86_64` (`build`, no Windows needed), runs
-the test runners in the Blaise project's Windows guest (`test`), and copies
-the examples there to be tried by hand on its desktop (`gui`).  The
+The module is in the root reactor and `bui-platform-default` depends on
+it, so a PasBuild build, from a checkout or from the registry, includes
+the Win32 backend.  On every other target `bui.platform.win32` is empty:
+its routines are imported from Windows DLLs, and PasBuild builds (and
+links) each library module on the host it runs on.  `pasbuild compile -p
+windows` cross-builds the whole project for `windows-x86_64` (the
 `windows` profile in the root `project.xml` passes `--target
-windows-x86_64` to Blaise for a PasBuild build.
+windows-x86_64` to Blaise).  `scripts/windows-test.sh` cross-compiles the
+test runners and the examples (`build`, no Windows needed), runs the test
+runners in the Blaise project's Windows guest (`test`), and copies the
+examples there to be tried by hand on its desktop (`gui`).
 
 Modules that run on Windows use no POSIX bindings: `bui.platform.posix`,
 D-Bus, IBus and AT-SPI are for Linux and the BSDs, and the test runners and
 examples leave them (and the macOS units) out under `{$IFNDEF WINDOWS}`.
+A PasBuild build links every unit of a library module into the module's
+library program, though, so the units that import Unix functions
+(`bui.platform.posix`, `bui.platform.cocoa.objc`, `bui.graphics.metal`)
+have stand-ins for those imports on Windows that report failure.  Nothing
+on Windows calls them.
+
+Decision (2026-11-30, for 0.1.0)::
+  Stand-ins for the Unix imports on Windows, and an empty Win32 unit
+  elsewhere, so every module builds on every host and for every target.
+Alternatives rejected::
+  Platform-specific source directories with PasBuild conditional unit
+  paths (`<path condition="WINDOWS">`, as fpGUI does): PasBuild 1.11.0
+  evaluates `UNIX`, `DARWIN` and `WINDOWS` for the host it runs on, not
+  for the build target, so a Windows cross-build from macOS or Linux
+  would select the wrong directories.  Run-time binding of the Win32
+  imports (as Cocoa does): more work for no gain, as the code runs only on
+  Windows.
+Rationale::
+  Tested on macOS (`pasbuild test`), for Windows (`pasbuild compile -p
+  windows`, `scripts/windows-test.sh test`) before the first release.
+  Once PasBuild evaluates the built-in conditions for the target, the
+  platform units move to conditional directories (`unix/`, `darwin/`,
+  `windows/`) and the stand-ins go.
 The file dialog and places use `bui.core.paths` for paths in Windows form
 (`C:\Users`, either separator) and `bui.platform.drives` for the drives
 listed under "Computer".

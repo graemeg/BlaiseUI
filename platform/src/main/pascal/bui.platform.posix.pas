@@ -73,6 +73,48 @@ function GetProcAddress(AHandle: Pointer; const AName: string): Pointer;
 
 implementation
 
+{$IFDEF WINDOWS}
+{ Windows has no libc to import these from, and nothing on Windows uses
+  this unit (the Win32 backend has its own system calls).  The module's
+  library program links every unit, though, so on Windows these stand in
+  for the imports and report failure. }
+function c_socket(ADomain, AType, AProtocol: Int32): Int32; begin Result := -1; end;
+function c_connect(AFd: Int32; AAddr: Pointer; ALen: UInt32): Int32; begin Result := -1; end;
+function c_sendmsg(AFd: Int32; AMsg: Pointer; AFlags: Int32): Int64; begin Result := -1; end;
+function c_recvmsg(AFd: Int32; AMsg: Pointer; AFlags: Int32): Int64; begin Result := -1; end;
+function c_poll(AFds: Pointer; ACount: UInt64; ATimeout: Int32): Int32; begin Result := -1; end;
+function c_eventfd(AInit: UInt32; AFlags: Int32): Int32; begin Result := -1; end;
+function c_memfd_create(AName: PChar; AFlags: UInt32): Int32; begin Result := -1; end;
+function c_ftruncate(AFd: Int32; ALen: Int64): Int32; begin Result := -1; end;
+function c_mmap(AAddr: Pointer; ALen: UInt64; AProt, AFlags, AFd: Int32; AOffset: Int64): Pointer;
+begin
+  Result := Pointer(-1);  { MAP_FAILED }
+end;
+function c_munmap(AAddr: Pointer; ALen: UInt64): Int32; begin Result := -1; end;
+function c_close(AFd: Int32): Int32; begin Result := -1; end;
+function c_getuid(): UInt32; begin Result := 0; end;
+function c_sysconf(AName: Int32): Int64; begin Result := -1; end;
+function c_read(AFd: Int32; ABuf: Pointer; ACount: UInt64): Int64; begin Result := -1; end;
+function c_write(AFd: Int32; ABuf: Pointer; ACount: UInt64): Int64; begin Result := -1; end;
+function c_memcpy(ADest, ASrc: Pointer; ALen: UInt64): Pointer;
+var
+  D, S: ^UInt8;
+  I: UInt64;
+begin
+  D := ADest;
+  S := ASrc;
+  for I := 1 to ALen do
+  begin
+    D^ := S^;
+    Inc(D);
+    Inc(S);
+  end;
+  Result := ADest;
+end;
+function c_gethostname(ABuf: Pointer; ALen: UInt64): Int32; begin Result := -1; end;
+function c_dlopen(APath: PChar; AMode: Int32): Pointer; begin Result := nil; end;
+function c_dlsym(AHandle: Pointer; ASym: PChar): Pointer; begin Result := nil; end;
+{$ELSE}
 function c_socket(ADomain, AType, AProtocol: Int32): Int32; external name 'socket';
 function c_connect(AFd: Int32; AAddr: Pointer; ALen: UInt32): Int32; external name 'connect';
 function c_sendmsg(AFd: Int32; AMsg: Pointer; AFlags: Int32): Int64; external name 'sendmsg';
@@ -96,6 +138,7 @@ function c_memcpy(ADest, ASrc: Pointer; ALen: UInt64): Pointer; external name 'm
 function c_gethostname(ABuf: Pointer; ALen: UInt64): Int32; external name 'gethostname';
 function c_dlopen(APath: PChar; AMode: Int32): Pointer; external name 'dlopen';
 function c_dlsym(AHandle: Pointer; ASym: PChar): Pointer; external name 'dlsym';
+{$ENDIF}
 
 const
   AF_UNIX = 1;

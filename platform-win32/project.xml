@@ -2,8 +2,9 @@
 <project>
   <name>bui-platform-win32</name>
 
-  <!-- Not in the root reactor: PasBuild would build it for the host.
-       scripts/windows-test.sh cross-compiles it for windows-x86_64. -->
+  <!-- The unit is empty except on Windows, so the module builds (and
+       links its library program) on every host.  `pasbuild compile -p
+       windows` or scripts/windows-test.sh builds it for windows-x86_64. -->
   <build>
     <packaging>library</packaging>
   </build>
