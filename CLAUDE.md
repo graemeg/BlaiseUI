@@ -31,7 +31,7 @@ to try by hand); see `docs/platform-win32.adoc`.
 To reproduce a Mac-only (arm64) failure on Linux, use
 `scripts/arm64-emu.sh` (`docs/arm64-emulation.adoc`).
 Before trusting a surprising result, check `docs/blaise-patches/README.adoc`
-for known compiler issues (none open as of Blaise `88b45b57`), and record
+for known compiler issues (none open as of Blaise 0.16.0), and record
 any new one there.
 
 ## Related repositories
@@ -41,52 +41,39 @@ any new one there.
 | `graemeg/blaise` | The compiler, RTL (`compiler/src/main/pascal`) and stdlib (`stdlib/src/main/pascal`). The source of truth for language rules: `docs/language-rationale.adoc`, `docs/anonymous-methods-design.adoc`, `docs/async-networking-design.adoc`, `docs/embedded-resources-design.adoc`. |
 | `graemeg/fpGUI` | The previous toolkit. Reference for ideas (wake channel, async tasks, commands, HVIF icons, MiG layout, `.po` translations). `blaise_porting_assessment.adoc` at its root lists Blaise gaps found when porting FPC code. |
 
-## Getting a Blaise compiler
+## Getting the compiler and PasBuild
 
-The v0.15.0 release binary is too old. Use a pre-release build from CI:
-open the latest successful `master` run of the `bootstrap.yml` workflow in
-`graemeg/blaise` (Actions; requires a signed-in GitHub account) and download
-`blaise-<os>-<arch>-<sha>` (macOS arm64, Linux x86_64 and FreeBSD x86_64
-builds exist). Each download is just the `blaise` binary (unzip if needed).
-Pair it with a `master` checkout for the RTL and stdlib sources:
+Use the releases: **Blaise 0.16.0** and **PasBuild 1.11.0** or later.
+Older releases cannot build the toolkit.
 
-```sh
-git clone https://github.com/graemeg/blaise.git ~/blaise-master
-mkdir -p ~/blaise-pre
-mv ~/Downloads/blaise ~/blaise-pre/
-cd ~/blaise-pre
-chmod +x blaise
-xattr -d com.apple.quarantine blaise   # macOS only: lets Gatekeeper run it
-cat > blaise.cfg <<'CFG'
-rtl-src=~/blaise-master/compiler/src/main/pascal
-unit-path=~/blaise-master/stdlib/src/main/pascal
-CFG
-```
+- Blaise: the `v0.16.0` release of `graemeg/blaise` has
+  `blaise-v0.16.0-<os>-<arch>` archives for macOS arm64, Linux x86_64,
+  FreeBSD x86_64 and Windows x86_64.  Each holds the `blaise` binary,
+  `rtl-src/`, `stdlib-src/` and a `blaise.cfg` with relative paths, so no
+  Blaise checkout is needed.  The macOS, Linux and FreeBSD archives also
+  hold `pdr` and `pdr-dap`, the debugger Hexagram uses; the Windows one
+  has no debugger yet.
+- PasBuild: the `v1.11.0` release of `graemeg/pasbuild` has
+  `pasbuild-1.11.0-<arch>-<os>.zip` binaries for the same four platforms.
 
-The owner also publishes self-contained bundles,
-`blaise-<version>-linux-x86_64.tar.gz`, holding the binary, `rtl-src/`,
-`stdlib-src/` and a relative `blaise.cfg`; no Blaise checkout is needed with
-one (`scripts/setup-dev-env.sh` installs it with `BLAISE_TARBALL=<path>`). In
-the second cloud session the owner attached `blaise-v0.16.0-pre` this way.
+Put both on the `PATH`.  On macOS, `xattr -d com.apple.quarantine <file>`
+lets Gatekeeper run a downloaded binary.
 
-In a cloud session (Linux x86_64 container) use the `blaise-linux-x86_64-<sha>`
-artefact or the bundle. The owner says the artefact zip downloads without signing in, but
-the cloud session's network proxy blocks github.com and the GitHub API for
-repositories that are not attached to the session, so `graemeg/blaise` must be
-attached (or the owner attaches the binary to the chat). Do not try to work
+A newer Blaise `master` build also works (CI builds come from the
+`bootstrap.yml` workflow in `graemeg/blaise`); pair a bare CI binary with
+a `blaise.cfg` that points `rtl-src` and `unit-path` at a `master`
+checkout's `compiler/src/main/pascal` and `stdlib/src/main/pascal`.
+
+In a cloud session (Linux x86_64 container), the network proxy blocks
+github.com and the GitHub API for repositories that are not attached to
+the session, so `graemeg/blaise` and `graemeg/pasbuild` must be attached
+(or the owner attaches the archives to the chat).  Do not try to work
 around the proxy.
 
-`scripts/setup-dev-env.sh` installs FPC 3.2.2 (only needed to build PasBuild),
-builds and installs PasBuild, and either unpacks a Blaise bundle into
-`~/blaise-pre` or clones Blaise `master` to `~/blaise-master` and writes
-`~/blaise-pre/blaise.cfg` for a bare binary. It is idempotent and suits a cloud
-environment setup script.
-
-*Minimum compiler.* Use Blaise `master` at `88b45b57` or later (or a
-bundle built from it). Earlier builds miscompile the toolkit or fail to
-build it on Linux: every issue reported in `docs/blaise-patches/README.adoc`
-is fixed upstream from that commit, and the toolkit no longer carries
-workarounds for them.
+`scripts/setup-dev-env.sh` predates these releases: it installs FPC 3.2.2,
+builds PasBuild from source, and either unpacks a Blaise bundle given as
+`BLAISE_TARBALL=<path>` into `~/blaise-pre` or clones Blaise `master`.  It
+is idempotent and suits a cloud environment setup script.
 
 Compiling a program:
 
@@ -95,13 +82,13 @@ blaise --source MyApp.pas --unit-path src/main/pascal --output MyApp
 ```
 
 Do not assemble or link compiler output by hand; the compiler owns the whole
-pipeline. Builds and tests are driven by PasBuild (`project.xml`), e.g.
-`pasbuild compile -m <module> --compiler <path-to-blaise>` and
-`pasbuild test -m <module> --compiler <path-to-blaise>` (or set
-`PASBUILD_COMPILER`; without either, PasBuild uses `fpc`, which cannot build
-this project). Use PasBuild from its master branch (1.10.0-SNAPSHOT or
-later): it puts dependency modules' sources on the Blaise unit path and
-reports compiler crashes; `scripts/setup-dev-env.sh` builds it.
+pipeline.  Builds and tests are driven by PasBuild (`project.xml`), e.g.
+`pasbuild compile -m <module>` and `pasbuild test -m <module>`.  The root
+`project.xml` declares Blaise in `<compilers>`; `--compiler
+<path-to-blaise>` or `PASBUILD_COMPILER` chooses a particular binary.
+PasBuild puts dependency modules' sources on the Blaise unit path, reports
+compiler crashes, and resolves released BlaiseUI modules from the PasBuild
+registry for projects that depend on them (`docs/releasing.adoc`).
 
 ## Blaise language rules that matter here
 
