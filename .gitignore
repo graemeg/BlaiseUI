@@ -1,6 +1,9 @@
 # PasBuild output (never committed)
 target/
 
+# Hexagram's own per-project state when it opens this repository
+.ide/
+
 # Editor and OS clutter
 *~
 .DS_Store
