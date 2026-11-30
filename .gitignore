@@ -16,3 +16,6 @@ target/
 
 # CodeGraph index
 .codegraph/
+
+# Release working files: archives, notes, announcements (kept out of the repository)
+/releases/
