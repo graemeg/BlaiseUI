@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project>
   <name>bui-graphics-gpu</name>
+  <!-- Not inherited from the root project.xml; the registry manifests
+       (pasbuild publish) need them -->
+  <author>Graeme Geldenhuys</author>
+  <license>Apache-2.0 WITH Swift-exception</license>
 
   <build>
     <packaging>library</packaging>

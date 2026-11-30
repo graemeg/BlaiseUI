@@ -23,6 +23,35 @@ applications can depend on it with no checkout.
   project") is the version being released.
 . The guide's EPUB copies (`docs/guide/*.epub`) are rebuilt from the
   AsciiDoc sources.
+. The publish rehearsal below succeeds.
+
+=== Rehearsing the publish
+
+The whole publish can be tried on one machine, before anything is tagged,
+with a registry served over loopback (PasBuild accepts `http://` for
+loopback addresses only):
+
+. Export the sources to a scratch directory (`git archive HEAD | tar -x
+  -C <dir>`) and set the release `<version>` in its root `project.xml`.
+. Start a web server in an empty directory with `archives/` and
+  `registry/` in it, for example `python3 -m http.server 8766 --bind
+  127.0.0.1`.
+. Set `PASBUILD_REGISTRY_URL=http://127.0.0.1:8766/registry/`, and
+  `HOME` to an empty directory so that no settings or installed modules
+  are used.
+. For each library module, in dependency order, make its archive and
+  copy it to `archives/`, run the dry run with the archive's URL, and copy
+  the manifests it writes (`<module>/target/publish/packages`) to
+  `registry/`.
+. In a small project that depends on `bui-widgets`,
+  `bui-platform-default` and `bui-toolkit-cocoa` at the release version
+  (`examples/greeter`'s source will do), run `pasbuild compile` with
+  the same `HOME` and `PASBUILD_REGISTRY_URL`, using the oldest Blaise
+  release the project supports.  Every module is downloaded, verified,
+  built and installed, and the program runs (`BUI_BACKEND=headless`).
+
+This was first done for 0.1.0 on 2026-11-30, and found the two problems
+the module `project.xml` files and the steps below now avoid.
 
 == Making the release
 
@@ -34,12 +63,21 @@ applications can depend on it with no checkout.
 +
 [source,sh]
 ----
-pasbuild source-package -m <module>
+pasbuild publish -m <module> --dry-run
 ----
++
+This writes `<module>/target/<module>-<version>-src.zip`: the module's
+sources and a stand-alone `project.xml`, whose module dependencies are
+turned into registry dependencies, so it builds without the rest of the
+repository.  Do not use `pasbuild source-package -m <module>` for this:
+it packages the module under the root `project.xml`, which lists modules
+the archive does not contain, so the archive cannot be built.
 +
 The library modules are every module whose `project.xml` says
 `<packaging>library</packaging>`; `pasbuild dependency-tree --all` lists
-them in dependency order.
+them in dependency order.  Each must state its own `<author>` and
+`<license>`: modules do not inherit them from the root `project.xml`,
+and the manifest would otherwise say `Unknown` and `Proprietary`.
 . Create the GitHub release for the tag, with release notes (what is new,
   supported platforms, known limitations) and the source archives
   attached.
@@ -58,7 +96,10 @@ pasbuild publish -m <module> --archive-url <url of its -src.zip>
 
 `publish` downloads the archive and records its SHA-256, translates the
 module's `<moduleDependencies>` into registry dependencies on its sibling
-packages, and opens a pull request on the registry.  Review each dry run
+packages, and opens a pull request on the registry.  It also rebuilds the
+archive locally and compares the two; an archive rebuilt from the same
+sources is byte-identical, so a warning that they differ means the URL
+points at the wrong file.  Review each dry run
 before submitting.  Every package of the release must be merged before
 the release is announced: an application that resolves `bui-widgets`
 needs every package below it.
