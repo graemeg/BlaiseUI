@@ -85,6 +85,8 @@ type
   IPlatformClipboard = interface
     function HasText(): Boolean;
     function GetText(): string;
+    { Replaces the clipboard's contents; empty text leaves nothing to
+      paste. }
     procedure SetText(const AText: string);
   end;
 

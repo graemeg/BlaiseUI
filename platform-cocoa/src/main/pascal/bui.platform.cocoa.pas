@@ -514,6 +514,11 @@ var
 begin
   PB := Send(Cls('NSPasteboard'), 'generalPasteboard');
   Send(PB, 'clearContents');
+  { No text empties the pasteboard.  An empty string would stay on it,
+    offered as UTF-16 with a byte order mark that other applications
+    paste as an invisible character. }
+  if AText = '' then
+    Exit;
   Ok := MsgIdIdId(PB, Sel('setString:forType:'), NSStr(AText), NSStr('public.utf8-plain-text'));
 end;
 
