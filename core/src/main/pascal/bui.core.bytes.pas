@@ -91,12 +91,11 @@ begin
 end;
 
 procedure TByteBuilder.AddRange(const AValues: TBytes; AStart, ACount: Int);
-var
-  I: Int;
 begin
+  if ACount <= 0 then
+    Exit;
   Reserve(FCount + ACount);
-  for I := 0 to ACount - 1 do
-    FData[FCount + I] := AValues[AStart + I];
+  Move(AValues[AStart], FData[FCount], ACount);
   FCount := FCount + ACount;
 end;
 
@@ -139,12 +138,10 @@ begin
 end;
 
 function TByteBuilder.ToBytes(): TBytes;
-var
-  I: Int;
 begin
   SetLength(Result, FCount);
-  for I := 0 to FCount - 1 do
-    Result[I] := FData[I];
+  if FCount > 0 then
+    Move(FData[0], Result[0], FCount);
 end;
 
 function BytesOfString(const S: string): TBytes;

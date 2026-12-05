@@ -80,51 +80,126 @@ begin
 end;
 
 { Unfilter one pass in place.  AData holds rows of 1 + RowBytes bytes starting
-  at AOffset; returns the offset after the pass. }
+  at AOffset; returns the offset after the pass.
+
+  The inner loops run once for every byte of the picture, so they are kept
+  plain: the filter is chosen once for the row, the first ABpp bytes (which
+  have no left neighbour) are done apart from the rest, and the first row
+  (no row above) is done as Sub, which Up, Average and Paeth come to when the
+  row above is zeros.  Each row's range is checked against the data before
+  its loop, which then walks the row, the row above and the bytes to the
+  left with pointers; and Paeth is written out, as a call per byte costs a
+  third of the time. }
 function Unfilter(var AData: TBytes; AOffset, ARows, ARowBytes, ABpp: Int): Int;
 var
-  Y, X, Start, Prev, RowPos, PrevPos: Int;
+  Y, X, Start, Prev, Rest: Int;
   F: UInt8;
-  A, B, C, V: Int32;
+  Cur, L, U, UL: ^UInt8;
+  A, B, C, P, PA, PB, PC: Int32;
 begin
   Prev := -1;
+  Rest := ARowBytes - ABpp;
   for Y := 0 to ARows - 1 do
   begin
     Start := AOffset + Y * (ARowBytes + 1);
     if Start + ARowBytes >= Length(AData) then
       raise EPngError.Create('PNG: image data too short');
     F := AData[Start];
-    RowPos := Start + 1;
-    PrevPos := Prev + 1;
-    { One loop for each filter: the choice is made once for the row. }
-    case F of
-      0: ;
-      1:
-        for X := ABpp to ARowBytes - 1 do
-          AData[RowPos + X] := UInt8((Int32(AData[RowPos + X]) + AData[RowPos + X - ABpp]) and $FF);
-      2:
-        if Prev >= 0 then
-          for X := 0 to ARowBytes - 1 do
-            AData[RowPos + X] := UInt8((Int32(AData[RowPos + X]) + AData[PrevPos + X]) and $FF);
-      3:
-        for X := 0 to ARowBytes - 1 do
-        begin
-          if X >= ABpp then A := AData[RowPos + X - ABpp] else A := 0;
-          if Prev >= 0 then B := AData[PrevPos + X] else B := 0;
-          V := Int32(AData[RowPos + X]) + (A + B) div 2;
-          AData[RowPos + X] := UInt8(V and $FF);
-        end;
-      4:
-        for X := 0 to ARowBytes - 1 do
-        begin
-          if X >= ABpp then A := AData[RowPos + X - ABpp] else A := 0;
-          if Prev >= 0 then B := AData[PrevPos + X] else B := 0;
-          if (Prev >= 0) and (X >= ABpp) then C := AData[PrevPos + X - ABpp] else C := 0;
-          V := Int32(AData[RowPos + X]) + Paeth(A, B, C);
-          AData[RowPos + X] := UInt8(V and $FF);
-        end;
-    else
+    if F > 4 then
       raise EPngError.Create('PNG: invalid filter type');
+    if (F <> 0) and (ARowBytes > 0) then
+    begin
+      Cur := @AData[Start + 1];
+      if Prev >= 0 then
+        U := @AData[Prev + 1]
+      else
+        U := nil;
+      if (U = nil) or (F = 1) then
+      begin
+        { Sub; or, with no row above, Sub or Paeth (each adds the byte to the
+          left), Average (half of it), or Up (nothing). }
+        if F = 2 then
+          { Up from zeros. }
+        else
+        begin
+          L := Cur;
+          Cur := Cur + ABpp;
+          if F = 3 then
+            for X := 1 to Rest do
+            begin
+              Cur^ := UInt8((Int32(Cur^) + (Int32(L^) shr 1)) and $FF);
+              Cur := Cur + 1;
+              L := L + 1;
+            end
+          else
+            for X := 1 to Rest do
+            begin
+              Cur^ := UInt8((Int32(Cur^) + L^) and $FF);
+              Cur := Cur + 1;
+              L := L + 1;
+            end;
+        end;
+      end
+      else if F = 2 then
+        for X := 1 to ARowBytes do
+        begin
+          Cur^ := UInt8((Int32(Cur^) + U^) and $FF);
+          Cur := Cur + 1;
+          U := U + 1;
+        end
+      else if F = 3 then
+      begin
+        L := Cur;
+        for X := 1 to ABpp do
+        begin
+          Cur^ := UInt8((Int32(Cur^) + (Int32(U^) shr 1)) and $FF);
+          Cur := Cur + 1;
+          U := U + 1;
+        end;
+        for X := 1 to Rest do
+        begin
+          Cur^ := UInt8((Int32(Cur^) + ((Int32(L^) + U^) shr 1)) and $FF);
+          Cur := Cur + 1;
+          U := U + 1;
+          L := L + 1;
+        end;
+      end
+      else
+      begin
+        { Paeth.  With no left neighbour it picks the byte above. }
+        L := Cur;
+        UL := U;
+        for X := 1 to ABpp do
+        begin
+          Cur^ := UInt8((Int32(Cur^) + U^) and $FF);
+          Cur := Cur + 1;
+          U := U + 1;
+        end;
+        for X := 1 to Rest do
+        begin
+          A := L^;
+          B := U^;
+          C := UL^;
+          { The one of A, B and C nearest to A + B - C. }
+          PA := B - C;
+          PB := A - C;
+          PC := PA + PB;
+          if PA < 0 then PA := -PA;
+          if PB < 0 then PB := -PB;
+          if PC < 0 then PC := -PC;
+          if (PA <= PB) and (PA <= PC) then
+            P := A
+          else if PB <= PC then
+            P := B
+          else
+            P := C;
+          Cur^ := UInt8((Int32(Cur^) + P) and $FF);
+          Cur := Cur + 1;
+          U := U + 1;
+          L := L + 1;
+          UL := UL + 1;
+        end;
+      end;
     end;
     Prev := Start;
   end;
@@ -215,9 +290,96 @@ begin
   AImg.SetPixel(ADestX, ADestY, PremultiplyColor(C));
 end;
 
+{ One row of 8-bit RGB or RGBA samples, from ARowStart (which Unfilter has
+  checked lies inside AData), into AImg's row AY as premultiplied pixels.
+  The pictures most often decoded (screenshots, photos, icons) are these:
+  they are done here without a call or a checked index per pixel, and
+  opaque and clear pixels without multiplying. }
+procedure StoreRow8(AImg: TPixelBuffer; const AInfo: TPngInfo; const AData: TBytes; ARowStart: Int; AY: Int32);
+var
+  X: Int;
+  S: ^UInt8;
+  D: ^UInt32;
+  R, G, B, A, T: UInt32;
+  TrnsR, TrnsG, TrnsB: Int32;
+begin
+  S := @AData[ARowStart];
+  D := AImg.RowPtr(AY);
+  if AInfo.ColorType = 6 then
+    for X := 1 to AInfo.Width do
+    begin
+      A := (S + 3)^;
+      if A = 255 then
+        D^ := $FF000000 or (UInt32(S^) shl 16) or (UInt32((S + 1)^) shl 8) or (S + 2)^
+      else if A = 0 then
+        D^ := 0
+      else
+      begin
+        { MulDiv255, written out. }
+        T := UInt32(S^) * A + 128;
+        R := (T + (T shr 8)) shr 8;
+        T := UInt32((S + 1)^) * A + 128;
+        G := (T + (T shr 8)) shr 8;
+        T := UInt32((S + 2)^) * A + 128;
+        B := (T + (T shr 8)) shr 8;
+        D^ := (A shl 24) or (R shl 16) or (G shl 8) or B;
+      end;
+      S := S + 4;
+      D := D + 1;
+    end
+  else if not AInfo.HasTrns then
+    for X := 1 to AInfo.Width do
+    begin
+      D^ := $FF000000 or (UInt32(S^) shl 16) or (UInt32((S + 1)^) shl 8) or (S + 2)^;
+      S := S + 3;
+      D := D + 1;
+    end
+  else
+  begin
+    TrnsR := AInfo.TrnsR;
+    TrnsG := AInfo.TrnsG;
+    TrnsB := AInfo.TrnsB;
+    for X := 1 to AInfo.Width do
+    begin
+      R := S^;
+      G := (S + 1)^;
+      B := (S + 2)^;
+      if (Int32(R) = TrnsR) and (Int32(G) = TrnsG) and (Int32(B) = TrnsB) then
+        D^ := 0
+      else
+        D^ := $FF000000 or (R shl 16) or (G shl 8) or B;
+      S := S + 3;
+      D := D + 1;
+    end;
+  end;
+end;
+
 function RowBytesFor(AWidth: Int32; const AInfo: TPngInfo): Int;
 begin
   Result := (Int(AWidth) * AInfo.Channels * AInfo.BitDepth + 7) div 8;
+end;
+
+{ How many bytes the inflated image data holds: each row's filter byte and
+  samples, in each of the seven passes when interlaced. }
+function ImageDataSize(const AInfo: TPngInfo): Int;
+const
+  StartX: array[0..6] of Int32 = (0, 4, 0, 2, 0, 1, 0);
+  StartY: array[0..6] of Int32 = (0, 0, 4, 0, 2, 0, 1);
+  StepX: array[0..6] of Int32 = (8, 8, 4, 4, 2, 2, 1);
+  StepY: array[0..6] of Int32 = (8, 8, 8, 4, 4, 2, 2);
+var
+  Pass, PW, PH: Int;
+begin
+  if AInfo.Interlace = 0 then
+    Exit(Int(AInfo.Height) * (RowBytesFor(AInfo.Width, AInfo) + 1));
+  Result := 0;
+  for Pass := 0 to 6 do
+  begin
+    PW := (AInfo.Width - StartX[Pass] + StepX[Pass] - 1) div StepX[Pass];
+    PH := (AInfo.Height - StartY[Pass] + StepY[Pass] - 1) div StepY[Pass];
+    if (PW > 0) and (PH > 0) then
+      Result := Result + PH * (RowBytesFor(Int32(PW), AInfo) + 1);
+  end;
 end;
 
 function DecodePng(const AData: TBytes): TImage;
@@ -231,10 +393,11 @@ var
   Pos, Len, I, Pass, PW, PH, X, Y: Int;
   ChunkType: string;
   Idat: TByteBuilder;
+  IdatCount, IdatStart, IdatLen, RawSize: Int;
   Raw: TBytes;
   Img: TPixelBuffer;
   Bpp, RowBytes, Offset, RowStart: Int;
-  SeenHeader, SeenEnd: Boolean;
+  SeenHeader, SeenEnd, Fast: Boolean;
 begin
   if Length(AData) < 8 then
     raise EPngError.Create('PNG: file too short');
@@ -245,7 +408,10 @@ begin
   Info.HasTrns := False;
   for I := 0 to 255 do
     Info.Palette[I] := TColor.Create(0, 0, 0, 255);
-  Idat := TByteBuilder.Create(Length(AData));
+  Idat := nil;
+  IdatCount := 0;
+  IdatStart := 0;
+  IdatLen := 0;
   Pos := 8;
   SeenHeader := False;
   SeenEnd := False;
@@ -302,7 +468,25 @@ begin
       end;
     end
     else if ChunkType = 'IDAT' then
-      Idat.AddRange(AData, Pos + 8, Len)
+    begin
+      { One chunk (as most writers make) is inflated where it lies; the
+        chunks of a split stream are joined first. }
+      IdatCount := IdatCount + 1;
+      if IdatCount = 1 then
+      begin
+        IdatStart := Pos + 8;
+        IdatLen := Len;
+      end
+      else
+      begin
+        if IdatCount = 2 then
+        begin
+          Idat := TByteBuilder.Create(Length(AData));
+          Idat.AddRange(AData, IdatStart, IdatLen);
+        end;
+        Idat.AddRange(AData, Pos + 8, Len);
+      end;
+    end
     else if ChunkType = 'IEND' then
       SeenEnd := True;
     Pos := Pos + 12 + Len;
@@ -311,7 +495,13 @@ begin
     raise EPngError.Create('PNG: missing IHDR');
   if (Info.ColorType = 3) and (Info.PaletteCount = 0) then
     raise EPngError.Create('PNG: missing palette');
-  Raw := ZlibDecompress(Idat.ToBytes());
+  if IdatCount = 0 then
+    raise EPngError.Create('PNG: no image data');
+  RawSize := ImageDataSize(Info);
+  if IdatCount = 1 then
+    Raw := ZlibDecompressRange(AData, IdatStart, IdatLen, RawSize)
+  else
+    Raw := ZlibDecompressRange(Idat.ToBytes(), 0, Idat.Count, RawSize);
   Img := TPixelBuffer.Create(Info.Width, Info.Height);
   Bpp := (Info.Channels * Info.BitDepth + 7) div 8;
   if Info.Interlace = 0 then
@@ -320,11 +510,15 @@ begin
     if Length(Raw) < Int(Info.Height) * (RowBytes + 1) then
       raise EPngError.Create('PNG: image data too short');
     Unfilter(Raw, 0, Info.Height, RowBytes, Bpp);
+    Fast := (Info.BitDepth = 8) and ((Info.ColorType = 2) or (Info.ColorType = 6));
     for Y := 0 to Info.Height - 1 do
     begin
       RowStart := Y * (RowBytes + 1) + 1;
-      for X := 0 to Info.Width - 1 do
-        StorePixel(Img, Info, Raw, RowStart, Int32(X), Int32(X), Int32(Y));
+      if Fast then
+        StoreRow8(Img, Info, Raw, RowStart, Int32(Y))
+      else
+        for X := 0 to Info.Width - 1 do
+          StorePixel(Img, Info, Raw, RowStart, Int32(X), Int32(X), Int32(Y));
     end;
   end
   else

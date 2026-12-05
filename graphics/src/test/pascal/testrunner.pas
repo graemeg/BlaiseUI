@@ -15,6 +15,7 @@ uses
   blaise.testing.runner.text,
   bui.graphics.raster.tests,
   bui.graphics.canvas.tests,
+  bui.graphics.png.tests,
   bui.graphics.hvif.tests,
   bui.graphics.hvif.writer.tests,
   bui.graphics.webp.tests,

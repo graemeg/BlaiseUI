@@ -12,8 +12,11 @@
   RTL, the stdlib and bui.core.bytes.
 
   Inflate supports stored, fixed and dynamic Huffman blocks and checks every
-  read against the input length.  Decoding follows the canonical-code
-  approach of zlib's "puff" reference decoder: simple and obviously correct.
+  read against the input length.  Codes up to FastBits long are decoded with
+  one table lookup; longer ones follow the canonical-code approach of zlib's
+  "puff" reference decoder.  Decoding a full-screen picture runs the symbol
+  loop millions of times, so that loop and the checksums keep calls and
+  checked indexing out of their inner steps.
 
   Deflate uses LZ77 with hash chains and emits fixed-Huffman blocks.  Its
   output is a pure function of its input, which golden-image files need. }
@@ -40,14 +43,24 @@ function Deflate(const AData: TBytes): TBytes;
 
 { zlib streams (2-byte header, DEFLATE data, Adler-32). }
 function ZlibDecompress(const AData: TBytes): TBytes;
+{ The zlib stream of ACount bytes from AStart in AData.  AExpectedSize is
+  how long the result will be, when the caller knows (a PNG's header says);
+  0, or a wrong size, costs only time. }
+function ZlibDecompressRange(const AData: TBytes; AStart, ACount: Int; AExpectedSize: Int): TBytes;
 function ZlibCompress(const AData: TBytes): TBytes;
 { Decompress a gzip (RFC 1952) member, checking its CRC and size. }
 function GzipDecompress(const AData: TBytes): TBytes;
 
 implementation
 
+type
+  PU32 = ^UInt32;
+
 var
-  CrcTable: array[0..255] of UInt32;
+  { CrcTable0 is the classic byte-at-a-time table; CrcTable1..3 advance a
+    byte's effect through one, two and three more bytes, so four bytes are
+    taken in one step ("slicing by four"). }
+  CrcTable0, CrcTable1, CrcTable2, CrcTable3: array[0..255] of UInt32;
   CrcTableReady: Boolean;
 
 procedure BuildCrcTable();
@@ -63,21 +76,57 @@ begin
         C := $EDB88320 xor (C shr 1)
       else
         C := C shr 1;
-    CrcTable[N] := C;
+    CrcTable0[N] := C;
+  end;
+  for N := 0 to 255 do
+  begin
+    C := CrcTable0[N];
+    C := CrcTable0[C and $FF] xor (C shr 8);
+    CrcTable1[N] := C;
+    C := CrcTable0[C and $FF] xor (C shr 8);
+    CrcTable2[N] := C;
+    C := CrcTable0[C and $FF] xor (C shr 8);
+    CrcTable3[N] := C;
   end;
   CrcTableReady := True;
 end;
 
+{ The checksums run over every byte of a picture, so they walk the bytes
+  with a pointer, after checking the range once, rather than indexing
+  (which checks every index). }
 function Crc32Update(ACrc: UInt32; const AData: TBytes; AStart, ACount: Int): UInt32;
 var
-  I: Int;
   C: UInt32;
+  P: ^UInt8;
+  W: PU32;
+  N: Int;
 begin
   if not CrcTableReady then
     BuildCrcTable();
+  if (AStart < 0) or (ACount < 0) or (AStart + ACount > Length(AData)) then
+    raise ERangeError.Create('Crc32Update: range outside the data');
   C := ACrc xor $FFFFFFFF;
-  for I := AStart to AStart + ACount - 1 do
-    C := CrcTable[(C xor AData[I]) and $FF] xor (C shr 8);
+  N := ACount;
+  if N > 0 then
+  begin
+    P := @AData[AStart];
+    { Little-endian: the four bytes' first is the word's low byte. }
+    while N >= 4 do
+    begin
+      W := Pointer(P);
+      C := C xor W^;
+      C := CrcTable3[C and $FF] xor CrcTable2[(C shr 8) and $FF] xor CrcTable1[(C shr 16) and $FF]
+        xor CrcTable0[C shr 24];
+      P := P + 4;
+      N := N - 4;
+    end;
+    while N > 0 do
+    begin
+      C := CrcTable0[(C xor P^) and $FF] xor (C shr 8);
+      P := P + 1;
+      N := N - 1;
+    end;
+  end;
   Result := C xor $FFFFFFFF;
 end;
 
@@ -93,22 +142,38 @@ const
   Block = 5552;
 var
   A, B: UInt32;
-  I, Stop, Count: Int;
+  P: ^UInt8;
+  Left, N, I: Int;
 begin
   A := 1;
   B := 0;
-  Count := Length(AData);
-  I := 0;
-  while I < Count do
+  Left := Length(AData);
+  P := nil;
+  if Left > 0 then
+    P := @AData[0];
+  while Left > 0 do
   begin
-    Stop := I + Block;
-    if Stop > Count then
-      Stop := Count;
-    while I < Stop do
+    N := Block;
+    if N > Left then
+      N := Left;
+    Left := Left - N;
+    for I := 1 to N div 4 do
     begin
-      A := A + AData[I];
+      A := A + P^;
       B := B + A;
-      I := I + 1;
+      A := A + (P + 1)^;
+      B := B + A;
+      A := A + (P + 2)^;
+      B := B + A;
+      A := A + (P + 3)^;
+      B := B + A;
+      P := P + 4;
+    end;
+    for I := 1 to N mod 4 do
+    begin
+      A := A + P^;
+      B := B + A;
+      P := P + 1;
     end;
     A := A mod 65521;
     B := B mod 65521;
@@ -122,9 +187,10 @@ end;
 
 const
   MaxBits = 15;
-  { Codes up to this long are decoded with one table lookup. }
-  FastBits = 9;
-  FastSize = 512;
+  { Codes up to this long are decoded with one table lookup; longer ones (few,
+    in practice) a bit at a time. }
+  FastBits = 10;
+  FastSize = 1024;
   MaxLCodes = 286;
   MaxDCodes = 30;
   FixLCodes = 288;
@@ -153,13 +219,23 @@ type
     constructor Create(ASymbols: Int);
   end;
 
+  { The inflater keeps its output in a byte array it grows itself, and
+    decodes literals and matches with the bit buffer and the fast tables
+    read directly: the loop in Codes runs once for every symbol of the
+    stream, and Blaise's code for a call or a checked index is dear there. }
   TInflater = class
   private
     FIn: TBytes;
     FPos, FEnd: Int;
-    FBitBuf: UInt32;
+    { Bits not yet used, the first lowest; FBitCnt of them are valid. }
+    FBitBuf: UInt64;
     FBitCnt: Int32;
-    FOut: TByteBuilder;
+    FOut: TBytes;
+    FCount: Int;
+    { Makes room for AMore more bytes of output. }
+    procedure Grow(AMore: Int);
+    { Tops the bit buffer up to at least 32 bits, while there is input. }
+    procedure Refill();
     function Bits(ANeed: Int32): Int32;
     function Decode(H: THuffman): Int32;
     procedure Stored();
@@ -167,7 +243,7 @@ type
     procedure Fixed();
     procedure Dynamic();
   public
-    constructor Create(const AData: TBytes; AStart, ACount: Int);
+    constructor Create(const AData: TBytes; AStart, ACount, AExpectedSize: Int);
     function Run(): TBytes;
   end;
 
@@ -227,7 +303,12 @@ begin
   for Symbol := 0 to AN - 1 do
     H.Count[ALength[Symbol]] := H.Count[ALength[Symbol]] + 1;
   if H.Count[0] = AN then
+  begin
+    { No codes: an empty table, so a lookup finds nothing rather than
+      running off the end. }
+    BuildFast(H);
     Exit(0);
+  end;
   Left := 1;
   for Len := 1 to MaxBits do
   begin
@@ -249,57 +330,84 @@ begin
   Result := Left;
 end;
 
-constructor TInflater.Create(const AData: TBytes; AStart, ACount: Int);
+constructor TInflater.Create(const AData: TBytes; AStart, ACount, AExpectedSize: Int);
 begin
+  if (AStart < 0) or (ACount < 0) or (AStart + ACount > Length(AData)) then
+    raise EDeflateError.Create('inflate: range outside the data');
   FIn := AData;
   FPos := AStart;
   FEnd := AStart + ACount;
-  FOut := TByteBuilder.Create(ACount * 4 + 64);
+  if AExpectedSize > 0 then
+    SetLength(FOut, AExpectedSize)
+  else
+    SetLength(FOut, ACount * 4 + 64);
+  FCount := 0;
+end;
+
+procedure TInflater.Grow(AMore: Int);
+var
+  Cap: Int;
+begin
+  if FCount + AMore <= Length(FOut) then
+    Exit;
+  Cap := Length(FOut) * 2;
+  if Cap < FCount + AMore then
+    Cap := FCount + AMore;
+  if Cap < 1024 then
+    Cap := 1024;
+  SetLength(FOut, Cap);
+end;
+
+procedure TInflater.Refill();
+var
+  W: PU32;
+begin
+  if (FBitCnt <= 32) and (FPos + 4 <= FEnd) then
+  begin
+    W := Pointer(@FIn[FPos]);
+    FBitBuf := FBitBuf or (UInt64(W^) shl FBitCnt);
+    FPos := FPos + 4;
+    FBitCnt := FBitCnt + 32;
+  end
+  else
+    while (FBitCnt <= 56) and (FPos < FEnd) do
+    begin
+      FBitBuf := FBitBuf or (UInt64(FIn[FPos]) shl FBitCnt);
+      FPos := FPos + 1;
+      FBitCnt := FBitCnt + 8;
+    end;
 end;
 
 function TInflater.Bits(ANeed: Int32): Int32;
-var
-  Val: UInt32;
 begin
-  Val := FBitBuf;
-  while FBitCnt < ANeed do
+  if ANeed = 0 then
+    Exit(0);
+  if FBitCnt < ANeed then
   begin
-    if FPos >= FEnd then
+    Refill();
+    if FBitCnt < ANeed then
       raise EDeflateError.Create('inflate: unexpected end of data');
-    Val := Val or (UInt32(FIn[FPos]) shl FBitCnt);
-    FPos := FPos + 1;
-    FBitCnt := FBitCnt + 8;
   end;
-  if ANeed >= 32 then
-    FBitBuf := 0
-  else
-    FBitBuf := Val shr ANeed;
+  Result := Int32(FBitBuf and ((UInt64(1) shl ANeed) - 1));
+  FBitBuf := FBitBuf shr ANeed;
   FBitCnt := FBitCnt - ANeed;
-  Result := Int32(Val and ((UInt32(1) shl ANeed) - 1));
 end;
 
 function TInflater.Decode(H: THuffman): Int32;
 var
   Code, First, Count, Index, Len, Entry: Int32;
 begin
+  if FBitCnt < MaxBits then
+    Refill();
   if Length(H.Fast) > 0 then
   begin
-    while (FBitCnt < FastBits) and (FPos < FEnd) do
-    begin
-      FBitBuf := FBitBuf or (UInt32(FIn[FPos]) shl FBitCnt);
-      FPos := FPos + 1;
-      FBitCnt := FBitCnt + 8;
-    end;
     Entry := H.Fast[Int32(FBitBuf and (FastSize - 1))];
-    if Entry <> 0 then
+    if (Entry <> 0) and ((Entry and 15) <= FBitCnt) then
     begin
       Len := Entry and 15;
-      if Len <= FBitCnt then
-      begin
-        FBitBuf := FBitBuf shr Len;
-        FBitCnt := FBitCnt - Len;
-        Exit(Entry shr 4);
-      end;
+      FBitBuf := FBitBuf shr Len;
+      FBitCnt := FBitCnt - Len;
+      Exit(Entry shr 4);
     end;
   end;
   Code := 0;
@@ -321,8 +429,13 @@ end;
 
 procedure TInflater.Stored();
 var
-  Len, NLen, I: Int;
+  Len, NLen: Int;
 begin
+  { The block starts at a byte: the rest of the current byte is dropped, and
+    whole bytes already in the buffer are given back to the input. }
+  FBitBuf := FBitBuf shr (FBitCnt and 7);
+  FBitCnt := FBitCnt - (FBitCnt and 7);
+  FPos := FPos - FBitCnt div 8;
   FBitBuf := 0;
   FBitCnt := 0;
   if FPos + 4 > FEnd then
@@ -334,34 +447,98 @@ begin
     raise EDeflateError.Create('inflate: stored block length mismatch');
   if FPos + Len > FEnd then
     raise EDeflateError.Create('inflate: truncated stored block');
-  for I := 0 to Len - 1 do
-    FOut.AddByte(FIn[FPos + I]);
+  if Len > 0 then
+  begin
+    Grow(Len);
+    Move(FIn[FPos], FOut[FCount], Len);
+    FCount := FCount + Len;
+  end;
   FPos := FPos + Len;
 end;
 
 procedure TInflater.Codes(LenCode, DistCode: THuffman);
 var
-  Symbol, Len, Dist, I, From: Int;
+  LFast, DFast: array of Int32;
+  OutP, Src, Dst: ^UInt8;
+  Entry, Symbol, Len, Dist, N, Gap: Int;
 begin
+  LFast := LenCode.Fast;
+  DFast := DistCode.Fast;
+  OutP := @FOut[0];
   repeat
-    Symbol := Decode(LenCode);
+    if FBitCnt < 32 then
+      Refill();
+    { The literal/length code, from the table when it is short. }
+    Entry := LFast[Int(FBitBuf and (FastSize - 1))];
+    if (Entry <> 0) and ((Entry and 15) <= FBitCnt) then
+    begin
+      FBitBuf := FBitBuf shr (Entry and 15);
+      FBitCnt := FBitCnt - (Entry and 15);
+      Symbol := Entry shr 4;
+    end
+    else
+      Symbol := Decode(LenCode);
     if Symbol < 256 then
-      FOut.AddByte(UInt8(Symbol))
+    begin
+      if FCount >= Length(FOut) then
+      begin
+        Grow(1);
+        OutP := @FOut[0];
+      end;
+      (OutP + FCount)^ := UInt8(Symbol);
+      FCount := FCount + 1;
+    end
     else if Symbol > 256 then
     begin
       Symbol := Symbol - 257;
       if Symbol >= 29 then
         raise EDeflateError.Create('inflate: invalid length code');
-      Len := LenBase[Symbol] + Bits(LenExtra[Symbol]);
-      Symbol := Decode(DistCode);
+      Len := LenBase[Symbol];
+      if LenExtra[Symbol] > 0 then
+        Len := Len + Bits(LenExtra[Symbol]);
+      if FBitCnt < 32 then
+        Refill();
+      Entry := DFast[Int(FBitBuf and (FastSize - 1))];
+      if (Entry <> 0) and ((Entry and 15) <= FBitCnt) then
+      begin
+        FBitBuf := FBitBuf shr (Entry and 15);
+        FBitCnt := FBitCnt - (Entry and 15);
+        Symbol := Entry shr 4;
+      end
+      else
+        Symbol := Decode(DistCode);
       if Symbol >= 30 then
         raise EDeflateError.Create('inflate: invalid distance code');
       Dist := DistBase[Symbol] + Bits(DistExtra[Symbol]);
-      if Dist > FOut.Count then
+      if Dist > FCount then
         raise EDeflateError.Create('inflate: distance too far back');
-      From := FOut.Count - Dist;
-      for I := 0 to Len - 1 do
-        FOut.AddByte(FOut.GetByte(From + I));
+      if FCount + Len > Length(FOut) then
+      begin
+        Grow(Len);
+        OutP := @FOut[0];
+      end;
+      Dst := OutP + FCount;
+      Src := Dst - Dist;
+      FCount := FCount + Len;
+      if Dist >= Len then
+        Move(Src^, Dst^, Len)
+      else
+      begin
+        { The match overlaps what it writes: what lies between Src and Dst
+          repeats, so copy it, then the doubled run, and so on, each copy
+          from Src and clear of what it writes. }
+        Gap := Dist;
+        while Len > 0 do
+        begin
+          N := Gap;
+          if N > Len then
+            N := Len;
+          Move(Src^, Dst^, N);
+          Dst := Dst + N;
+          Len := Len - N;
+          Gap := Gap + N;
+        end;
+      end;
     end;
   until Symbol = 256;
 end;
@@ -466,15 +643,22 @@ begin
       raise EDeflateError.Create('inflate: invalid block type');
     end;
   until Last = 1;
-  Result := FOut.ToBytes();
+  if Length(FOut) <> FCount then
+    SetLength(FOut, FCount);
+  Result := FOut;
 end;
 
-function InflateRange(const AData: TBytes; AStart, ACount: Int): TBytes;
+function InflateRangeSized(const AData: TBytes; AStart, ACount, AExpectedSize: Int): TBytes;
 var
   Z: TInflater;
 begin
-  Z := TInflater.Create(AData, AStart, ACount);
+  Z := TInflater.Create(AData, AStart, ACount, AExpectedSize);
   Result := Z.Run();
+end;
+
+function InflateRange(const AData: TBytes; AStart, ACount: Int): TBytes;
+begin
+  Result := InflateRangeSized(AData, AStart, ACount, 0);
 end;
 
 function Inflate(const AData: TBytes): TBytes;
@@ -666,24 +850,29 @@ begin
   Result := W.ToBytes();
 end;
 
-function ZlibDecompress(const AData: TBytes): TBytes;
+function ZlibDecompressRange(const AData: TBytes; AStart, ACount: Int; AExpectedSize: Int): TBytes;
 var
   Expected: UInt32;
-  N: Int;
 begin
-  N := Length(AData);
-  if N < 6 then
+  if (AStart < 0) or (ACount < 0) or (AStart + ACount > Length(AData)) then
+    raise EDeflateError.Create('zlib: range outside the data');
+  if ACount < 6 then
     raise EDeflateError.Create('zlib: stream too short');
-  if (AData[0] and $0F) <> 8 then
+  if (AData[AStart] and $0F) <> 8 then
     raise EDeflateError.Create('zlib: unsupported compression method');
-  if ((UInt32(AData[0]) shl 8) or AData[1]) mod 31 <> 0 then
+  if ((UInt32(AData[AStart]) shl 8) or AData[AStart + 1]) mod 31 <> 0 then
     raise EDeflateError.Create('zlib: bad header check');
-  if (AData[1] and $20) <> 0 then
+  if (AData[AStart + 1] and $20) <> 0 then
     raise EDeflateError.Create('zlib: preset dictionary not supported');
-  Result := InflateRange(AData, 2, N - 6);
-  Expected := ReadUInt32BE(AData, N - 4);
+  Result := InflateRangeSized(AData, AStart + 2, ACount - 6, AExpectedSize);
+  Expected := ReadUInt32BE(AData, AStart + ACount - 4);
   if Adler32(Result) <> Expected then
     raise EDeflateError.Create('zlib: Adler-32 mismatch');
+end;
+
+function ZlibDecompress(const AData: TBytes): TBytes;
+begin
+  Result := ZlibDecompressRange(AData, 0, Length(AData), 0);
 end;
 
 function ZlibCompress(const AData: TBytes): TBytes;
