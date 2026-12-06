@@ -114,6 +114,9 @@ type
     { True when AWidget is this widget or inside it. }
     function IsSelfOrAncestorOf(AWidget: TWidget): Boolean;
     procedure ClearChildren();
+    { Called on each ancestor of AWidget, nearest first, when AWidget gets
+      the focus; a scroll area brings it into view.  Does nothing here. }
+    procedure RevealDescendant(AWidget: TWidget); virtual;
     { Lets go of every descendant, at every depth, without the bookkeeping of
       RemoveChild: for a window that is closing.  A widget's closures
       usually hold a panel or the window that owns it (a button's handler
@@ -740,6 +743,10 @@ begin
     Result := Result + W.FBounds.TopLeft();
     W := W.FParent;
   end;
+end;
+
+procedure TWidget.RevealDescendant(AWidget: TWidget);
+begin
 end;
 
 function TWidget.WindowBounds(): TRectF;
@@ -1838,7 +1845,7 @@ end;
 
 procedure TWindow.FocusWidget(AWidget: TWidget; AFromKeyboard: Boolean);
 var
-  Old: TWidget;
+  Old, P: TWidget;
 begin
   FFocusVisible := AFromKeyboard;
   if AWidget = FFocus then
@@ -1852,7 +1859,15 @@ begin
   if Old <> nil then
     Old.FocusChanged(False);
   if AWidget <> nil then
+  begin
     AWidget.FocusChanged(True);
+    P := AWidget.Parent;
+    while P <> nil do
+    begin
+      P.RevealDescendant(AWidget);
+      P := P.Parent;
+    end;
+  end;
   UpdateTextInputState();
 end;
 

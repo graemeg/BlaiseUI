@@ -110,6 +110,7 @@ type
     procedure TestLabelLineBreaks;
     procedure TestPixelSnappingSharesEdges;
     procedure TestScrollAreaWheel;
+    procedure TestScrollAreaRevealsFocus;
     procedure TestResizeRelayouts;
     procedure TestGoldenGreeter;
     procedure TestBandedRenderingMatchesGolden;
@@ -936,6 +937,57 @@ begin
   AssertEquals('clamped at the end', Float64(S.ContentSize.Height - 100), Float64(S.Offset.Y), 0.01);
   D.Scroll(PointF(100, 50), -100000);
   AssertEquals(Float64(0), Float64(S.Offset.Y), 0);
+end;
+
+{ Moving the focus to a widget out of view scrolls it into view, by the
+  least distance; the keyboard can reach every field of a long form. }
+procedure TWidgetTests.TestScrollAreaRevealsFocus;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  S: TScrollArea;
+  Col: TVBox;
+  E: TEdit;
+  I: Int;
+  D: TTestDriver;
+
+  function Shown(const AName: string): Boolean;
+  var
+    R, V: TRectF;
+  begin
+    R := D.WidgetOf(srTextField, AName).WindowBounds();
+    V := S.WindowBounds();
+    Result := (R.Top >= V.Top - 0.01) and (R.Bottom() <= V.Bottom() + 0.01);
+  end;
+
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Form', 200, 100);
+  S := TScrollArea.Create(nil);
+  Col := TVBox.Create(nil);
+  Col.Spacing := 4;
+  for I := 1 to 20 do
+  begin
+    E := TEdit.Create(Col, '');
+    E.AccessibleName := 'Field ' + IntToStr(I);
+  end;
+  S.SetContent(Col);
+  W.SetRoot(S);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  AssertFalse('starts out of view', Shown('Field 15'));
+  D.Focus(srTextField, 'Field 15');
+  D.RunFrames(1);
+  AssertTrue('focused field scrolled into view', Shown('Field 15'));
+  AssertTrue('scrolled no further than needed', Abs(D.WidgetOf(srTextField, 'Field 15').WindowBounds().Bottom()
+    - S.WindowBounds().Bottom()) < 0.01);
+  D.PressKey(kcTab, []);
+  D.RunFrames(1);
+  AssertTrue('Tab reveals the next field', Shown('Field 16'));
+  D.Focus(srTextField, 'Field 1');
+  D.RunFrames(1);
+  AssertTrue('scrolls back up', Shown('Field 1'));
+  AssertEquals(Float64(0), Float64(S.Offset.Y), 0.01);
 end;
 
 procedure TWidgetTests.TestResizeRelayouts;

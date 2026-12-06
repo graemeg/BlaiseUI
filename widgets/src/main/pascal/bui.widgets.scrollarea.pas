@@ -35,6 +35,8 @@ type
     FDraggingBar: Boolean;
     FDragStart: Float32;
     FDragStartOffset: Float32;
+    { The focused descendant to bring into view at the next arrange. }
+    [Weak] FReveal: TWidget;
     function MaxOffset(): TPointF;
     function ThumbRect(): TRectF;
   protected
@@ -49,6 +51,10 @@ type
     procedure Describe(ANode: TSemanticNode); override;
   public
     constructor Create(AParent: TWidget);
+    { Scrolls, by the least distance, so that AWidget is in view: at the
+      next arrange, when its bounds are known (it may have just been
+      added). }
+    procedure RevealDescendant(AWidget: TWidget); override;
     procedure SetContent(AContent: TWidget);
     procedure ScrollTo(const AOffset: TPointF);
     procedure ScrollBy(ADX, ADY: Float32);
@@ -115,6 +121,8 @@ end;
 procedure TScrollArea.ArrangeContent(const ABounds: TRectF);
 var
   C: TSizeConstraints;
+  R, V: TRectF;
+  D: TPointF;
 begin
   if FContent = nil then
     Exit;
@@ -127,6 +135,44 @@ begin
   FContentSize.Width := MaxF(FContentSize.Width, ABounds.Width);
   FOffset := PointF(ClampF(FOffset.X, 0, MaxOffset().X), ClampF(FOffset.Y, 0, MaxOffset().Y));
   FContent.Arrange(RectF(-FOffset.X, -FOffset.Y, FContentSize.Width, FContentSize.Height));
+  if FReveal <> nil then
+  begin
+    R := FReveal.WindowBounds();
+    V := WindowBounds();
+    FReveal := nil;
+    D := PointF(0, 0);
+    { The far edge into view, then the near edge, which wins when the
+      widget is larger than the view. }
+    if FScrollY then
+    begin
+      if R.Bottom() > V.Bottom() then
+        D.Y := R.Bottom() - V.Bottom();
+      if R.Top - D.Y < V.Top then
+        D.Y := R.Top - V.Top;
+    end;
+    if FScrollX then
+    begin
+      if R.Right() > V.Right() then
+        D.X := R.Right() - V.Right();
+      if R.Left - D.X < V.Left then
+        D.X := R.Left - V.Left;
+    end;
+    if (D.X <> 0) or (D.Y <> 0) then
+    begin
+      FOffset := PointF(ClampF(FOffset.X + D.X, 0, MaxOffset().X), ClampF(FOffset.Y + D.Y, 0, MaxOffset().Y));
+      FContent.Arrange(RectF(-FOffset.X, -FOffset.Y, FContentSize.Width, FContentSize.Height));
+      Invalidate();
+    end;
+  end;
+end;
+
+procedure TScrollArea.RevealDescendant(AWidget: TWidget);
+begin
+  if (FContent <> nil) and FContent.IsSelfOrAncestorOf(AWidget) then
+  begin
+    FReveal := AWidget;
+    RequestLayout();
+  end;
 end;
 
 function TScrollArea.ThumbRect(): TRectF;
