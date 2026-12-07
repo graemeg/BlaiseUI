@@ -43,6 +43,7 @@ type
     procedure TestScaleFactorSizesSurface;
     procedure TestInputReachesSink;
     procedure TestVirtualClockFiresTimersInOrder;
+    procedure TestTimerThroughTheInterfaceIsOneShotByDefault;
     procedure TestInvokeLaterRunsOnProcess;
     procedure TestRunReturnsOnQuit;
     procedure TestClipboardAndUrls;
@@ -186,6 +187,25 @@ begin
   AssertEquals('r@40;a@50;r@80;b@100;', FLog);
   AssertEquals(100 * Int64(1000000), P.NowNs());
   FPlatform := nil;
+end;
+
+{ IPlatform.StartTimer's ARepeat defaults to False.  Before Blaise
+  176d9e80 (BUG-20261207-intf-call-default-args) a call through the
+  interface left the omitted argument unwritten, so a one-shot timer
+  repeated: Hexagram's usage-marks and syntax-check timers kept firing and
+  redrawing.  Needs a compiler with that fix (Blaise after 0.16.x). }
+procedure THeadlessTests.TestTimerThroughTheInterfaceIsOneShotByDefault;
+var
+  P: THeadlessPlatform;
+  I: IPlatform;
+  Fired: Int;
+begin
+  P := THeadlessPlatform.Create();
+  I := P;
+  Fired := 0;
+  I.StartTimer(10, procedure() begin Fired := Fired + 1; end);
+  P.AdvanceTime(100);
+  AssertEquals('a timer started without ARepeat fires once', 1, Fired);
 end;
 
 procedure THeadlessTests.TestInvokeLaterRunsOnProcess;
