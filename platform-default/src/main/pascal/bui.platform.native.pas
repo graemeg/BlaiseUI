@@ -94,8 +94,16 @@ begin
       if PreferX11ForFrames(Backend, GetEnvironmentVariable('DISPLAY'),
         Wayland.Capabilities()) then
       begin
-        Wayland := nil;
-        Result := CreateX11Platform();
+        { X11 is only preferred for its window frame: when it is not usable
+          after all (XWayland refusing the credentials, say), the working
+          Wayland connection is better than no display at all }
+        try
+          Result := CreateX11Platform();
+          Wayland := nil;
+        except
+          on E: Exception do
+            Result := Wayland;
+        end;
       end
       else
         Result := Wayland;
