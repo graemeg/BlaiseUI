@@ -33,6 +33,10 @@ type
     procedure AddByte(AValue: UInt8);
     procedure AddBytes(const AValues: TBytes);
     procedure AddRange(const AValues: TBytes; AStart, ACount: Int);
+    { ACount bytes from AData, copied at once. }
+    procedure AddMemory(AData: Pointer; ACount: Int);
+    { The bytes of ASource, copied at once. }
+    procedure AddBuilder(ASource: TByteBuilder);
     procedure AddUInt16BE(AValue: UInt32);
     procedure AddUInt32BE(AValue: UInt32);
     procedure AddString(const AValue: string);
@@ -97,6 +101,24 @@ begin
   Reserve(FCount + ACount);
   Move(AValues[AStart], FData[FCount], ACount);
   FCount := FCount + ACount;
+end;
+
+procedure TByteBuilder.AddMemory(AData: Pointer; ACount: Int);
+var
+  P: ^UInt8;
+begin
+  if ACount <= 0 then
+    Exit;
+  Reserve(FCount + ACount);
+  P := AData;
+  Move(P^, FData[FCount], ACount);
+  FCount := FCount + ACount;
+end;
+
+procedure TByteBuilder.AddBuilder(ASource: TByteBuilder);
+begin
+  if ASource.FCount > 0 then
+    AddRange(ASource.FData, 0, ASource.FCount);
 end;
 
 procedure TByteBuilder.AddUInt16BE(AValue: UInt32);

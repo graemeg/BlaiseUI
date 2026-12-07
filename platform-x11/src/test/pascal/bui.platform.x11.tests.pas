@@ -62,7 +62,17 @@ type
     function Request(AClient: TX11Platform; W: TX11Window;
       const ASelection, ATarget: string; out AType: UInt32): string;
   published
+    { A request carries raw pixel rows (PutImage) byte for byte, padded to
+      four bytes, with its length in four-byte units; it is sent whole. }
+    procedure TestRequestCarriesRawBytes;
     procedure TestConnectsAndReadsSetup;
+    { A frame goes to a pixmap the size of the window and is copied to the
+      window in one request, so it shows whole rather than strip by strip;
+      the pixmap also answers Expose. }
+    procedure TestFramesGoThroughAPixmap;
+    { A resized window gets a pixmap of the new size: the new far corner
+      shows the next frame. }
+    procedure TestResizedWindowShowsTheNewFrame;
     procedure TestWindowMapsAndPixelsReachTheScreen;
     procedure TestPointerInputThroughXTest;
     procedure TestKeyboardInputThroughXTest;
@@ -76,6 +86,28 @@ type
   end;
 
 implementation
+
+procedure TX11Tests.TestRequestCarriesRawBytes;
+var
+  Src: array[0..6] of UInt8;
+  Req: TX11Request;
+  B: TBytes;
+  I: Int;
+begin
+  for I := 0 to 6 do
+    Src[I] := UInt8(10 + I);
+  Req := TX11Request.Create(72, 2);
+  Req.L($01020304);
+  Req.RawPtr(@Src[0], 7);
+  B := Req.ToBytes();
+  AssertEquals('header, a CARD32, seven bytes and one of padding', 16, Int64(Length(B)));
+  AssertEquals('length in units of four', 4, Int64(B[2]));
+  AssertEquals(72, Int64(B[0]));
+  AssertEquals(2, Int64(B[1]));
+  for I := 0 to 6 do
+    AssertEquals('raw byte', Int64(10 + I), Int64(B[8 + I]));
+  AssertEquals('padding', 0, Int64(B[15]));
+end;
 
 procedure TRecSink.Pointer(const E: TPointerEvent);
 const
@@ -273,6 +305,48 @@ begin
   W.RequestFrame();
   StepUntil(() -> S.Frames >= 2, 100);
   AssertEquals('second frame', Int64($E5484D), Int64(PixelAt(W, 100, 60)));
+  AssertEquals('', FPlatform.Connection().LastError);
+end;
+
+procedure TX11Tests.TestFramesGoThroughAPixmap;
+var
+  W: TX11Window;
+  S: TRecSink;
+  C: TX11Connection;
+  R: TX11Request;
+  P: TX11Packet;
+begin
+  if not Available() then Exit;
+  W := OpenWindow(S);
+  AssertTrue('a pixmap', W.PixmapId <> 0);
+  C := FPlatform.Connection();
+  R := TX11Request.Create(73, 2);    { GetImage of the pixmap, ZPixmap }
+  R.L(W.PixmapId);
+  R.W(5);
+  R.W(5);
+  R.W(1);
+  R.W(1);
+  R.L($FFFFFFFF);
+  P := C.WaitReply(C.Send(R));
+  AssertEquals('the pixmap holds the frame', Int64($2F6FDE), Int64(P.U32(32) and $FFFFFF));
+  AssertEquals('the window shows it', Int64($2F6FDE), Int64(PixelAt(W, 199, 119)));
+  AssertEquals('', C.LastError);
+end;
+
+procedure TX11Tests.TestResizedWindowShowsTheNewFrame;
+var
+  W: TX11Window;
+  S: TRecSink;
+  N: Int;
+begin
+  if not Available() then Exit;
+  W := OpenWindow(S);
+  N := S.Frames;
+  S.Fill := TColor.FromHex('#e5484d');
+  W.SetSize(SizeF(300, 200));
+  W.RequestFrame();
+  StepUntil(() -> (S.Frames > N) and (PixelAt(W, 299, 199) = $E5484D), 200);
+  AssertEquals('the new far corner', Int64($E5484D), Int64(PixelAt(W, 299, 199)));
   AssertEquals('', FPlatform.Connection().LastError);
 end;
 

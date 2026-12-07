@@ -61,6 +61,8 @@ type
     function Raw(const AData: TBytes; AStart, ACount: Int): TX11Request;
     function RawPtr(AData: Pointer; ACount: Int): TX11Request;
     function Pad(): TX11Request;
+    { Pad, and write the length into the header. }
+    procedure Finish();
     function ToBytes(): TBytes;
   end;
 
@@ -200,16 +202,9 @@ begin
 end;
 
 function TX11Request.RawPtr(AData: Pointer; ACount: Int): TX11Request;
-var
-  I: Int;
-  P: ^UInt8;
 begin
-  P := AData;
-  for I := 0 to ACount - 1 do
-  begin
-    FBuf.AddByte(P^);
-    P := P + 1;
-  end;
+  { one copy: a PutImage strip is up to 256 KiB of pixels }
+  FBuf.AddMemory(AData, ACount);
   Result := Self;
 end;
 
@@ -220,7 +215,7 @@ begin
   Result := Self;
 end;
 
-function TX11Request.ToBytes(): TBytes;
+procedure TX11Request.Finish();
 var
   Units: Int;
 begin
@@ -228,6 +223,11 @@ begin
   Units := FBuf.Count div 4;
   FBuf.SetByte(2, UInt8(Units and $FF));
   FBuf.SetByte(3, UInt8((Units shr 8) and $FF));
+end;
+
+function TX11Request.ToBytes(): TBytes;
+begin
+  Finish();
   Result := FBuf.ToBytes();
 end;
 
@@ -406,7 +406,8 @@ end;
 
 function TX11Connection.Send(AReq: TX11Request): UInt32;
 begin
-  FOut.AddBytes(AReq.ToBytes());
+  AReq.Finish();
+  FOut.AddBuilder(AReq.FBuf);
   FSequence := FSequence + 1;
   Result := FSequence and $FFFF;
   if FOut.Count > 60000 then

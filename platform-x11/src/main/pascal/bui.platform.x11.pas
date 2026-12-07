@@ -13,8 +13,10 @@
     _NET_WM_NAME, WM_CLASS, and WM_DELETE_WINDOW for the close button.
   * Presentation: PutImage (ZPixmap, 32 bits per pixel, which is the
     toolkit's own BGRA layout on little-endian servers) of the damaged
-    rectangles only, split into strips below the maximum request size.  A
-    copy of the last frame answers Expose without involving the toolkit.
+    rectangles only, split into strips below the maximum request size,
+    into a pixmap the size of the window; CopyArea then shows each
+    rectangle at once.  The pixmap answers Expose without involving the
+    toolkit.
   * Input: pointer motion, buttons (wheel as buttons 4 to 7), enter and
     leave, focus, and keys translated with the core keyboard mapping
     (GetKeyboardMapping), which needs no XKB parsing.
@@ -87,10 +89,18 @@ type
     FFrameRequested: Boolean;
     FLastFrameNs: Int64;
     FBack: TPixelBuffer;
-    FFront: TPixelBuffer;
+    { The last frame, on the server: frames are put here and copied to the
+      window whole, and Expose is answered from it.  0 before the first
+      frame. }
+    FPixmap: UInt32;
+    FPixmapW, FPixmapH: Int32;
     FPresented: Int;
     FTextInput: TTextInputState;
     procedure PutRect(ASource: TPixelBuffer; const R: TRectI);
+    { A pixmap of AWidth x AHeight; True when it was made anew (its content
+      is undefined). }
+    function EnsurePixmap(AWidth, AHeight: Int32): Boolean;
+    procedure CopyToWindow(const R: TRectI);
     procedure SetProperty8(AProperty, AType: UInt32; const AValue: string);
   public
     constructor Create(APlatform: TX11Platform; const AOptions: TWindowOptions);
@@ -124,6 +134,7 @@ type
     procedure Close();
     function RunFrame(): Boolean;
     property XId: UInt32 read FId;
+    property PixmapId: UInt32 read FPixmap;
     property Mapped: Boolean read FMapped;
     property PresentCount: Int read FPresented;
   end;
@@ -216,7 +227,10 @@ const
   X_GetProperty = 20;
   X_SendEvent = 25;
   X_TranslateCoordinates = 40;
+  X_CreatePixmap = 53;
+  X_FreePixmap = 54;
   X_CreateGC = 55;
+  X_CopyArea = 62;
   X_PutImage = 72;
   X_GetKeyboardMapping = 101;
   { Predefined atoms. }
@@ -593,7 +607,7 @@ begin
   begin
     Rows := MinI(RowsPerStrip, Clip.Bottom() - Y0);
     Req := TX11Request.Create(X_PutImage, 2);   { ZPixmap }
-    Req.L(FId);
+    Req.L(FPixmap);
     Req.L(FGC);
     Req.W(UInt32(Clip.Width));
     Req.W(UInt32(Rows));
@@ -609,6 +623,55 @@ begin
   end;
 end;
 
+function TX11Window.EnsurePixmap(AWidth, AHeight: Int32): Boolean;
+var
+  C: TX11Connection;
+  R: TX11Request;
+begin
+  if (FPixmap <> 0) and (FPixmapW = AWidth) and (FPixmapH = AHeight) then
+    Exit(False);
+  C := FPlatform.FConn;
+  if FPixmap <> 0 then
+  begin
+    R := TX11Request.Create(X_FreePixmap, 0);
+    R.L(FPixmap);
+    C.Send(R);
+  end;
+  FPixmap := C.NewId();
+  R := TX11Request.Create(X_CreatePixmap, UInt8(C.RootDepth));
+  R.L(FPixmap);
+  R.L(FId);
+  R.W(UInt32(AWidth));
+  R.W(UInt32(AHeight));
+  C.Send(R);
+  FPixmapW := AWidth;
+  FPixmapH := AHeight;
+  Result := True;
+end;
+
+procedure TX11Window.CopyToWindow(const R: TRectI);
+var
+  Clip: TRectI;
+  Req: TX11Request;
+begin
+  if FPixmap = 0 then
+    Exit;
+  Clip := R.Intersect(RectI(0, 0, FPixmapW, FPixmapH));
+  if Clip.IsEmpty() then
+    Exit;
+  Req := TX11Request.Create(X_CopyArea, 0);
+  Req.L(FPixmap);
+  Req.L(FId);
+  Req.L(FGC);
+  Req.W(UInt32(Clip.Left));
+  Req.W(UInt32(Clip.Top));
+  Req.W(UInt32(Clip.Left));
+  Req.W(UInt32(Clip.Top));
+  Req.W(UInt32(Clip.Width));
+  Req.W(UInt32(Clip.Height));
+  FPlatform.FConn.Send(Req);
+end;
+
 procedure TX11Window.Present(ASurface: IPlatformSurface; const ADamage: array of TRectI);
 var
   Px: TPixelBuffer;
@@ -617,15 +680,22 @@ begin
   if FClosed then
     Exit;
   Px := ASurface.Pixels();
-  for R in ADamage do
-    PutRect(Px, R);
-  FPlatform.FConn.Flush();
-  { Keep the frame for Expose. }
-  if (FFront = nil) or (FFront.Width <> Px.Width) or (FFront.Height <> Px.Height) then
-    FFront := Px.Clone()
+  { The strips of a frame go to the pixmap, then one copy per damaged
+    rectangle shows them at once: put straight on the window, a large
+    frame appeared strip by strip.  A new pixmap takes the whole frame. }
+  if EnsurePixmap(Px.Width, Px.Height) then
+  begin
+    PutRect(Px, Px.Bounds());
+    CopyToWindow(Px.Bounds());
+  end
   else
+  begin
     for R in ADamage do
-      FFront.CopyRectFrom(Px, R);
+      PutRect(Px, R);
+    for R in ADamage do
+      CopyToWindow(R);
+  end;
+  FPlatform.FConn.Flush();
   FPresented := FPresented + 1;
 end;
 
@@ -665,6 +735,13 @@ begin
   FClosed := True;
   FVisible := False;
   FPlatform.IBusUnfocus(Self);
+  if FPixmap <> 0 then
+  begin
+    R := TX11Request.Create(X_FreePixmap, 0);
+    R.L(FPixmap);
+    FPlatform.FConn.Send(R);
+    FPixmap := 0;
+  end;
   R := TX11Request.Create(X_DestroyWindow, 0);
   R.L(FId);
   FPlatform.FConn.Send(R);
@@ -1123,10 +1200,11 @@ begin
     Expose:
       begin
         W := WindowOf(P.U32(4));
-        if (W <> nil) and (W.FFront <> nil) then
+        if (W <> nil) and (W.FPixmap <> 0) then
         begin
           R := RectI(Int32(P.U16(8)), Int32(P.U16(10)), Int32(P.U16(12)), Int32(P.U16(14)));
-          W.PutRect(W.FFront, R);
+          W.CopyToWindow(R);
+          FConn.Flush();
         end
         else if W <> nil then
           W.FFrameRequested := True;

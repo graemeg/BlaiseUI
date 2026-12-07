@@ -19,7 +19,9 @@ second part (D19: X11 is first-class for Linux and FreeBSD).
 * `bui.platform.x11`: windows on the root visual with `WM_NAME`,
   `_NET_WM_NAME`, `WM_CLASS` and `WM_DELETE_WINDOW`; presentation with
   `PutImage` of the damaged rectangles in strips below the maximum request
-  size, and Expose answered from a copy of the last frame; pointer, wheel
+  size into a pixmap the size of the window, then `CopyArea` to show each
+  rectangle at once (put straight on the window, a large frame appeared
+  strip by strip), and Expose answered from that pixmap; pointer, wheel
   (buttons 4–7), enter/leave, focus and keyboard input through the core
   keyboard mapping (Shift and Caps Lock levels); scale from `Xft.dpi`;
   a `poll` loop with an eventfd wake channel and frames paced to 60 per
