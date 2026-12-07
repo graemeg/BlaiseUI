@@ -1,21 +1,74 @@
-# PasBuild output (never committed)
+# Local binary release archives (not tracked; see releases/ directory)
+releases/
+
+# Shared / dynamic libraries
+*.so
+*.so.*
+*.dylib
+*.dll
+
+# Static libraries
+*.lib
+
+# PasBuild build output (per-module target/ directories)
 target/
 
-# Hexagram's own per-project state when it opens this repository
+# PasBuild output
+*.pbc
+
+# Debug symbols
+*.dbg
+*.opdf
+
+# Editor and IDE
+.vscode/settings.json
+.vscode/launch.json
+*.swp
+*.swo
+*~
+.idea/
+.ide/
+*.iml
+*.ipr
+*.iws
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Linux
+.directory
+
+# Temporary files
+*.tmp
+*.bak
+*.orig
+
+# Claude Code session notes — not for version control
+CLAUDE.md
 .ide/
 
-# Editor and OS clutter
-*~
-.DS_Store
+# Local bug-tracking notes — not committed
+bugs.txt
+BUGS.md
+.gstack/
+progress-native-backend.txt
+
+# Local design/FYI notes — kept untracked
+docs/opdf-emission-design.adoc
+
+# Local examples (root-level scratch dir only — committed example dirs like
+# bindings/examples/ are tracked)
+/examples/
+
+.codegraph/
 
 # Generated documentation (EPUB builds of the guides)
 *.epub
 
-# Notes between working sessions (kept out of the repository)
-/handoff.adoc
-
-# CodeGraph index
-.codegraph/
-
-# Release working files: archives, notes, announcements (kept out of the repository)
-/releases/
