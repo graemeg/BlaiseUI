@@ -16,7 +16,7 @@ interface
 uses
   blaise.testing, SysUtils,
   bui.core.geometry, bui.core.colour, bui.core.pixels,
-  bui.graphics.path, bui.graphics.paint, bui.graphics.image, bui.graphics.canvas,
+  bui.graphics.path, bui.graphics.paint, bui.graphics.image, bui.graphics.canvas, bui.graphics.stroke,
   bui.graphics.displaylist, bui.graphics.golden, bui.graphics.scenes,
   bui.graphics.gpu.frame, bui.graphics.gpu.canvas, bui.graphics.gpu.reference;
 
@@ -40,6 +40,13 @@ type
     procedure TestLayerSlotsAreReused;
     procedure TestRepeatedMaskIsStoredOnce;
     procedure TestPixelAlignedSolidRectIsExact;
+    { A stroked axis-aligned rectangle (a tab pane's border, as large as
+      the window) is drawn as its edges, not rasterised into a coverage
+      mask the size of its bounds on every frame. }
+    procedure TestLargeStrokeRectNeedsNoMask;
+    { and matches the rasteriser, at whole and fractional positions, widths
+      and scales }
+    procedure TestStrokeRectMatchesRasteriser;
     { A corner radius of a few pixels (a slider groove's rounded ends,
       drawn twice over each other) stays within the edge tolerance of the
       rasteriser: a single distance sample overestimated such a corner's
@@ -283,6 +290,60 @@ begin
       if PixelDiff(B.GetPixel(X, Y), Soft.GetPixel(X, Y)) > 1 then
         Fail('straight edges match the rasteriser within rounding: at ' + IntToStr(X) + ',' + IntToStr(Y) + ' gpu '
           + B.GetColor(X, Y).ToHex() + ' software ' + Soft.GetColor(X, Y).ToHex());
+end;
+
+procedure TGpuCanvasTests.TestLargeStrokeRectNeedsNoMask;
+var
+  C: TGpuCanvas;
+begin
+  C := TGpuCanvas.Create(2400, 1600, 2);
+  C.StrokeRect(RectF(0.5, 30.5, 1199, 769), PaintSolid(TColor.Black()), StrokeStyle(1));
+  AssertEquals('no coverage mask', Int64(0), Int64(C.Frame().CoverageSize()));
+end;
+
+{ '' when the reference executor matches the rasteriser within rounding }
+function StrokeRectMismatch(const R: TRectF; AWidth, AScale: Float32; AJoin: TLineJoin): string;
+var
+  C: TGpuCanvas;
+  S: TSoftwareCanvas;
+  B, Soft: TPixelBuffer;
+  X, Y, N: Int32;
+  Paint: TPaint;
+begin
+  Result := '';
+  N := DeviceSize(40, AScale);
+  Paint := PaintSolid(TColor.Create(10, 120, 200, 180));
+  C := TGpuCanvas.Create(N, N, AScale);
+  C.Clear(TColor.White());
+  C.StrokeRect(R, Paint, StrokeStyle(AWidth, lcButt, AJoin));
+  B := TPixelBuffer.Create(N, N);
+  TReferenceExecutor.Create().Execute(C.Frame(), B);
+  Soft := TPixelBuffer.Create(N, N);
+  S := TSoftwareCanvas.Create(Soft, AScale);
+  S.Clear(TColor.White());
+  S.StrokeRect(R, Paint, StrokeStyle(AWidth, lcButt, AJoin));
+  for Y := 0 to N - 1 do
+    for X := 0 to N - 1 do
+      if PixelDiff(B.GetPixel(X, Y), Soft.GetPixel(X, Y)) > 1 then
+        Exit(Format('stroke %g at scale %g: at %d,%d gpu %s software %s',
+          [AWidth, AScale, X, Y, B.GetColor(X, Y).ToHex(), Soft.GetColor(X, Y).ToHex()]));
+end;
+
+procedure TGpuCanvasTests.TestStrokeRectMatchesRasteriser;
+const
+  Scales: array[0..2] of Float32 = (1, 1.25, 2);
+var
+  I: Int;
+begin
+  for I := 0 to 2 do
+  begin
+    AssertEquals('', StrokeRectMismatch(RectF(2.5, 3.5, 30, 20), 1, Scales[I], ljMiter));
+    AssertEquals('', StrokeRectMismatch(RectF(2, 3, 30, 20), 2, Scales[I], ljMiter));
+    AssertEquals('', StrokeRectMismatch(RectF(2.3, 3.7, 30.2, 20.1), 1.5, Scales[I], ljMiter));
+    AssertEquals('', StrokeRectMismatch(RectF(4, 4, 3, 2), 4, Scales[I], ljMiter));
+    AssertEquals('', StrokeRectMismatch(RectF(2.5, 3.5, 30, 20), 3, Scales[I], ljRound));
+    AssertEquals('', StrokeRectMismatch(RectF(2.5, 3.5, 30, 20), 3, Scales[I], ljBevel));
+  end;
 end;
 
 procedure TGpuCanvasTests.TestShapesScene;

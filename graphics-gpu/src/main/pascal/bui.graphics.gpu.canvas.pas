@@ -496,10 +496,47 @@ begin
   FillPathMask(StrokeOutline(APath, AStyle, FState.Matrix), FState.Matrix, APaint, frNonZero);
 end;
 
+function OnWholePixel(V: Float32): Boolean;
+begin
+  Result := Abs(V - Round(V)) < 0.001;
+end;
+
 procedure TGpuCanvas.StrokeRect(const R: TRectF; const APaint: TPaint; const AStyle: TStrokeStyle);
 var
   P: TPath;
+  D, O, I: TRectF;
+  HX, HY: Float32;
+  None: TCornerRadii;
 begin
+  { An axis-aligned solid stroke with mitred corners covers the band
+    between two rectangles: drawn as its four sides, with no coverage mask
+    (one the size of the rectangle's bounds, made again on every frame for
+    a window-sized pane's border).  The left and right sides meet the top
+    and bottom ones on whole device rows, so no pixel is shared and the
+    coverage is the rasteriser's; elsewhere the outline is rasterised. }
+  if AxisAligned() and (Length(AStyle.Dashes) = 0) and (AStyle.Join = ljMiter) and
+    (AStyle.MiterLimit >= Sqrt(2)) and (AStyle.Width > 0) then
+  begin
+    D := FState.Matrix.TransformRect(R);
+    HX := AStyle.Width / 2 * Abs(FState.Matrix.A);
+    HY := AStyle.Width / 2 * Abs(FState.Matrix.D);
+    O := TRectF.FromEdges(D.Left - HX, D.Top - HY, D.Right() + HX, D.Bottom() + HY);
+    I := TRectF.FromEdges(D.Left + HX, D.Top + HY, D.Right() - HX, D.Bottom() - HY);
+    None := TCornerRadii.Uniform(0);
+    if (I.Width <= 0) or (I.Height <= 0) then
+    begin
+      FillAnalytic(O, None, APaint);
+      Exit;
+    end;
+    if OnWholePixel(I.Top) and OnWholePixel(I.Bottom()) then
+    begin
+      FillAnalytic(TRectF.FromEdges(O.Left, O.Top, O.Right(), I.Top), None, APaint);
+      FillAnalytic(TRectF.FromEdges(O.Left, I.Bottom(), O.Right(), O.Bottom()), None, APaint);
+      FillAnalytic(TRectF.FromEdges(O.Left, I.Top, I.Left, I.Bottom()), None, APaint);
+      FillAnalytic(TRectF.FromEdges(I.Right(), I.Top, O.Right(), I.Bottom()), None, APaint);
+      Exit;
+    end;
+  end;
   P := TPath.Create();
   P.AddRect(R);
   StrokePath(P, APaint, AStyle);
