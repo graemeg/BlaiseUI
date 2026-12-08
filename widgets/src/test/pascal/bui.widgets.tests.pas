@@ -108,6 +108,8 @@ type
     { The window reports becoming the active window, and losing that. }
     procedure TestActiveChangedFollowsTheFocusOfTheWindow;
     procedure TestLabelLineBreaks;
+    procedure TestLabelTextRepaintsOnlyWhatMoved;
+    procedure TestLayoutRepaintMatchesAFullRepaint;
     procedure TestPixelSnappingSharesEdges;
     procedure TestScrollAreaWheel;
     procedure TestScrollAreaRevealsFocus;
@@ -845,6 +847,79 @@ begin
   AssertTrue('column one fits the widest label', E1.Bounds.Left >= L2.Bounds.Right());
   AssertEquals('star column takes the rest', Float64(390), Float64(E1.Bounds.Right()), 0.01);
   AssertTrue('second row below the first', E2.Bounds.Top >= E1.Bounds.Bottom());
+end;
+
+{ A label's new text lays the window out again, but repaints only the
+  label (and whatever moved), not the whole window: an IDE's status bar
+  changes on every key, and the X11 backend sent every whole frame. }
+procedure TWidgetTests.TestLabelTextRepaintsOnlyWhatMoved;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  Col: TVBox;
+  Status, Body: TLabel;
+  D: TTestDriver;
+  Dmg: TRectI;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Damage', 600, 400);
+  Col := TVBox.Create(nil);
+  Body := TLabel.Create(Col, 'The body');
+  Body.Layout.Stretch := 1;
+  Status := TLabel.Create(Col, '12:1');
+  W.SetRoot(Col);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  D.RunFrames(1);
+  Status.Text := '12:2';
+  D.RunFrames(1);
+  Dmg := D.LastDamageBounds();
+  AssertTrue('the label is repainted', Dmg.Contains(FloorI(Status.WindowBounds().Left) + 1,
+    FloorI(Status.WindowBounds().Top) + 1));
+  AssertTrue('not the window: ' + IntToStr(Dmg.Width) + 'x' + IntToStr(Dmg.Height),
+    Int64(Dmg.Width) * Dmg.Height < 600 * 400 div 4);
+end;
+
+{ What a layout moves is repainted: the frame shown after a label grows
+  and pushes its neighbour along is the one a whole repaint gives. }
+procedure TWidgetTests.TestLayoutRepaintMatchesAFullRepaint;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  Col: TVBox;
+  Row: THBox;
+  A, B: TLabel;
+  D: TTestDriver;
+  Partial: TPixelBuffer;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Damage', 400, 200);
+  Col := TVBox.Create(nil);
+  Row := THBox.Create(Col);
+  A := TLabel.Create(Row, 'a');
+  B := TLabel.Create(Row, 'neighbour');
+  TLabel.Create(Col, 'below').Layout.Stretch := 1;
+  W.SetRoot(Col);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  D.RunFrames(1);
+  A.Text := 'a much longer text';
+  D.RunFrames(1);
+  AssertTrue('the neighbour moved', B.WindowBounds().Left > 100);
+  Partial := D.Screenshot().Clone();
+  W.InvalidateAll();
+  D.RunFrames(1);
+  AssertTrue('same pixels as a whole repaint', Partial.SameContent(D.Screenshot()));
+  A.Text := 'a';
+  D.RunFrames(1);
+  Partial := D.Screenshot().Clone();
+  W.InvalidateAll();
+  D.RunFrames(1);
+  AssertTrue('and back', Partial.SameContent(D.Screenshot()));
 end;
 
 procedure TWidgetTests.TestLabelLineBreaks;

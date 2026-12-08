@@ -59,6 +59,12 @@ type
     FMeasureValid: Boolean;
     FMeasureFor: TSizeConstraints;
     FMeasured: TSizeF;
+    { The ink bounds (window coordinates) at the last arrange, so a layout
+      repaints only what moved; and whether this widget asked for the
+      layout (it changed inside, whether or not it moved). }
+    FArrangedInk: TRectF;
+    FArranged: Boolean;
+    FLayoutRequested: Boolean;
     function GetVisible(): Boolean;
     procedure SetVisible(AValue: Boolean);
     function GetEnabled(): Boolean;
@@ -290,6 +296,9 @@ type
     FSize: TSizeF;
     FScale: Float32;
     FNeedsLayout: Boolean;
+    { The next layout repaints everything (the window asked for it: a new
+      size or scale), not only the widgets that moved. }
+    FLayoutAll: Boolean;
     FDamage: TRectF;
     FHasDamage: Boolean;
     FCommands: TList<TCommand>;
@@ -857,7 +866,7 @@ procedure TWidget.Arrange(const ABounds: TRectF);
 var
   Origin: TPointF;
   W: TWindow;
-  Snapped: TRectF;
+  Snapped, Ink: TRectF;
 begin
   W := Window();
   if (W <> nil) and (FParent <> nil) then
@@ -870,6 +879,21 @@ begin
   end
   else
     FBounds := ABounds;
+  { Repaint where the widget was and where it is now when it moved, or
+    when it asked for this layout. }
+  if W <> nil then
+  begin
+    Ink := InkBounds();
+    if FLayoutRequested or not FArranged or (Ink <> FArrangedInk) then
+    begin
+      if FArranged then
+        W.InvalidateRect(FArrangedInk);
+      W.InvalidateRect(Ink);
+    end;
+    FArrangedInk := Ink;
+    FArranged := True;
+    FLayoutRequested := False;
+  end;
   ArrangeContent(LocalRect());
 end;
 
@@ -1001,6 +1025,7 @@ var
   P: TWidget;
   W: TWindow;
 begin
+  FLayoutRequested := True;
   P := Self;
   while P <> nil do
   begin
@@ -1009,7 +1034,10 @@ begin
   end;
   W := Window();
   if W <> nil then
-    W.RequestLayout();
+  begin
+    W.FNeedsLayout := True;
+    W.FPlatformWindow.RequestFrame();
+  end;
 end;
 
 procedure TWidget.SetFocus();
@@ -1265,6 +1293,7 @@ end;
 procedure TWindow.RequestLayout();
 begin
   FNeedsLayout := True;
+  FLayoutAll := True;
   FPlatformWindow.RequestFrame();
 end;
 
@@ -1277,8 +1306,11 @@ begin
   for I := 0 to FPopups.Count - 1 do
     PlacePopup(FPopups[I]);
   FNeedsLayout := False;
-  { A layout change can move anything; repaint everything. }
-  InvalidateAll();
+  { Each widget repaints what it moved (TWidget.Arrange); a new window
+    size or scale repaints everything. }
+  if FLayoutAll then
+    InvalidateAll();
+  FLayoutAll := False;
 end;
 
 procedure TWindow.PaintWidget(W: TWidget; C: ICanvas; const ADamage: TRectF);
