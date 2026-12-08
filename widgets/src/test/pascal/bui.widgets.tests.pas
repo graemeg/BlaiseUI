@@ -110,6 +110,7 @@ type
     procedure TestLabelLineBreaks;
     procedure TestLabelTextRepaintsOnlyWhatMoved;
     procedure TestLayoutRepaintMatchesAFullRepaint;
+    procedure TestDamageApartIsRepaintedApart;
     procedure TestPixelSnappingSharesEdges;
     procedure TestScrollAreaWheel;
     procedure TestScrollAreaRevealsFocus;
@@ -920,6 +921,47 @@ begin
   W.InvalidateAll();
   D.RunFrames(1);
   AssertTrue('and back', Partial.SameContent(D.Screenshot()));
+end;
+
+{ Two changes far apart are repainted as two rectangles, not the one
+  that holds both: a caret line at the top of an editor and the status
+  bar at the bottom of the window repainted most of the window. }
+procedure TWidgetTests.TestDamageApartIsRepaintedApart;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  Col: TVBox;
+  Top, Bottom: TLabel;
+  Body: TLabel;
+  D: TTestDriver;
+  Partial: TPixelBuffer;
+  Area: Int64;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Damage', 600, 400);
+  Col := TVBox.Create(nil);
+  Top := TLabel.Create(Col, 'top 1');
+  Top.Layout.HAlign := alStart;
+  Body := TLabel.Create(Col, 'The body');
+  Body.Layout.Stretch := 1;
+  Bottom := TLabel.Create(Col, 'bottom 1');
+  Bottom.Layout.HAlign := alEnd;
+  W.SetRoot(Col);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  D.RunFrames(1);
+  Top.Text := 'top 2';
+  Bottom.Text := 'bottom 2';
+  D.RunFrames(1);
+  Area := D.LastDamageArea();
+  AssertEquals('two rectangles', 2, Int64(P.Window(0).LastDamageCount()));
+  AssertTrue('about the two labels: ' + IntToStr(Area), Area < 600 * 400 div 10);
+  Partial := D.Screenshot().Clone();
+  W.InvalidateAll();
+  D.RunFrames(1);
+  AssertTrue('same pixels as a whole repaint', Partial.SameContent(D.Screenshot()));
 end;
 
 procedure TWidgetTests.TestLabelLineBreaks;

@@ -299,8 +299,9 @@ type
     { The next layout repaints everything (the window asked for it: a new
       size or scale), not only the widgets that moved. }
     FLayoutAll: Boolean;
-    FDamage: TRectF;
-    FHasDamage: Boolean;
+    { The areas to repaint, apart: one rectangle holding a caret line at
+      the top and a status bar at the bottom covers most of the window. }
+    FDamage: TList<TRectF>;
     FCommands: TList<TCommand>;
     FPopups: TList<TPopup>;
     FTooltip: TTooltipPopup;
@@ -1181,6 +1182,7 @@ begin
   FTitle := ATitle;
   FCommands := TList<TCommand>.Create();
   FPopups := TList<TPopup>.Create();
+  FDamage := TList<TRectF>.Create();
   FBandMinArea := 512 * 512;
   Closed := TNotifySignal.Create();
   ActiveChanged := TSignal<Boolean>.Create();
@@ -1270,6 +1272,61 @@ begin
   App.RemoveWindow(Self);
 end;
 
+function RectArea(const R: TRectF): Float64;
+begin
+  Result := Float64(R.Width) * R.Height;
+end;
+
+{ Add R to the damage AList.  A rectangle joins one it costs nothing to
+  join (they overlap enough that their union is no larger than the two);
+  past MaxDamageRects, the two whose union wastes the least are joined. }
+procedure AddDamage(AList: TList<TRectF>; const R: TRectF);
+const
+  MaxDamageRects = 4;
+var
+  I, J, BestI, BestJ: Int;
+  Cur, U: TRectF;
+  Waste, Best: Float64;
+  Joined: Boolean;
+begin
+  Cur := R;
+  repeat
+    Joined := False;
+    for I := AList.Count - 1 downto 0 do
+    begin
+      U := AList[I].Union(Cur);
+      if RectArea(U) <= RectArea(AList[I]) + RectArea(Cur) then
+      begin
+        Cur := U;
+        AList.Delete(I);
+        Joined := True;
+      end;
+    end;
+  until not Joined;
+  AList.Add(Cur);
+  while AList.Count > MaxDamageRects do
+  begin
+    BestI := 0;
+    BestJ := 1;
+    Best := -1;
+    for I := 0 to AList.Count - 2 do
+      for J := I + 1 to AList.Count - 1 do
+      begin
+        Waste := RectArea(AList[I].Union(AList[J])) - RectArea(AList[I]) - RectArea(AList[J]);
+        if (Best < 0) or (Waste < Best) then
+        begin
+          Best := Waste;
+          BestI := I;
+          BestJ := J;
+        end;
+      end;
+    U := AList[BestI].Union(AList[BestJ]);
+    AList.Delete(BestJ);
+    AList.Delete(BestI);
+    AddDamage(AList, U);
+  end;
+end;
+
 procedure TWindow.InvalidateRect(const AWindowRect: TRectF);
 var
   R: TRectF;
@@ -1277,11 +1334,7 @@ begin
   R := AWindowRect.Intersect(RectF(0, 0, FSize.Width, FSize.Height));
   if R.IsEmpty() then
     Exit;
-  if FHasDamage then
-    FDamage := FDamage.Union(R)
-  else
-    FDamage := R;
-  FHasDamage := True;
+  AddDamage(FDamage, R);
   FPlatformWindow.RequestFrame();
 end;
 
@@ -1411,15 +1464,21 @@ var
   Gpu: TGpuCanvas;
   Dev, Bounds: TRectI;
   D: TRectF;
+  Rects: TList<TRectF>;
+  Devs: array of TRectI;
 begin
   if FClosed then
     Exit;
   if FNeedsLayout then
     DoLayout();
-  if not FHasDamage then
+  if FDamage.Count = 0 then
     Exit;
-  D := FDamage;
-  FHasDamage := False;
+  Rects := FDamage;
+  FDamage := TList<TRectF>.Create();
+  D := Rects[0];
+  for I := 1 to Rects.Count - 1 do
+    D := D.Union(Rects[I]);
+  { The GPU renders one rectangle: the damage's bounds. }
   if GpuRenderer() <> nil then
   begin
     { Repaint whole device pixels covering the damage, as below. }
@@ -1435,21 +1494,32 @@ begin
     Exit;
   end;
   Surface := FPlatformWindow.AcquireSurface();
-  Canvas := TSoftwareCanvas.Create(Surface.Pixels(), Surface.ScaleFactor());
-  { Repaint whole device pixels covering the damage. }
-  Dev := D.ToDeviceBounds(Surface.ScaleFactor()).Intersect(Surface.Pixels().Bounds());
-  D := RectF(Dev.Left / FScale, Dev.Top / FScale, Dev.Width / FScale, Dev.Height / FScale);
   Threads := FRenderThreads;
   if Threads <= 0 then
     Threads := MinI(Int32(GetCPUCount()), 4);
-  if (Threads > 1) and (Int64(Dev.Width) * Dev.Height >= FBandMinArea) then
-    RenderBands(Surface, Dev, D, Threads)
-  else
+  SetLength(Devs, 0);
+  for I := 0 to Rects.Count - 1 do
   begin
-    Canvas.SetDeviceClip(Dev);
-    PaintFrame(Canvas, D);
+    { Repaint whole device pixels covering each rectangle.  Rectangles
+      that share a device pixel paint it twice, the same way each time. }
+    Dev := Rects[I].ToDeviceBounds(Surface.ScaleFactor()).Intersect(Surface.Pixels().Bounds());
+    if Dev.IsEmpty() then
+      Continue;
+    D := RectF(Dev.Left / FScale, Dev.Top / FScale, Dev.Width / FScale, Dev.Height / FScale);
+    if (Threads > 1) and (Int64(Dev.Width) * Dev.Height >= FBandMinArea) then
+      RenderBands(Surface, Dev, D, Threads)
+    else
+    begin
+      Canvas := TSoftwareCanvas.Create(Surface.Pixels(), Surface.ScaleFactor());
+      Canvas.SetDeviceClip(Dev);
+      PaintFrame(Canvas, D);
+    end;
+    SetLength(Devs, Length(Devs) + 1);
+    Devs[Length(Devs) - 1] := Dev;
   end;
-  FPlatformWindow.Present(Surface, [Dev]);
+  if Length(Devs) = 0 then
+    Exit;
+  FPlatformWindow.Present(Surface, Devs);
   FFrameCount := FFrameCount + 1;
 end;
 
