@@ -55,6 +55,8 @@ the module `project.xml` files and the steps below now avoid.
 
 . Set `<version>` in the root `project.xml` to the release version (for
   example `0.1.0`, without `-SNAPSHOT`).  The modules inherit it.
+. Set `BlaiseUIVersion` in `core/src/main/pascal/bui.core.version.pas`
+  to the same version: `bui-core`'s tests fail while the two differ.
 . Commit, then tag the commit `v<version>` and push the branch and the
   tag.
 . Make a source archive for each library module:
@@ -130,8 +132,9 @@ release version builds with `pasbuild compile` alone.
 
 == After the release
 
-. Set `<version>` in the root `project.xml` to the next snapshot (for
-  example `0.2.0-SNAPSHOT`) and commit.
+. Set `<version>` in the root `project.xml` and `BlaiseUIVersion` in
+  `bui.core.version` to the next snapshot (for example `0.2.0-SNAPSHOT`)
+  and commit.
 . Move applications that depend on BlaiseUI (Hexagram, Facet) to the
   release version.
 . Announce the release.

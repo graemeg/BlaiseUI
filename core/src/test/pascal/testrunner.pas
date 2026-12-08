@@ -18,7 +18,8 @@ uses
   bui.core.signals.tests,
   bui.core.deflate.tests,
   bui.core.segmentation.tests,
-  bui.core.paths.tests;
+  bui.core.paths.tests,
+  bui.core.version.tests;
 
 begin
   Halt(RunAll());
