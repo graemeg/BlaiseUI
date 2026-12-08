@@ -143,6 +143,9 @@ type
     FLines: TList<string>;
     FUndo, FRedo: TList<TEditStep>;
     FVersion: Int64;
+    { The joined text and the version it was joined at (-1: none yet). }
+    FText: string;
+    FTextVersion: Int64;
     FGroupDepth: Int;
     FGroup: TEditStep;
     FMergeOpen: Boolean;
@@ -679,6 +682,7 @@ constructor TTextDocument.Create();
 begin
   FLines := TList<string>.Create();
   FLines.Add('');
+  FTextVersion := -1;
   FUndo := TList<TEditStep>.Create();
   FRedo := TList<TEditStep>.Create();
   Changed := TSignal<TTextChange>.Create();
@@ -694,13 +698,27 @@ begin
   Result := FLines[AIndex];
 end;
 
+{ Joined once per version: callers such as an IDE read it several times
+  per keystroke.  Appending each line to a string copied the text so far
+  every time, which made a large file quadratic to read. }
 function TTextDocument.GetText(): string;
 var
   I: Int;
+  SB: TStringBuilder;
 begin
-  Result := FLines[0];
-  for I := 1 to FLines.Count - 1 do
-    Result := Result + #10 + FLines[I];
+  if FTextVersion <> FVersion then
+  begin
+    SB := TStringBuilder.Create();
+    SB.Append(FLines[0]);
+    for I := 1 to FLines.Count - 1 do
+    begin
+      SB.AppendByte(10);
+      SB.Append(FLines[I]);
+    end;
+    FText := SB.ToString();
+    FTextVersion := FVersion;
+  end;
+  Result := FText;
 end;
 
 { AText without the CR of each CR LF, and without a final CR. }

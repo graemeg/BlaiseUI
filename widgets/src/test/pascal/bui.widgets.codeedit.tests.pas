@@ -14,7 +14,7 @@ uses
   blaise.testing, SysUtils,
   bui.core.geometry, bui.core.colour, bui.core.pixels,
   bui.graphics.golden,
-  bui.platform, bui.platform.events, bui.platform.headless,
+  bui.platform, bui.platform.events, bui.platform.headless, bui.platform.loop, StrUtils,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing, bui.toolkit.theme,
   bui.widgets.codeedit;
 
@@ -51,6 +51,8 @@ type
     procedure TestHorizontalScrollBarDrag;
     procedure TestGoldenCodeEditorScrollBar;
     procedure TestTwoViewsShareADocument;
+    procedure TestDocumentTextFollowsEdits;
+    procedure TestLargeDocumentTextIsQuick;
     procedure TestPairMarks;
     procedure TestPairMarksLookUnlikeTheSelection;
     procedure TestUsageMarks;
@@ -586,6 +588,52 @@ begin
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-scrollbar', Msg);
   AssertTrue(Msg, Ok);
 end;
+procedure TCodeEditTests.TestDocumentTextFollowsEdits;
+var
+  D: TTextDocument;
+  Caret: TCodePos;
+begin
+  D := TTextDocument.Create();
+  AssertEquals('empty', '', D.Text);
+  D.Text := 'one' + #10 + 'two';
+  AssertEquals('one' + #10 + 'two', D.Text);
+  D.Replace(CodePos(1, 0), CodePos(1, 0), 'x', CodePos(1, 0), False);
+  AssertEquals('one' + #10 + 'xtwo', D.Text);
+  D.Replace(CodePos(0, 3), CodePos(1, 0), '', CodePos(0, 3), False);
+  AssertEquals('onextwo', D.Text);
+  D.Undo(Caret);
+  AssertEquals('one' + #10 + 'xtwo', D.Text);
+  D.Redo(Caret);
+  AssertEquals('onextwo', D.Text);
+end;
+
+{ The text of a large document is joined in time linear in its size: it
+  was built by appending line after line to a string, which copied the
+  whole text so far each time, and Hexagram reads it on every keystroke. }
+procedure TCodeEditTests.TestLargeDocumentTextIsQuick;
+var
+  D: TTextDocument;
+  SB: TStringBuilder;
+  S: string;
+  I: Int;
+  T0: Int64;
+begin
+  SB := TStringBuilder.Create();
+  for I := 0 to 39999 do
+    SB.Append('  WriteLn(IntToStr(Line), ''some text'');' + #10);
+  D := TTextDocument.Create();
+  D.Text := SB.ToString();
+  T0 := MonotonicNowNs();
+  for I := 0 to 9 do
+  begin
+    D.Replace(CodePos(I, 0), CodePos(I, 0), 'x', CodePos(I, 0), True);
+    S := D.Text;
+  end;
+  AssertEquals(40001, D.LineCount());
+  AssertEquals(SB.Length + 10, Length(S));
+  AssertTrue('ten reads of a 1.6 MB text in under 0.5 s', MonotonicNowNs() - T0 < 500000000);
+end;
+
 procedure TCodeEditTests.TestTwoViewsShareADocument;
 var
   D: TTestDriver;
