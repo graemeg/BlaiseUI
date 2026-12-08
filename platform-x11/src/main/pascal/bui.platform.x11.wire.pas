@@ -66,18 +66,35 @@ type
     function ToBytes(): TBytes;
   end;
 
+  { The bytes read from the server, cut into packets (replies, events and
+    errors) as they become whole. }
+  TX11Input = class
+  private
+    FData: TBytes;
+    { The bytes not yet cut are FData[FStart..FLen-1]. }
+    FStart, FLen: Int;
+  public
+    constructor Create(ACapacity: Int);
+    { Make room for at least AMin more bytes; where they go. }
+    function Space(AMin: Int): Pointer;
+    function SpaceCount(): Int;
+    { ACount bytes were written at Space. }
+    procedure Added(ACount: Int);
+    procedure Append(AData: Pointer; ACount: Int);
+    { The next whole packet, or nil. }
+    function Next(): TX11Packet;
+  end;
+
   TX11Connection = class
   private
     FFd: Int32;
     FSequence: UInt32;
-    FIn: TBytes;
-    FInLen: Int;
+    FIn: TX11Input;
     FQueue: TList<TX11Packet>;
     FReplies: TDictionary<Int64, TX11Packet>;
     FIdBase, FIdMask, FNextId: UInt32;
     FOut: TByteBuilder;
     procedure ReadSome(ABlock: Boolean);
-    function ParseOne(): TX11Packet;
   public
     Root: UInt32;
     RootDepth: UInt32;
@@ -236,7 +253,7 @@ end;
 constructor TX11Connection.Create(AFd: Int32);
 begin
   FFd := AFd;
-  SetLength(FIn, 1 shl 20);
+  FIn := TX11Input.Create(1 shl 20);
   FQueue := TList<TX11Packet>.Create();
   FReplies := TDictionary<Int64, TX11Packet>.Create();
   FOut := TByteBuilder.Create(1 shl 16);
@@ -433,31 +450,80 @@ begin
   FOut.Clear();
 end;
 
-function TX11Connection.ParseOne(): TX11Packet;
+{ TX11Input }
+
+constructor TX11Input.Create(ACapacity: Int);
+begin
+  SetLength(FData, ACapacity);
+end;
+
+function TX11Input.Space(AMin: Int): Pointer;
 var
-  Len, I: Int;
+  Cap: Int;
+begin
+  { The packets cut are dropped from the front in one move, here rather
+    than one packet at a time. }
+  if FStart > 0 then
+  begin
+    if FLen > FStart then
+      Move(FData[FStart], FData[0], FLen - FStart);
+    FLen := FLen - FStart;
+    FStart := 0;
+  end;
+  if Length(FData) - FLen < AMin then
+  begin
+    Cap := Length(FData);
+    while Cap - FLen < AMin do
+      Cap := Cap * 2;
+    SetLength(FData, Cap);
+  end;
+  Result := @FData[FLen];
+end;
+
+function TX11Input.SpaceCount(): Int;
+begin
+  Result := Length(FData) - FLen;
+end;
+
+procedure TX11Input.Added(ACount: Int);
+begin
+  FLen := FLen + ACount;
+end;
+
+procedure TX11Input.Append(AData: Pointer; ACount: Int);
+var
+  Src, Dst: ^UInt8;
+begin
+  Src := AData;
+  Dst := Space(ACount);
+  Move(Src^, Dst^, ACount);
+  Added(ACount);
+end;
+
+function TX11Input.Next(): TX11Packet;
+var
+  Len, S: Int;
 begin
   Result := nil;
-  if FInLen < 32 then
+  S := FStart;
+  if FLen - S < 32 then
     Exit;
   Len := 32;
-  if FIn[0] = 1 then
-    Len := 32 + 4 * Int(UInt32(FIn[4]) or (UInt32(FIn[5]) shl 8) or (UInt32(FIn[6]) shl 16)
-      or (UInt32(FIn[7]) shl 24));
-  if FInLen < Len then
+  if FData[S] = 1 then
+    Len := 32 + 4 * Int(UInt32(FData[S + 4]) or (UInt32(FData[S + 5]) shl 8) or
+      (UInt32(FData[S + 6]) shl 16) or (UInt32(FData[S + 7]) shl 24));
+  if FLen - S < Len then
     Exit;
   Result := TX11Packet.Create();
   SetLength(Result.Data, Len);
-  for I := 0 to Len - 1 do
-    Result.Data[I] := FIn[I];
-  for I := Len to FInLen - 1 do
-    FIn[I - Len] := FIn[I];
-  FInLen := FInLen - Len;
+  Move(FData[S], Result.Data[0], Len);
+  FStart := S + Len;
 end;
 
 procedure TX11Connection.ReadSome(ABlock: Boolean);
 var
   N: Int;
+  Buf: Pointer;
   P: TX11Packet;
   PF: array[0..0] of TPollFd;
 begin
@@ -469,13 +535,12 @@ begin
     if PollFds(PF, 0) <= 0 then
       Exit;
   end;
-  if FInLen >= Length(FIn) then
-    SetLength(FIn, Length(FIn) * 2);
-  N := ReadFd(FFd, @FIn[FInLen], Length(FIn) - FInLen);
+  Buf := FIn.Space(1);
+  N := ReadFd(FFd, Buf, FIn.SpaceCount());
   if N <= 0 then
     raise EX11Error.Create('x11: connection closed');
-  FInLen := FInLen + N;
-  P := ParseOne();
+  FIn.Added(N);
+  P := FIn.Next();
   while P <> nil do
   begin
     if P.Code() = 1 then
@@ -487,7 +552,7 @@ begin
           + '.' + IntToStr(P.U16(8)) + ' (sequence ' + IntToStr(P.Sequence()) + ')';
       FQueue.Add(P);
     end;
-    P := ParseOne();
+    P := FIn.Next();
   end;
 end;
 

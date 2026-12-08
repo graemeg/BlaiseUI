@@ -19,7 +19,7 @@ interface
 uses
   blaise.testing, SysUtils,
   bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.bytes,
-  bui.platform, bui.platform.events, bui.platform.posix, bui.platform.dbus,
+  bui.platform, bui.platform.events, bui.platform.posix, bui.platform.dbus, bui.platform.loop,
   bui.platform.ibus, bui.platform.ibus.testing,
   bui.platform.x11.wire, bui.platform.x11.selection, bui.platform.x11;
 
@@ -65,6 +65,13 @@ type
     { A request carries raw pixel rows (PutImage) byte for byte, padded to
       four bytes, with its length in four-byte units; it is sent whole. }
     procedure TestRequestCarriesRawBytes;
+    { The bytes from the server are cut into whole packets: a reply with
+      extra data, and a packet that arrives in two reads. }
+    procedure TestInputCutsWholePackets;
+    { A megabyte of events (a resize floods them) is cut into packets in
+      time linear in its size: each packet used to move the rest of the
+      buffer down byte by byte, which stalled the window for seconds. }
+    procedure TestManyEventsAreCutInLinearTime;
     procedure TestConnectsAndReadsSetup;
     { A frame goes to a pixmap the size of the window and is copied to the
       window in one request, so it shows whole rather than strip by strip;
@@ -86,6 +93,75 @@ type
   end;
 
 implementation
+
+procedure TX11Tests.TestInputCutsWholePackets;
+var
+  Input: TX11Input;
+  B: array[0..47] of UInt8;
+  P: TX11Packet;
+  I: Int;
+begin
+  Input := TX11Input.Create(64);
+  for I := 0 to 47 do
+    B[I] := 0;
+  { A reply (1) with one extra four-byte unit: 36 bytes. }
+  B[0] := 1;
+  B[4] := 1;
+  B[32] := 77;
+  { Then an event (22) whose last 20 bytes come later. }
+  B[36] := 22;
+  Input.Append(@B[0], 48);
+  P := Input.Next();
+  AssertTrue('the reply', P <> nil);
+  AssertEquals(36, Int64(Length(P.Data)));
+  AssertEquals(77, Int64(P.Data[32]));
+  AssertTrue('not the part of the event', Input.Next() = nil);
+  for I := 0 to 47 do
+    B[I] := 0;
+  B[19] := 9;
+  Input.Append(@B[0], 20);
+  P := Input.Next();
+  AssertTrue('the event once whole', P <> nil);
+  AssertEquals(32, Int64(Length(P.Data)));
+  AssertEquals(22, Int64(P.Code()));
+  AssertEquals(9, Int64(P.Data[31]));
+  AssertTrue('nothing left', Input.Next() = nil);
+end;
+
+procedure TX11Tests.TestManyEventsAreCutInLinearTime;
+var
+  Input: TX11Input;
+  Ev: array[0..31] of UInt8;
+  P: TX11Packet;
+  I, N: Int;
+  T0: Int64;
+  Ordered: Boolean;
+begin
+  Input := TX11Input.Create(1 shl 16);
+  for I := 0 to 31 do
+    Ev[I] := 0;
+  Ev[0] := 22;
+  for I := 0 to 32767 do
+  begin
+    Ev[2] := UInt8(I and $FF);
+    Ev[3] := UInt8((I shr 8) and $FF);
+    Input.Append(@Ev[0], 32);
+  end;
+  T0 := MonotonicNowNs();
+  N := 0;
+  Ordered := True;
+  P := Input.Next();
+  while P <> nil do
+  begin
+    if P.Sequence() <> UInt32(N) then
+      Ordered := False;
+    N := N + 1;
+    P := Input.Next();
+  end;
+  AssertEquals(32768, N);
+  AssertTrue('in order', Ordered);
+  AssertTrue('a megabyte of events in under 0.5 s', MonotonicNowNs() - T0 < 500000000);
+end;
 
 procedure TX11Tests.TestRequestCarriesRawBytes;
 var
