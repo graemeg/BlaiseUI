@@ -203,6 +203,7 @@ type
     FCaretOn: Boolean;
     FBlinkTimer: TTimerId;
     FBlinking: Boolean;
+    FRowsPainted: Int;
     FDragging: Boolean;
     FDraggingBar: Boolean;
     FDragHorizontal: Boolean;      { which bar FDraggingBar drags }
@@ -270,6 +271,8 @@ type
     function HBarRect(): TRectF;
     function HThumbRect(): TRectF;
     procedure RestartBlink();
+    { Where the caret is drawn (local coordinates). }
+    function CaretBox(): TRectF;
     procedure StopBlink();
     function PrimaryDown(const E: TKeyEvent): Boolean;
     function NextPos(const P: TCodePos): TCodePos;
@@ -341,6 +344,8 @@ type
       a mark on the error stripe: its problem's message. }
     function TooltipAt(const APoint: TPointF; out ARegion: TRectF): string; override;
     property HoverText: TCodeHoverFunc read FHoverText write FHoverText;
+    { The rows the last paint drew (for tests). }
+    property RowsPainted: Int read FRowsPainted;
     procedure ClearProblems();
     function ProblemCount(): Int;
     function Problem(AIndex: Int): TCodeProblem;
@@ -2265,6 +2270,7 @@ var
   Folded: Boolean;
   Dots: TTextLine;
   NoteText: string;
+  Area: TRectF;
 begin
   T := Theme();
   Dark := T.Dark;
@@ -2272,13 +2278,18 @@ begin
   ACanvas.FillRect(LocalRect(), PaintSolid(T.Color(crSurface)));
   ACanvas.FillRect(RectF(0, 0, GW, Bounds.Height), PaintSolid(T.Color(crWindow)));
   ACanvas.FillRect(RectF(GW - 1, 0, 1, Bounds.Height), PaintSolid(T.Color(crBorder)));
-  First := FloorI(FScroll.Y / LineHeight());
-  Last := MinI(Int32(RowCount() - 1), Int32(First + FloorI(Bounds.Height / LineHeight()) + 1));
+  { Only the rows in the area being repainted: laying out and drawing a
+    row is the cost of a frame. }
+  Area := PaintArea();
+  First := MaxI(0, FloorI((FScroll.Y + Area.Top) / LineHeight()));
+  Last := MinI(Int32(RowCount() - 1), CeilI((FScroll.Y + Area.Bottom()) / LineHeight()) - 1);
   A := SelStart();
   B := SelEnd();
   Body := RectF(GW, 0, Bounds.Width - GW, Bounds.Height);
+  FRowsPainted := 0;
   for Row := First to Last do
   begin
+    FRowsPainted := FRowsPainted + 1;
     { Rows, not lines: a folded region's hidden lines have none. }
     I := LineOfRow(Row);
     Y := Row * LineHeight() - FScroll.Y;
@@ -2394,8 +2405,7 @@ begin
       end;
     { Caret. }
     if (I = FCaret.Line) and HasFocus() and FCaretOn and not FReadOnly then
-      ACanvas.FillRect(RectF(TextLeft() + L.CaretX(FCaret.Col), Y + 1, 2, LineHeight() - 2),
-        PaintSolid(T.Color(crAccent)));
+      ACanvas.FillRect(CaretBox(), PaintSolid(T.Color(crAccent)));
     ACanvas.Restore();
   end;
   VThumb := VThumbRect();
@@ -2803,6 +2813,12 @@ begin
   Result := True;
 end;
 
+function TCodeEditor.CaretBox(): TRectF;
+begin
+  Result := RectF(TextLeft() + LineLayout(FCaret.Line).CaretX(FCaret.Col),
+    RowOfLine(FCaret.Line) * LineHeight() - FScroll.Y + 1, 2, LineHeight() - 2);
+end;
+
 procedure TCodeEditor.RestartBlink();
 var
   W: TWindow;
@@ -2821,7 +2837,8 @@ begin
       if Self <> nil then
       begin
         Self.FCaretOn := not Self.FCaretOn;
-        Self.InvalidateLine(Self.FCaret.Line);
+        { Only the caret changes: the line around it stays. }
+        Self.InvalidateArea(Self.CaretBox());
       end;
     end, True);
   FBlinking := True;

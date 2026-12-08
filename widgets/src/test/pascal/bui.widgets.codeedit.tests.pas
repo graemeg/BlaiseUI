@@ -53,6 +53,7 @@ type
     procedure TestTwoViewsShareADocument;
     procedure TestDocumentTextFollowsEdits;
     procedure TestLargeDocumentTextIsQuick;
+    procedure TestCaretBlinkPaintsOneRow;
     procedure TestPairMarks;
     procedure TestPairMarksLookUnlikeTheSelection;
     procedure TestUsageMarks;
@@ -632,6 +633,31 @@ begin
   AssertEquals(40001, D.LineCount());
   AssertEquals(SB.Length + 10, Length(S));
   AssertTrue('ten reads of a 1.6 MB text in under 0.5 s', MonotonicNowNs() - T0 < 500000000);
+end;
+
+{ A repaint of part of the editor lays out and draws only the rows in it:
+  the caret's blink drew every visible row, twice a second. }
+procedure TCodeEditTests.TestCaretBlinkPaintsOneRow;
+var
+  D: TTestDriver;
+  SB: TStringBuilder;
+  I: Int;
+  Partial: TPixelBuffer;
+begin
+  D := NewDriver();
+  SB := TStringBuilder.Create();
+  for I := 0 to 199 do
+    SB.Append('  X := X + ' + IntToStr(I) + '; // line' + #10);
+  FEd.Text := SB.ToString();
+  FEd.SetCaret(3, 4);
+  D.RunFrames(1);
+  AssertTrue('a whole repaint draws every visible row', FEd.RowsPainted > 5);
+  D.AdvanceTime(530);
+  AssertEquals('the blink draws the row of the caret', 1, FEd.RowsPainted);
+  Partial := D.Screenshot().Clone();
+  FEd.Window().InvalidateAll();
+  D.RunFrames(1);
+  AssertTrue('same pixels as a whole repaint', Partial.SameContent(D.Screenshot()));
 end;
 
 procedure TCodeEditTests.TestTwoViewsShareADocument;

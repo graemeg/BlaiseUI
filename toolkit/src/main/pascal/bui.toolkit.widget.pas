@@ -160,6 +160,10 @@ type
       decorations drawn outside its bounds (focus ring, shadow). }
     function InkBounds(): TRectF; virtual;
     function LocalRect(): TRectF;
+    { The part of the widget being repainted (local coordinates): while its
+      window paints a frame, the frame's damage; otherwise the whole
+      widget.  A widget with costly content draws only what falls in it. }
+    function PaintArea(): TRectF;
     function IsEffectivelyVisible(): Boolean;
     function IsEffectivelyEnabled(): Boolean;
     function BuildSemantics(): TSemanticNode;
@@ -302,6 +306,9 @@ type
     { The areas to repaint, apart: one rectangle holding a caret line at
       the top and a status bar at the bottom covers most of the window. }
     FDamage: TList<TRectF>;
+    { The area PaintFrame is painting (window coordinates), while it is. }
+    FPaintArea: TRectF;
+    FPainting: Boolean;
     FCommands: TList<TCommand>;
     FPopups: TList<TPopup>;
     FTooltip: TTooltipPopup;
@@ -762,6 +769,18 @@ end;
 function TWidget.WindowBounds(): TRectF;
 begin
   Result := TRectF.FromPointSize(WindowOrigin(), FBounds.Size());
+end;
+
+function TWidget.PaintArea(): TRectF;
+var
+  W: TWindow;
+  O: TPointF;
+begin
+  W := Window();
+  if (W = nil) or not W.FPainting then
+    Exit(LocalRect());
+  O := WindowOrigin();
+  Result := W.FPaintArea.Offset(-O.X, -O.Y).Intersect(LocalRect());
 end;
 
 function TWidget.InkBounds(): TRectF;
@@ -1413,6 +1432,8 @@ procedure TWindow.PaintFrame(C: ICanvas; const D: TRectF);
 var
   I: Int;
 begin
+  FPaintArea := D;
+  FPainting := True;
   C.Clear(CurrentTheme().Color(FBackground));
   PaintWidget(FRoot, C, D);
   for I := 0 to FPopups.Count - 1 do
@@ -1421,6 +1442,7 @@ begin
       C.FillRect(RectF(0, 0, FSize.Width, FSize.Height), PaintSolid(TColor.Create(0, 0, 0, 64)));
     PaintWidget(FPopups[I], C, D);
   end;
+  FPainting := False;
 end;
 
 { Record the frame once, then rasterise horizontal bands of the damage in
