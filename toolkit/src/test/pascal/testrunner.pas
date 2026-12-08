@@ -15,6 +15,7 @@ uses
   blaise.testing.runner.text,
   bui.toolkit.tests,
   bui.toolkit.tasks.tests,
+  bui.toolkit.fibers.tests,
   bui.toolkit.renderer.tests;
 
 begin

@@ -192,11 +192,10 @@ menu bar.  `TPlatformCapabilities` makes these explicit.
 ----
  loop
    compute timeout = min(next timer, frame deadline)    (or infinite)
-   wait on: display connection fd, wake fd, reactor fds  (epoll / kqueue)
+   wait on: display connection fd, wake fd
    read and dispatch platform events  ->  sinks  ->  widgets
    run due timers
-   drain the InvokeLater queue
-   run ready UI fibres until none is ready
+   drain the InvokeLater queue         (runs of the fibre scheduler among it)
    for each window with a pending frame callback: run its frame
  until Quit
 ----
@@ -210,30 +209,58 @@ menu bar.  `TPlatformCapabilities` makes these explicit.
 
 === Fibres on the UI thread
 
-The loop registers its file descriptors with a Blaise reactor (epoll on
-Linux, kqueue on FreeBSD and macOS), so fibres spawned on the UI thread can
-perform non-blocking I/O using the stdlib's fibre-aware networking:
+`EnableFibers(App.Platform)` (`bui.toolkit.fibers`) lets the event loop run
+Blaise's fibres (`async.fibers`).  A fibre spawned from UI code runs on the
+UI thread, between the loop's events, so it may touch widgets directly.
+Where it would wait (`FiberSleep`, a socket read through `async.io`, a
+`TFiberEvent`, a `TChannel`) it gives the loop back instead of freezing the
+window, and carries on once what it waits for is ready:
 
 [source,pascal]
 ----
-RunInUiFiber(procedure
-  var
-    Body: string;
+SpawnFiber(procedure
   begin
     StatusLabel.Text := 'Loading…';
-    Body := FetchText('https://example.com/data.json');  { illustrative fibre-aware call:
-                                                           parks this fibre, not the loop }
+    Body := Client.Get(Url).Body;        { parks this fibre, not the loop }
     StatusLabel.Text := 'Loaded ' + IntToStr(Length(Body)) + ' bytes';
   end);
 ----
 
-The fibre runs on the UI thread, so it may touch widgets directly; while it
-is parked, the loop keeps dispatching events.  Exceptions escaping a UI fibre
-are routed to the application's unhandled-exception handler.
+This is the shape async/await gives UI code in other languages, without
+marking anything `async`: any routine, however deep, may wait.
 
-*To verify:* integrating the toolkit's loop with the `async.fibers`
-scheduler (the scheduler is driven by `RunScheduler` today) and with the
-macOS run loop.
+The loop drives the scheduler's host API (`FiberRunReady`,
+`FiberNextDeadline`, the ready and failed hooks) through the platform's own
+`InvokeLater` and timers:
+
+* a fibre made ready (spawned, or resumed by UI code) queues a run with
+  `InvokeLater`;
+* one timer is kept at the nearest sleeping fibre's deadline;
+* while fibres wait on sockets, a watcher thread waits in the reactor with
+  `TReactor.WaitPending`, which takes nothing, and queues a run when
+  something is ready; it waits for that run before it looks again.
+
+A run takes only the fibres ready when it starts, so a fibre that yields
+lets the window's events in before it goes on.  An exception escaping a
+fibre is raised from the loop as `EFiberFailed`, as an exception escaping
+an event handler is.  Long work that never waits still belongs on a thread
+(<<_background_work>>).
+
+*Decision:* drive the scheduler through `InvokeLater` and timers, with a
+watcher thread for the reactor.
+
+*Alternatives rejected:* adding the reactor's descriptor to every backend's
+wait.  Cocoa would need a `CFFileDescriptor` run-loop source, and Win32's
+`MsgWaitForMultipleObjects` cannot wait on the sockets `WSAPoll` watches;
+each backend would carry its own copy of the same logic.  Running the
+fibres on a pool of their own was rejected too: every fibre would need a
+hand-off to the UI thread to touch a widget, which loses most of the point.
+
+*Rationale:* `InvokeLater` and timers are already part of every backend's
+contract, so every backend runs fibres with no change, the headless
+backend included.  The watcher costs one thread, started the first time a
+fibre waits on a socket, and readiness is taken on the UI thread only, so the scheduler
+stays single-threaded.
 
 === Background work
 
@@ -270,8 +297,9 @@ the UI thread, so releasing it never waits.
   inside a UI fibre: it starts the dialog, parks the calling fibre, and
   resumes it with the result.  The event loop is never nested.
   Event handlers are not fibres by default, so a handler that wants this form
-  wraps its body in `RunInUiFiber`.  This form is *experimental* until the
-  fibre integration above is verified.
+  wraps its body in `SpawnFiber`.  This form is *experimental*, and not
+  built yet; the fibre integration it rests on is in place
+  (<<_fibres_on_the_ui_thread>>).
 
 === Unavoidable nested loops
 
