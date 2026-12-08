@@ -68,6 +68,9 @@ type
     constructor Create(const ATitle: string);
     function Content(): TVBox;
     function AddButton(const AText: string; AResult: TDialogResult; ADefault: Boolean = False): TButton;
+    { A button that runs AAction and leaves the dialog open ("Copy", "Help",
+      "Details"): it gives no result. }
+    function AddActionButton(const AText: string; AAction: TProc): TButton;
     procedure Done(AResult: TDialogResult);
     procedure ShowIn(AWindow: TWindow);
     property Title: string read FTitle;
@@ -399,6 +402,12 @@ begin
     FDefaultButton := Result;
     Result.StyleClass := 'default';
   end;
+end;
+
+function TDialog.AddActionButton(const AText: string; AAction: TProc): TButton;
+begin
+  Result := TButton.Create(FButtonRow, AText);
+  Result.Clicked.Connect(AAction);
 end;
 
 function TDialog.Accept(): Boolean;

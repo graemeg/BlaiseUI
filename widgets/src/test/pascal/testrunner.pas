@@ -26,6 +26,7 @@ uses
   bui.widgets.dragdrop.tests,
   bui.widgets.places.tests,
   bui.widgets.dialogs.tests,
+  bui.widgets.about.tests,
   bui.widgets.codeedit.tests,
   {$IFNDEF WINDOWS}
   bui.widgets.atspi.tests,   { AT-SPI is for Linux and the BSDs }

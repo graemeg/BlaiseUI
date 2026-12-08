@@ -419,6 +419,23 @@ ShowMessage(Self, 'Delete expense', 'Delete this expense?', [dbYes, dbNo],
   end);
 ----
 
+Every application's About box is the same dialog, `TAboutDialog` in
+`bui.widgets.about`.  Describe the application in a `TAboutInfo`, and the
+dialog lays it out and adds what it runs on: the BlaiseUI version, the
+system, the windowing backend and the renderer.  Its Copy System
+Information button puts those on the clipboard for a bug report.
+
+[source,pascal]
+----
+Info := AboutInfo('Expenses', '1.0');
+Info.Description := 'Keeps track of what you spend.';
+Info.Licence := 'Licensed under the Apache-2.0 licence.';
+Info.Website := 'https://example.org/expenses';
+ShowAboutDialog(Self, Info);
+----
+
+Anything else the box should say goes in its `Extra()` box.
+
 === Accessibility
 
 Every widget describes itself as a node in a *semantic tree*: its role
