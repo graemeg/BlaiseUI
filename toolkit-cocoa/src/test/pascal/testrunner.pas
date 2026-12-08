@@ -13,7 +13,8 @@ program TestRunner;
 uses
   blaise.testing,
   blaise.testing.runner.text,
-  bui.toolkit.nsaccessibility.tests;
+  bui.toolkit.nsaccessibility.tests,
+  bui.toolkit.metal.tests;
 
 begin
   Halt(RunAll());

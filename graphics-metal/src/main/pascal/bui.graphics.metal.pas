@@ -499,8 +499,19 @@ begin
     Blit := Send(CmdBuf, 'blitCommandEncoder');
     MsgVoidIdId(Blit, Sel('copyFromTexture:toTexture:'), ATexture, Dest);
     SendV(Blit, 'endEncoding');
-    SendV1(CmdBuf, 'presentDrawable:', Drawable);
-    SendV(CmdBuf, 'commit');
+    if MsgBool(ALayer, Sel('presentsWithTransaction')) then
+    begin
+      { The drawable joins the current Core Animation transaction: it is
+        presented once its copy is scheduled, not when the GPU gets to it. }
+      SendV(CmdBuf, 'commit');
+      SendV(CmdBuf, 'waitUntilScheduled');
+      SendV(Drawable, 'present');
+    end
+    else
+    begin
+      SendV1(CmdBuf, 'presentDrawable:', Drawable);
+      SendV(CmdBuf, 'commit');
+    end;
     Result := True;
   finally
     SendV(Pool, 'drain');

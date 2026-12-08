@@ -44,6 +44,8 @@ type
     FTexW, FTexH: Int32;
     FScale: Float32;
     FPresented: Int;
+    { Whether the layer presents with the transaction (a live resize). }
+    FLive: Boolean;
     procedure AttachLayer();
     procedure UpdateLayer(AWidth, AHeight: Int32);
   public
@@ -56,6 +58,8 @@ type
     function Presented(): Int;
     { The window texture: what the last frame put on screen. }
     function Snapshot(): TPixelBuffer;
+    { The CAMetalLayer frames are shown in (nil before the first). }
+    property Layer: Id read FLayer;
   end;
 
 { The process's Metal executor, created on first use; nil when Metal is
@@ -141,13 +145,24 @@ end;
 
 procedure TMetalWindowRenderer.AttachLayer();
 var
-  ViewLayer: Id;
+  ViewLayer, Actions, Null: Id;
   B: NSRect;
 begin
   FLayer := Send(Send(Cls('CAMetalLayer'), 'alloc'), 'init');
   SendV1(FLayer, 'setDevice:', FExecutor.Device);
   SendInt(FLayer, 'setPixelFormat:', 80);          { BGRA8Unorm }
   SendBool(FLayer, 'setFramebufferOnly:', False);  { a blit destination }
+  { While the window is resized, the last frame stays where it was until
+    the frame at the new size replaces it: the default gravity stretched
+    it across the new bounds, and Core Animation animated this sublayer's
+    bounds and position to the new size, so the whole window wiggled. }
+  SendV1(FLayer, 'setContentsGravity:', NSStr('topLeft'));
+  Actions := Send(Cls('NSMutableDictionary'), 'dictionary');
+  Null := Send(Cls('NSNull'), 'null');
+  MsgIdIdId(Actions, Sel('setObject:forKey:'), Null, NSStr('bounds'));
+  MsgIdIdId(Actions, Sel('setObject:forKey:'), Null, NSStr('position'));
+  MsgIdIdId(Actions, Sel('setObject:forKey:'), Null, NSStr('contents'));
+  SendV1(FLayer, 'setActions:', Actions);
   SendV(Cls('CATransaction'), 'begin');
   SendBool(Cls('CATransaction'), 'setDisableActions:', True);
   ViewLayer := Send(FView, 'layer');
@@ -176,6 +191,8 @@ begin
 end;
 
 procedure TMetalWindowRenderer.RenderFrame(AFrame: TGpuFrame; const ADamage: TRectI);
+var
+  Live: Boolean;
 begin
   if (AFrame.Width <= 0) or (AFrame.Height <= 0) then
     Exit;
@@ -193,6 +210,15 @@ begin
   end
   else if FWindow.ScaleFactor() <> FScale then
     UpdateLayer(FTexW, FTexH);
+  { During a live resize, the frame is shown in the same Core Animation
+    transaction as the window's new size (as the software renderer's
+    contents are), instead of a moment after it. }
+  Live := MsgBool(FView, Sel('inLiveResize'));
+  if Live <> FLive then
+  begin
+    FLive := Live;
+    SendBool(FLayer, 'setPresentsWithTransaction:', Live);
+  end;
   FExecutor.Render(AFrame, FTexture);
   if FExecutor.Present(FTexture, FLayer) then
     FPresented := FPresented + 1;
