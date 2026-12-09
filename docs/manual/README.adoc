@@ -1,0 +1,49 @@
+= The BlaiseUI Books
+:toc: left
+
+The user documentation for BlaiseUI, published as HTML, PDF and EPUB with
+every release.  The plan for all the Blaise, BlaiseUI and Hexagram books is
+Blaise's `docs/documentation-plan.adoc`; how to write and check a book is
+in Blaise's `docs/manual/README.adoc`.  The design documents directly under
+`docs/` are for people working on BlaiseUI.
+
+== The books
+
+[cols="2,3,1",options="header"]
+|===
+| Directory | Book | Status
+
+| `getting-started/`
+| _Getting Started with BlaiseUI_
+| Published
+
+| `tutorial/`
+| _BlaiseUI Tutorial: Pocket Ledger_.  Its steps, `examples/step01` to
+  `step09`, are modules of the build.
+| Published
+
+| `programming-guide/`
+| _The BlaiseUI Programming Guide_
+| Planned
+|===
+
+== Building
+
+[source,sh]
+----
+pasbuild docs          # target/docs/: html/<book>.html, and a PDF and EPUB of each
+pasbuild docs-check    # the books build cleanly and their examples build
+scripts/check-tutorial.py        # the tutorial's listings match its steps
+scripts/tutorial-screenshots.sh  # regenerate the tutorial's screenshots
+----
+
+The `docs` and `docs-check` plugins come from Blaise: install them as its
+`docs/manual/README.adoc` describes.
+
+A book links to another with `link:{book-<book>}[...]`, for example
+`link:{book-tutorial}[the tutorial]`.  Each book's header defines the
+attribute as the other book's source, so links work when browsing the
+repository; `pasbuild docs` points them at the published pages instead.
+
+The text is licensed under CC BY 4.0 and the examples as BlaiseUI's code
+is: see `LICENSE.adoc`.

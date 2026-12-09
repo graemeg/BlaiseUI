@@ -1,9 +1,13 @@
 = BlaiseUI Tutorial: Pocket Ledger
+:author: Graeme Geldenhuys
+:title-separator: |
 :toc: left
 :toclevels: 2
 :sectnums:
 :icons: font
 :source-highlighter: rouge
+// Links to the other books; pasbuild docs points them at the published pages.
+:book-getting-started: ../getting-started/book.adoc
 
 In this tutorial you build *Pocket Ledger*, a small personal expense
 tracker, one step at a time.  Each step adds a feature and introduces the
@@ -13,7 +17,7 @@ a custom-drawn chart, a dark theme and automated tests.
 
 image::images/step09.png[The finished Pocket Ledger, in the dark theme]
 
-Read link:getting-started.adoc[Getting Started] first: it covers setting up
+Read link:{book-getting-started}[Getting Started] first: it covers setting up
 the compiler and PasBuild, and the concepts this tutorial puts to work.
 
 Along the way the tutorial uses what Blaise's standard library already
@@ -23,7 +27,7 @@ code is mostly good Blaise code.
 
 == How the tutorial is organised
 
-Every step is a complete, buildable project under `examples/tutorial`:
+Every step is a complete, buildable project under `docs/manual/tutorial/examples`:
 `step01` is the first step, `step09` the finished application.  The steps
 are part of the repository's build, so they always compile against the
 current toolkit.
@@ -34,7 +38,7 @@ step's project.  To build and run a step:
 [source,sh]
 ----
 pasbuild compile -m tutorial-step01
-examples/tutorial/step01/target/pocket-ledger
+docs/manual/tutorial/examples/step01/target/pocket-ledger
 ----
 
 The listings below show the code that matters for each step, with `...`
@@ -70,7 +74,7 @@ Every toolkit application starts the same way: connect to the platform,
 create an application, open a window, and run the event loop.  This is the
 whole program, and it stays almost the same to the end:
 
-[source,pascal]
+[source,blaise]
 ----
 program PocketLedger;
 
@@ -105,7 +109,7 @@ Linux.  It returns `nil`, with a reason, when there is no display.
 The window is a class of its own, in the unit `ledger.mainwindow`.  It
 builds its contents in its constructor:
 
-[source,pascal]
+[source,blaise]
 ----
 type
   TLedgerWindow = class(TWindow)
@@ -167,12 +171,14 @@ builds the form in a method of its own.  The edit field comes from
 `bui.widgets.edit` and the combo box from `bui.widgets.menus`, so add both
 units to the `uses` clause:
 
-[source,pascal]
+[source,blaise]
 ----
 uses
   bui.core.geometry,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.widget, bui.toolkit.layouts,
   bui.widgets.basic, bui.widgets.edit, bui.widgets.menus;
+
+...
 
 type
   TLedgerWindow = class(TWindow)
@@ -188,7 +194,7 @@ type
 
 The constructor replaces step 1's hint label with the form:
 
-[source,pascal]
+[source,blaise]
 ----
   Heading := TLabel.Create(Root, 'Pocket Ledger');
   Heading.TextStyle := tsHeading1;
@@ -201,7 +207,7 @@ The constructor replaces step 1's hint label with the form:
 
 `BuildForm` lays out the grid:
 
-[source,pascal]
+[source,blaise]
 ----
 function TLedgerWindow.BuildForm(AParent: TWidget): TWidget;
 var
@@ -252,7 +258,7 @@ description field grows.
 
 The categories are a constant array for now:
 
-[source,pascal]
+[source,blaise]
 ----
 const
   CategoryCount = 5;
@@ -267,7 +273,7 @@ the fields by these names too.
 
 The button is drawn in the accent colour because of its style class:
 
-[source,pascal]
+[source,blaise]
 ----
   AddButton := TButton.Create(Form, 'Add Expense');
   AddButton.StyleClass := 'primary';
@@ -292,7 +298,7 @@ We could connect a procedure to the button's `Clicked` signal.  But adding
 an expense should also work from the keyboard, and later from a menu.  A
 *command* is one action shared by all of them:
 
-[source,pascal]
+[source,blaise]
 ----
   { A command is an action the user can trigger from a button, a menu or
     a shortcut.  AddCommand makes its shortcut work anywhere in the
@@ -311,7 +317,7 @@ desktop-menu convention; the toolkit leaves it out when it shows the text.
 this window whenever the command runs.  The button now gets its text, its
 enabled state and its action from the command:
 
-[source,pascal]
+[source,blaise]
 ----
   { The button takes its text, enabled state and action from the command. }
   AddButton := TButton.Create(Form, '');
@@ -327,7 +333,7 @@ Hover over the button for a moment to see its tooltip.
 
 `AddExpense` checks the input before it accepts it:
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TLedgerWindow.AddExpense();
 var
@@ -354,7 +360,7 @@ end;
 `ShowError` puts the message in a label under the form and moves the focus
 to the field that needs fixing.  The label uses the theme's error colour:
 
-[source,pascal]
+[source,blaise]
 ----
   FError := TLabel.Create(AParent, '');
   FError.ColorRole := crError;
@@ -372,7 +378,7 @@ the amount at that currency's minor unit: pence for pounds, none for yen.
 
 `ParseAmount` turns the text in the amount field into a `TMoney`:
 
-[source,pascal]
+[source,blaise]
 ----
 function ParseAmount(const AText, ACurrency: string; out AAmount: TMoney): Boolean;
 begin
@@ -396,7 +402,7 @@ currency has is rounded, half to even ("banker's rounding"): 1.005 becomes
 
 The currency is a constant for now, and moves into the ledger in step 4:
 
-[source,pascal]
+[source,blaise]
 ----
   { The ISO-4217 code of the currency amounts are in.  Change it to your
     own: 'EUR', 'USD', 'ZAR', 'JPY'... }
@@ -409,7 +415,7 @@ For now each expense is added as a line of text to a list view.  Views
 show data from a *model*; `TStringListModel` is a ready-made model holding
 a list of strings:
 
-[source,pascal]
+[source,blaise]
 ----
   { For now, list each expense as a line of text. }
   FEntries := TStringListModel.Create();
@@ -438,7 +444,7 @@ save them, we need the data itself, kept apart from the user interface.
 The new unit `ledger.data` knows nothing about widgets.  An expense is a
 record, and the ledger is a class that holds them:
 
-[source,pascal]
+[source,blaise]
 ----
 type
   { One expense.  The amount is a TMoney: an exact decimal amount in a
@@ -471,7 +477,7 @@ type
 The ledger has a signal of its own, `Changed`.  Every method that changes
 the ledger ends by firing it:
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TLedger.Add(const AExpense: TExpense);
 begin
@@ -484,7 +490,7 @@ The ledger keeps its expenses in a `TList<TExpense>`, Blaise's generic
 list, and knows its currency.  Totals add `TMoney` values with the ordinary
 `+` operator, starting from zero in the ledger's currency:
 
-[source,pascal]
+[source,blaise]
 ----
 function TLedger.Total(): TMoney;
 var
@@ -505,7 +511,7 @@ The categories, `DefaultCurrency` and `ParseAmount` move here too.
 
 The window creates the ledger and listens to it:
 
-[source,pascal]
+[source,blaise]
 ----
   { The window listens to the ledger: whatever changes it, the window
     hears about it through the Changed signal and updates itself. }
@@ -515,7 +521,7 @@ The window creates the ledger and listens to it:
 
 Now `AddExpense` changes only the data:
 
-[source,pascal]
+[source,blaise]
 ----
   { Only change the data; LedgerChanged updates the screen. }
   FLedger.Add(Expense(Trim(FDescription.Text), FCategory.SelectedText(), Amount));
@@ -525,7 +531,7 @@ and `LedgerChanged` brings the screen up to date: the list, and a new
 status bar showing the count and the total.  `AmountString` gives an
 amount alone ("64.20"); `ToString` adds the currency ("178.40 GBP"):
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TLedgerWindow.LedgerChanged();
 var
@@ -560,7 +566,7 @@ A table view, like the list, gets its data from a model.  Instead of
 copying the ledger into a ready-made model, we write a small model that
 reads the ledger directly.  It implements `ITableModel`:
 
-[source,pascal]
+[source,blaise]
 ----
 type
   TLedgerTableModel = class(ITableModel)
@@ -582,7 +588,7 @@ In Blaise a class implements an interface by naming it as its ancestor;
 there are no GUIDs.  The methods answer the view's questions straight from
 the ledger:
 
-[source,pascal]
+[source,blaise]
 ----
 function TLedgerTableModel.Cell(ARow, AColumn: Int): string;
 var
@@ -601,7 +607,7 @@ end;
 The view only asks for the rows it shows, so the model stays fast however
 long the ledger gets.  When the ledger changes, the model tells the view:
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TLedgerTableModel.LedgerChanged();
 var
@@ -617,7 +623,7 @@ end;
 
 The window replaces the list with the table:
 
-[source,pascal]
+[source,blaise]
 ----
   { The view asks the model for rows and cells; the model reads them
     from the ledger.  Clicking a column header sorts by that column. }
@@ -649,7 +655,7 @@ creating more of them.
 The heading goes; the window's title says what it is.  The root box now
 holds the menu bar, the toolbar, the padded content and the status bar:
 
-[source,pascal]
+[source,blaise]
 ----
   Root := TVBox.Create(nil);
   BuildMenus(Root);
@@ -665,7 +671,7 @@ holds the menu bar, the toolbar, the padded content and the status bar:
 
 A small helper creates a command, connects it and registers its shortcut:
 
-[source,pascal]
+[source,blaise]
 ----
 function TLedgerWindow.NewCommand(const AText: string; const AShortcut: TShortcut;
   AHandler: TNotifyMethod): TCommand;
@@ -679,7 +685,7 @@ end;
 and `BuildMenus` creates the commands, then the menus and the toolbar
 from them:
 
-[source,pascal]
+[source,blaise]
 ----
   NewCmd := NewCommand('&New', TShortcut.Char('n'), @NewLedger);
   QuitCmd := NewCommand('&Quit', TShortcut.Char('q'), @Close);
@@ -716,7 +722,7 @@ text field, and delete an expense instead of a character.
 *Delete Expense* only makes sense when an expense is selected.  The window
 listens to the table's selection and enables the command to match:
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TLedgerWindow.SelectionChanged();
 begin
@@ -730,7 +736,7 @@ updating separately.
 Deleting has one subtlety: the table may be sorted, so the row the user
 sees isn't necessarily the ledger's row.  `ModelRow` translates:
 
-[source,pascal]
+[source,blaise]
 ----
   { The view may be sorted: map its row back to the ledger's order. }
   FLedger.Delete(FTable.ModelRow(FTable.CurrentRow()));
@@ -749,7 +755,7 @@ closes.  This step asks before deleting, and saves and opens ledger files.
 answer: you give it a procedure, and the dialog calls it when the user
 answers.
 
-[source,pascal]
+[source,blaise]
 ----
   { The dialog does not block: the procedure runs when it is answered. }
   ShowMessage(Self, 'Delete expense', 'Delete "' + E.Description + '" ('
@@ -785,7 +791,7 @@ written*.  A `TFileOutputStream` writes bytes to a file; a `TStreamWriter`
 wraps any output stream and writes lines of text to it.  The same writer
 could write to memory or a network connection instead:
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TLedger.SaveToFile(const APath: string);
 var
@@ -819,7 +825,7 @@ reported as an `EStreamError` instead of silently losing the file.
 
 Loading mirrors saving, with a `TStreamReader` over a `TFileInputStream`:
 
-[source,pascal]
+[source,blaise]
 ----
   Reader := TStreamReader.Create(TFileInputStream.Create(APath));
   try
@@ -843,7 +849,7 @@ A new `Modified` property says whether there are unsaved changes.
 The File menu gains *Open*, *Save* and *Save As*.  The file dialog works
 like the message dialog, calling a procedure with the chosen path:
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TLedgerWindow.SaveLedgerAs();
 begin
@@ -865,7 +871,7 @@ The window's title shows the file's name, with an asterisk while there are
 unsaved changes, as most editors do.  `LedgerChanged` sets it, since every
 change to the ledger (including saving) passes through there:
 
-[source,pascal]
+[source,blaise]
 ----
   Name := 'Untitled';
   if FFileName <> '' then
@@ -889,7 +895,7 @@ widgets need three methods:
 
 === The class
 
-[source,pascal]
+[source,blaise]
 ----
 type
   TCategoryChart = class(TWidget)
@@ -908,7 +914,7 @@ The chart repaints when the ledger changes.  This time we connect a
 closure rather than a method, with `[Weak Self]` so the connection doesn't
 keep the chart alive:
 
-[source,pascal]
+[source,blaise]
 ----
   FLedger.Changed.Connect(procedure [Weak Self] ()
     begin
@@ -922,7 +928,7 @@ repainting on the next frame, so several changes in a row cost one paint.
 
 === Size
 
-[source,pascal]
+[source,blaise]
 ----
 function TCategoryChart.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
 begin
@@ -937,7 +943,7 @@ end;
 top-left corner.  Colours come from the theme by role, except the bars,
 which have a colour per category:
 
-[source,pascal]
+[source,blaise]
 ----
   BarLeft := 12 + LabelWidth;
   BarSpace := Bounds.Width - BarLeft - 12;
@@ -974,7 +980,7 @@ scale, and the renderer anti-aliases the rounded corners.
 
 A screen reader can't see bars, so the chart says what they show:
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TCategoryChart.Describe(ANode: TSemanticNode);
 var
@@ -1003,7 +1009,7 @@ Transport 23.40..." and a test can check the same text.
 The table and the chart share a horizontal box.  The table stretches; the
 chart keeps the width it asked for:
 
-[source,pascal]
+[source,blaise]
 ----
   { The table takes the spare width; the chart keeps the width it asks for. }
   Panes := THBox.Create(Content);
@@ -1023,7 +1029,7 @@ works and keeps working.
 Because every widget, including our chart, takes its colours from the
 theme by role, switching the theme is all it takes:
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TLedgerWindow.ToggleDark();
 begin
@@ -1052,7 +1058,7 @@ and `src/test/pascal` holds the tests.  There are two kinds.
 
 *Unit tests* check the data on its own, with no window at all:
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TLedgerDataTests.TestParseAmount;
 var
@@ -1082,7 +1088,7 @@ end;
 with a `TTestDriver` the way a user would: by focusing fields, typing and
 pressing keys.  A helper adds an expense through the form:
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TLedgerWindowTests.AddExpense(D: TTestDriver; const ADescription: string;
   ACategoryDowns: Int; const AAmount: string);
@@ -1105,7 +1111,7 @@ The driver finds controls by role and accessible name, the names we gave
 the fields in step 2.  A test then checks the result, partly through the
 same semantic tree a screen reader would use:
 
-[source,pascal]
+[source,blaise]
 ----
 procedure TLedgerWindowTests.TestDeleteAsksFirst;
 var
@@ -1129,7 +1135,7 @@ end;
 The last test fills the ledger and compares a screenshot of the window
 with a *golden image* stored with the tests:
 
-[source,pascal]
+[source,blaise]
 ----
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'pocket-ledger', Msg);
   AssertTrue(Msg, Ok);

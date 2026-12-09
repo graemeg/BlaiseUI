@@ -3,8 +3,8 @@
 # Copyright (c) 2026 Graeme Geldenhuys
 # SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 #
-# Check that every Pascal listing in docs/guide/tutorial.adoc is real code:
-# each listing under "== Step N" must appear in examples/tutorial/stepNN,
+# Check that every Pascal listing in docs/manual/tutorial/book.adoc is real code:
+# each listing under "== Step N" must appear in docs/manual/tutorial/examples/stepNN,
 # in one source file, line for line.  A line holding just "..." in a
 # listing stands for left-out code: the parts around it are checked on
 # their own.  Usage: scripts/check-tutorial.py
@@ -14,11 +14,11 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-doc = open(os.path.join(ROOT, 'docs/guide/tutorial.adoc')).read().splitlines()
+doc = open(os.path.join(ROOT, 'docs/manual/tutorial/book.adoc')).read().splitlines()
 
 
 def sources(step):
-    d = os.path.join(ROOT, 'examples/tutorial/step%02d' % step)
+    d = os.path.join(ROOT, 'docs/manual/tutorial/examples/step%02d' % step)
     files = glob.glob(d + '/src/**/*.pas', recursive=True)
     return [(f, [l.rstrip() for l in open(f).read().splitlines()]) for f in files]
 
@@ -40,7 +40,7 @@ while i < len(doc):
     m = re.match(r'^== Step (\d+)', doc[i])
     if m:
         step = int(m.group(1))
-    if doc[i].startswith('[source,pascal]') and doc[i + 1] == '----':
+    if doc[i].startswith(('[source,blaise]', '[source,pascal]')) and doc[i + 1] == '----':
         j = i + 2
         block = []
         while doc[j] != '----':
@@ -54,7 +54,7 @@ while i < len(doc):
                         checked += 1
                         if not found(chunk, sources(step)):
                             failures += 1
-                            print('step %d, listing at line %d: not found in examples/tutorial/step%02d'
+                            print('step %d, listing at line %d: not found in docs/manual/tutorial/examples/step%02d'
                                   % (step, i + 1, step))
                             print('  first line: ' + chunk[0])
                     chunk = []

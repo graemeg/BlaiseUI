@@ -1,13 +1,17 @@
 = Getting Started with BlaiseUI
+:author: Graeme Geldenhuys
+:title-separator: |
 :toc: left
 :toclevels: 2
 :sectnums:
 :icons: font
 :source-highlighter: rouge
+// Links to the other books; pasbuild docs points them at the published pages.
+:book-tutorial: ../tutorial/book.adoc
 
 This guide gets you from a fresh checkout to a running application, and
 explains the ideas you need to write your own.  When you have read it,
-work through the link:tutorial.adoc[Pocket Ledger tutorial], which builds
+work through the link:{book-tutorial}[Pocket Ledger tutorial], which builds
 a complete application one step at a time.
 
 == What BlaiseUI is
@@ -95,8 +99,8 @@ examples/greeter/target/greeter
 | `examples/media-player`
 | A video view and a timeline, playing a clip the program draws itself.
 
-| `examples/tutorial/step01` to `step09`
-| Pocket Ledger, the application built in the link:tutorial.adoc[tutorial].
+| `docs/manual/tutorial/examples/step01` to `step09`
+| Pocket Ledger, the application built in the link:{book-tutorial}[tutorial].
 |===
 
 On Linux and FreeBSD the toolkit uses Wayland when `WAYLAND_DISPLAY` is
@@ -268,7 +272,7 @@ A `TApplication` owns the event loop, and a `TWindow` is one top-level
 window.  The usual pattern is to subclass `TWindow`, build the window's
 contents in its constructor, then show it and run:
 
-[source,pascal]
+[source,blaise]
 ----
 App := TApplication.Create(Platform);
 Window := TLedgerWindow.Create(App);
@@ -284,7 +288,7 @@ Everything inside a window is a *widget*, and widgets form a tree.  You
 pass the parent when you create a widget, and the parent owns it from
 then on:
 
-[source,pascal]
+[source,blaise]
 ----
 Root := TVBox.Create(nil);
 Heading := TLabel.Create(Root, 'Pocket Ledger');
@@ -324,7 +328,7 @@ Containers decide how:
 
 Each widget's `Layout` record tells its parent how to treat it:
 
-[source,pascal]
+[source,blaise]
 ----
 FTable.Layout.Stretch := 1;          { take a share of the spare space }
 Heading.Layout.HAlign := alStart;    { left-align instead of stretching }
@@ -338,7 +342,7 @@ Widgets report what happens through *signals*: `TButton.Clicked`,
 `TEdit.TextChanged`, `TComboBox.SelectionChanged` and so on.  You connect
 a method or a closure:
 
-[source,pascal]
+[source,blaise]
 ----
 Button.Clicked.ConnectMethod(Self, @SaveLedger);
 Edit.TextChanged.Connect(procedure [Weak Self] (AText: string)
@@ -391,7 +395,7 @@ Widgets take their colours, sizes and fonts from the current theme
 `crTextSecondary`, `crAccent`, `crError`, `crSurface` and so on.  The theme
 has light and dark variants, so code that uses roles works in both:
 
-[source,pascal]
+[source,blaise]
 ----
 CurrentTheme().Dark := True;
 Window.InvalidateAll();
@@ -409,7 +413,7 @@ every platform, and they never start a second event loop.
 So a dialog doesn't "return" a result.  You pass a procedure, and the
 dialog calls it when the user answers:
 
-[source,pascal]
+[source,blaise]
 ----
 ShowMessage(Self, 'Delete expense', 'Delete this expense?', [dbYes, dbNo],
   procedure [Weak Self] (AResult: TDialogResult)
@@ -425,7 +429,7 @@ dialog lays it out and adds what it runs on: the BlaiseUI version, the
 system, the windowing backend and the renderer.  Its Copy System
 Information button puts those on the clipboard for a bug report.
 
-[source,pascal]
+[source,blaise]
 ----
 Info := AboutInfo('Expenses', '1.0');
 Info.Description := 'Keeps track of what you spend.';
@@ -457,7 +461,7 @@ drives them the way a user would: it finds controls in the semantic tree
 by role and name, clicks, types and presses keys.  It can also compare a
 screenshot with a golden image:
 
-[source,pascal]
+[source,blaise]
 ----
 D.Focus(srTextField, 'Amount');
 D.TypeText('12.50');
@@ -504,13 +508,13 @@ application uses most:
 | Work that waits (network, files) without freezing the window.
 |===
 
-The link:tutorial.adoc[tutorial] uses `TMoney` for its amounts and streams
+The link:{book-tutorial}[tutorial] uses `TMoney` for its amounts and streams
 for its files.
 
 == Where to go next
 
-* The link:tutorial.adoc[Pocket Ledger tutorial] builds a complete
+* The link:{book-tutorial}[Pocket Ledger tutorial] builds a complete
   application, introducing these ideas one at a time.
-* link:../design-overview.adoc[Design Overview] and the documents it links
+* https://github.com/graemeg/BlaiseUI/blob/master/docs/design-overview.adoc[Design Overview] and the documents it links
   explain the design decisions in depth.
 * The widget tests in `widgets/src/test/pascal` show every widget in use.

@@ -8,9 +8,9 @@
   </build>
 
   <moduleDependencies>
-    <module>../../../widgets</module>
-    <module>../../../platform-default</module>
-    <module>../../../toolkit-cocoa</module>
+    <module>../../../../../widgets</module>
+    <module>../../../../../platform-default</module>
+    <module>../../../../../toolkit-cocoa</module>
   </moduleDependencies>
 
   <test>

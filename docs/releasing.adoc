@@ -17,10 +17,13 @@ applications can depend on it with no checkout.
   `scripts/check-metal-goldens.sh` pass (the GPU renderer's goldens).
 . The examples run by hand on macOS, Linux (X11 and Wayland) and Windows.
 . `README.adoc` ("Platforms", "Known limitations") and
-  `docs/guide/getting-started.adoc` describe this release.
+  `docs/manual/getting-started/book.adoc` describe this release.
 . The version in the example `project.xml` in
-  `docs/guide/getting-started.adoc` ("Using the toolkit in your own
+  `docs/manual/getting-started/book.adoc` ("Using the toolkit in your own
   project") is the version being released.
+. `pasbuild docs-check` passes: the books build cleanly and their
+  examples build (the plugins come from Blaise; see Blaise's
+  `docs/manual/README.adoc`).
 . The publish rehearsal below succeeds.
 
 === Rehearsing the publish
@@ -78,22 +81,20 @@ The library modules are every module whose `project.xml` says
 them in dependency order.  Each must state its own `<author>` and
 `<license>`: modules do not inherit them from the root `project.xml`,
 and the manifest would otherwise say `Unknown` and `Proprietary`.
-. Build EPUB copies of the two guides from the tagged sources, with
-  `asciidoctor-epub3` (a Ruby gem; install it, and `rouge` for syntax
-  highlighting, with Homebrew's Ruby: `gem install asciidoctor-epub3
-  rouge`):
+. Build the books from the tagged sources:
 +
 [source,sh]
 ----
-cd docs/guide
-asciidoctor-epub3 -a revnumber=<version> -a rouge-style=github -a author="Graeme Geldenhuys" -a title-separator=' |' -o blaiseui-<version>-getting-started.epub getting-started.adoc
-asciidoctor-epub3 -a revnumber=<version> -a rouge-style=github -a author="Graeme Geldenhuys" -a title-separator=' |' -o blaiseui-<version>-tutorial.epub tutorial.adoc
+pasbuild docs
 ----
 +
-They are release downloads only; `*.epub` is not committed.
+This writes `target/docs/blaiseui-<version>-<book>.pdf` and `.epub` for
+each book under `docs/manual/`, and `target/docs/html/<book>.html`.  They
+are release downloads only, and are not committed.
 . Create the GitHub release for the tag, with release notes (what is new,
   supported platforms, known limitations), and attach the source
-  archives, the EPUBs and a `SHA256SUMS` file covering them all.
+  archives, the books' PDFs and EPUBs, and a `SHA256SUMS` file covering
+  them all.
 
 == Publishing to the PasBuild registry
 

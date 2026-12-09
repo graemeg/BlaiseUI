@@ -107,9 +107,9 @@ gaps in detail.
 
 == Getting started
 
-Read link:docs/guide/getting-started.adoc[Getting Started], then build an
+Read link:docs/manual/getting-started/book.adoc[Getting Started], then build an
 application step by step in the
-link:docs/guide/tutorial.adoc[Pocket Ledger tutorial].  The design is in
+link:docs/manual/tutorial/book.adoc[Pocket Ledger tutorial].  The design is in
 link:docs/README.adoc[the design documents].
 
 == Building

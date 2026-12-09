@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project>
-  <name>tutorial-step08</name>
+  <name>tutorial-step01</name>
 
   <build>
     <mainSource>PocketLedger.pas</mainSource>
@@ -8,8 +8,8 @@
   </build>
 
   <moduleDependencies>
-    <module>../../../widgets</module>
-    <module>../../../platform-default</module>
-    <module>../../../toolkit-cocoa</module>
+    <module>../../../../../widgets</module>
+    <module>../../../../../platform-default</module>
+    <module>../../../../../toolkit-cocoa</module>
   </moduleDependencies>
 </project>

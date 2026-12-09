@@ -143,9 +143,9 @@ How it works and what it has verified: `docs/arm64-emulation.adoc`.
 
 == check-tutorial.py
 
-Checks that every Pascal listing in `docs/guide/tutorial.adoc` is real
+Checks that every Pascal listing in `docs/manual/tutorial/book.adoc` is real
 code: a listing under "Step N" must appear, line for line, in one of the
-source files of `examples/tutorial/stepNN`.  A line holding just `...`
+source files of `docs/manual/tutorial/examples/stepNN`.  A line holding just `...`
 marks left-out code.  Run it after changing a step's code or the tutorial,
 so the two never drift apart.
 
@@ -156,7 +156,7 @@ scripts/check-tutorial.py
 
 == tutorial-screenshots.sh
 
-Regenerates `docs/guide/images/stepNN.png`.  For each step it compiles
+Regenerates `docs/manual/tutorial/images/stepNN.png`.  For each step it compiles
 `tutorial-screenshots/Shot.pas` against that step's units, opens the
 step's window on the headless backend, fills it in through the test
 driver, and saves a PNG.  Run it when a toolkit change alters how the
