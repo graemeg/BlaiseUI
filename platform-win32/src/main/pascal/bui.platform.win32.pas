@@ -73,6 +73,10 @@ type
     { weak: the sink (the toolkit window) owns this window }
     [Weak] FSink: IPlatformWindowSink;
     FHwnd: Pointer;
+    { The frame as it was when the window closed: a closed window answers
+      Position and State from these, as its HWND is gone. }
+    FClosedPosition: TPointF;
+    FClosedState: TWindowState;
     { The window disabled while this one is modal over it; enabled again as
       this one closes. }
     FModalParent: Pointer;
@@ -1110,6 +1114,8 @@ function TWin32Window.Position(): TPointF;
 var
   R: TWinRect;
 begin
+  if FHwnd = nil then
+    Exit(FClosedPosition);
   if GetWindowRect(FHwnd, R) = 0 then
     Exit(PointF(0, 0));
   Result := PointF(R.Left / FScale, R.Top / FScale);
@@ -1117,7 +1123,9 @@ end;
 
 function TWin32Window.State(): TWindowState;
 begin
-  if IsIconic(FHwnd) <> 0 then
+  if FHwnd = nil then
+    Result := FClosedState
+  else if IsIconic(FHwnd) <> 0 then
     Result := wsMinimised
   else if IsZoomed(FHwnd) <> 0 then
     Result := wsMaximised
@@ -1237,8 +1245,13 @@ end;
 procedure TWin32Window.Close();
 begin
   ReleaseModalParent();
-  if FHwnd <> nil then
-    DestroyWindow(FHwnd);
+  if FHwnd = nil then
+    Exit;
+  { Kept for Position and State, which a closed toolkit window's handlers
+    ask (to save the frame) after the HWND is destroyed. }
+  FClosedPosition := Position();
+  FClosedState := State();
+  DestroyWindow(FHwnd);
 end;
 
 function TWin32Window.RunFrame(): Boolean;

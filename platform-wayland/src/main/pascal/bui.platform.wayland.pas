@@ -418,7 +418,7 @@ end;
 
 procedure TWaylandWindow.Show();
 begin
-  if FVisible then
+  if FVisible or FClosed then
     Exit;
   FVisible := True;
   { The first commit, without a buffer, asks for the initial configure. }
@@ -428,6 +428,8 @@ end;
 
 procedure TWaylandWindow.Hide();
 begin
+  if FClosed then
+    Exit;
   FVisible := False;
   FPlatform.FConn.Send(FSurface, 1, NoArgs().Obj(nil).I(0).I(0));
   FPlatform.FConn.Send(FSurface, 6, NoArgs());
@@ -441,6 +443,8 @@ end;
 procedure TWaylandWindow.SetTitle(const ATitle: string);
 begin
   FTitle := ATitle;
+  if FClosed then
+    Exit;
   FPlatform.FConn.Send(FToplevel, 2, NoArgs().S(ATitle));
 end;
 
@@ -480,6 +484,8 @@ end;
 
 procedure TWaylandWindow.SetState(AState: TWindowState);
 begin
+  if FClosed then
+    Exit;
   case AState of
     wsMinimised: FPlatform.FConn.Send(FToplevel, 13, NoArgs());
     wsMaximised: FPlatform.FConn.Send(FToplevel, 9, NoArgs());
@@ -494,6 +500,8 @@ end;
 
 procedure TWaylandWindow.SetMinMaxSize(const AMin, AMax: TSizeF);
 begin
+  if FClosed then
+    Exit;
   FPlatform.FConn.Send(FToplevel, 8, NoArgs().I(RoundHalfUp(AMin.Width)).I(RoundHalfUp(AMin.Height)));
   if (AMax.Width > 0) and (AMax.Height > 0) and (AMax.Width < 100000) then
     FPlatform.FConn.Send(FToplevel, 7, NoArgs().I(RoundHalfUp(AMax.Width)).I(RoundHalfUp(AMax.Height)));
@@ -608,7 +616,7 @@ procedure TWaylandWindow.SetCursor(ACursor: IPlatformCursor);
 var
   Shape: UInt32;
 begin
-  if (FPlatform.FCursorDevice = nil) or (ACursor = nil) then
+  if FClosed or (FPlatform.FCursorDevice = nil) or (ACursor = nil) then
     Exit;
   case ACursor.Shape() of
     csText: Shape := 9;
@@ -631,7 +639,7 @@ end;
 
 procedure TWaylandWindow.BeginMove();
 begin
-  if FPlatform.FSeat <> nil then
+  if not FClosed and (FPlatform.FSeat <> nil) then
     FPlatform.FConn.Send(FToplevel, 5, NoArgs().Obj(FPlatform.FSeat).U(FPlatform.FPointerSerial));
 end;
 
@@ -639,7 +647,7 @@ procedure TWaylandWindow.BeginResize(AEdge: TWindowEdge);
 const
   Edges: array[TWindowEdge] of UInt32 = (4, 1, 8, 2, 5, 9, 6, 10);
 begin
-  if FPlatform.FSeat <> nil then
+  if not FClosed and (FPlatform.FSeat <> nil) then
     FPlatform.FConn.Send(FToplevel, 6, NoArgs().Obj(FPlatform.FSeat).U(FPlatform.FPointerSerial)
       .U(Edges[AEdge]));
 end;
@@ -670,11 +678,30 @@ begin
   FClosed := True;
   FVisible := False;
   C := FPlatform.FConn;
+  { Events the compositor sent before it saw the destroys are ignored: a
+    configure answered with ack_configure on a destroyed xdg_surface is a
+    protocol error, which costs the connection. }
   if FDecoration <> nil then
+  begin
     C.Send(FDecoration, 0, NoArgs());
+    C.Forget(FDecoration);
+  end;
   C.Send(FToplevel, 0, NoArgs());
+  C.Forget(FToplevel);
   C.Send(FXdgSurface, 0, NoArgs());
+  C.Forget(FXdgSurface);
   C.Send(FSurface, 0, NoArgs());
+  C.Forget(FSurface);
+  { Input still on its way to it finds no window. }
+  if FPlatform.FWindows.IndexOf(Self) >= 0 then
+    FPlatform.FWindows.Delete(FPlatform.FWindows.IndexOf(Self));
+  if FPlatform.FPointerFocus = Self then
+    FPlatform.FPointerFocus := nil;
+  if FPlatform.FKeyboardFocus = Self then
+  begin
+    FPlatform.FKeyboardFocus := nil;
+    FPlatform.ApplyTextInputState();
+  end;
   for I := 0 to FBuffers.Count - 1 do
   begin
     C.Send(FBuffers[I].Buffer, 0, NoArgs());
@@ -1313,6 +1340,7 @@ var
   Timeout: Int32;
   I: Int;
   AnyFrame: Boolean;
+  Ws: TList<TWaylandWindow>;
 begin
   FConn.Flush();
   AnyFrame := False;
@@ -1351,8 +1379,11 @@ begin
   end;
   FTimers.RunDue(NowNs());
   FInvoke.Drain();
-  for I := 0 to FWindows.Count - 1 do
-    FWindows[I].RunFrame();
+  { A copy: a window closed while painting leaves the list. }
+  Ws := TList<TWaylandWindow>.Create();
+  Ws.AddRange(FWindows);
+  for I := 0 to Ws.Count - 1 do
+    Ws[I].RunFrame();
   FConn.Flush();
   if FConn.Error <> '' then
     raise EWaylandError.Create(FConn.Error);

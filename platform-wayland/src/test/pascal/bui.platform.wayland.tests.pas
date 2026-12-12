@@ -50,6 +50,13 @@ type
     procedure TestWindowConfiguresAndPresents;
     procedure TestFrameCallbacksPaceAnimation;
     procedure TestTwoWindowsAndClose;
+    { A configure the compositor sent before it saw a window close is
+      ignored: answering it acknowledged on a destroyed xdg_surface, a
+      protocol error that cost the connection. }
+    procedure TestConfigureAfterCloseIsIgnored;
+    { A closed window's setters send nothing: each would be a request on
+      a destroyed object. }
+    procedure TestClosedWindowSendsNothing;
     procedure TestKeymapLoadedThroughXkb;
   end;
 
@@ -180,6 +187,63 @@ begin
   StepUntil(P, () -> B.PresentCount > 1, 100);
   AssertEquals('closing one window leaves the other working', '', P.Connection().Error);
   AssertTrue(B.PresentCount > 1);
+end;
+
+procedure TWaylandTests.TestConfigureAfterCloseIsIgnored;
+var
+  P: TWaylandPlatform;
+  A, B: TWaylandWindow;
+  SA, SB: TSolidSink;
+begin
+  if not Available() then Exit;
+  P := CreateWaylandPlatform();
+  B := NewWindow(P, 'staying', SB);
+  B.Show();
+  StepUntil(P, () -> B.PresentCount > 0, 100);
+  { A new window's first commit is answered with a configure; it is on
+    the socket, not yet read, when the window closes. }
+  A := NewWindow(P, 'closing', SA);
+  A.Show();
+  P.Connection().Flush();
+  Sleep(300);
+  A.Close();
+  B.RequestFrame();
+  StepUntil(P, () -> B.PresentCount > 1, 100);
+  { Everything sent has been answered, a protocol error included. }
+  P.Connection().Roundtrip();
+  AssertEquals('no protocol error', '', P.Connection().Error);
+  AssertTrue('the other window still presents', B.PresentCount > 1);
+end;
+
+procedure TWaylandTests.TestClosedWindowSendsNothing;
+var
+  P: TWaylandPlatform;
+  A, B: TWaylandWindow;
+  SA, SB: TSolidSink;
+begin
+  if not Available() then Exit;
+  P := CreateWaylandPlatform();
+  A := NewWindow(P, 'closing', SA);
+  B := NewWindow(P, 'staying', SB);
+  A.Show();
+  B.Show();
+  StepUntil(P, () -> (A.PresentCount > 0) and (B.PresentCount > 0), 100);
+  A.Close();
+  A.SetTitle('after close');
+  A.SetState(wsMaximised);
+  A.SetMinMaxSize(SizeF(100, 100), SizeF(800, 600));
+  A.SetCursor(P.CreateCursor(csText));
+  A.Hide();
+  A.Show();
+  A.BeginMove();
+  A.BeginResize(weBottomRight);
+  A.RequestFrame();
+  B.RequestFrame();
+  StepUntil(P, () -> B.PresentCount > 1, 100);
+  { Everything sent has been answered, a protocol error included. }
+  P.Connection().Roundtrip();
+  AssertEquals('no protocol error', '', P.Connection().Error);
+  AssertTrue('the other window still presents', B.PresentCount > 1);
 end;
 
 procedure TWaylandTests.TestKeymapLoadedThroughXkb;

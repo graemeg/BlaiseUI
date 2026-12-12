@@ -85,6 +85,10 @@ type
     FTitle: string;
     FVisible: Boolean;
     FClosed: Boolean;
+    { The frame as it was when the window closed: a closed window answers
+      Position and State from these, as the server no longer knows it. }
+    FClosedPosition: TPointF;
+    FClosedState: TWindowState;
     FMapped: Boolean;
     FFrameRequested: Boolean;
     FLastFrameNs: Int64;
@@ -470,6 +474,8 @@ var
   X, Y: Int32;
   Extents: TCardinals;
 begin
+  if FClosed then
+    Exit(FClosedPosition);
   R := TX11Request.Create(X_TranslateCoordinates, 0);
   R.L(FId);
   R.L(FPlatform.FConn.Root);
@@ -496,6 +502,8 @@ var
   A, Vert, Horz, Full, Hidden: UInt32;
   HasVert, HasHorz: Boolean;
 begin
+  if FClosed then
+    Exit(FClosedState);
   Result := wsNormal;
   Atoms := CardinalProperty('_NET_WM_STATE');
   if Length(Atoms) = 0 then
@@ -732,6 +740,10 @@ var
 begin
   if FClosed then
     Exit;
+  { Kept for Position and State, which a closed toolkit window's handlers
+    ask (to save the frame) after the server has forgotten it. }
+  FClosedPosition := Position();
+  FClosedState := State();
   FClosed := True;
   FVisible := False;
   FPlatform.IBusUnfocus(Self);
@@ -746,6 +758,10 @@ begin
   R.L(FId);
   FPlatform.FConn.Send(R);
   FPlatform.FConn.Flush();
+  { Events the server sent before it destroyed the window may still be
+    read: out of the list, they find no window and are dropped. }
+  if FPlatform.FWindows.IndexOf(Self) >= 0 then
+    FPlatform.FWindows.Delete(FPlatform.FWindows.IndexOf(Self));
 end;
 
 function TX11Window.RunFrame(): Boolean;
@@ -1333,6 +1349,7 @@ var
   Timeout: Int32;
   I: Int;
   AnyFrame: Boolean;
+  Ws: TList<TX11Window>;
 begin
   FConn.Flush();
   FConn.Pump();
@@ -1384,8 +1401,11 @@ begin
     Dispatch(FConn.NextEvent());
   FTimers.RunDue(NowNs());
   FInvoke.Drain();
-  for I := 0 to FWindows.Count - 1 do
-    FWindows[I].RunFrame();
+  { A copy: a window closed while painting leaves the list. }
+  Ws := TList<TX11Window>.Create();
+  Ws.AddRange(FWindows);
+  for I := 0 to Ws.Count - 1 do
+    Ws[I].RunFrame();
   FConn.Flush();
 end;
 

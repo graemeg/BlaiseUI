@@ -85,6 +85,16 @@ type
     procedure TestKeyboardInputThroughXTest;
     procedure TestInputMethodThroughIBus;
     procedure TestResizeIsReported;
+    { A closed window still answers Position and State, as it was when it
+      closed, without asking the server about a window it has destroyed:
+      a toolkit window's Closed handler saves its frame from them, and
+      the server's BadWindow used to end the program. }
+    procedure TestClosedWindowAnswersItsLastFrame;
+    { Events the server sent before a window closed, read after, are
+      dropped: a late key for a closed text field used to focus the input
+      method on it and ask the server where its caret was, and the
+      BadWindow reply ended the program. }
+    procedure TestLateKeysForAClosedWindowAreDropped;
     procedure TestCopiedTextReachesAnotherClient;
     procedure TestLargeTextIsTransferredIncrementally;
     procedure TestPrimaryIsSeparateFromClipboard;
@@ -598,6 +608,75 @@ begin
   P := C.WaitReply(C.Send(R));
   AType := P.U32(8);
   Result := PacketString(P, 32, Int(P.U32(16)) * Int(P.U8(1) div 8));
+end;
+
+procedure TX11Tests.TestClosedWindowAnswersItsLastFrame;
+var
+  W: TX11Window;
+  S: TRecSink;
+  Before: TPointF;
+  StateBefore: TWindowState;
+begin
+  if not Available() then Exit;
+  W := OpenWindow(S);
+  W.SetPosition(PointF(40, 30));
+  StepUntil(() -> Round(W.Position().X) = 40, 100);
+  Before := W.Position();
+  StateBefore := W.State();
+  W.Close();
+  AssertEquals('x after close', Round(Before.X), Round(W.Position().X));
+  AssertEquals('y after close', Round(Before.Y), Round(W.Position().Y));
+  AssertTrue('state after close', W.State() = StateBefore);
+  FPlatform.Step(20);
+  AssertEquals('no request failed', '', FPlatform.Connection().LastError);
+end;
+
+procedure TX11Tests.TestLateKeysForAClosedWindowAreDropped;
+var
+  W: TX11Window;
+  S: TRecSink;
+  Service: TFakeIBus;
+  State: TTextInputState;
+  K: UInt32;
+  I: Int;
+begin
+  if not Available() then Exit;
+  if XTestOpcode() = 0 then
+  begin
+    Ignore('no XTEST extension');
+    Exit;
+  end;
+  if SessionBusAddress() = '' then
+  begin
+    Ignore('no session bus for the fake IBus');
+    Exit;
+  end;
+  Service := TFakeIBus.Create(SessionBusAddress());
+  Service.Start();
+  IBusAddressOverride := SessionBusAddress();
+  try
+    W := OpenWindow(S);
+    State.Enabled := True;
+    State.CaretRect := RectF(30, 40, 2, 18);
+    W.SetTextInputState(State);
+    AssertTrue('IBus found', (FPlatform.IBus <> nil) and FPlatform.IBus.Active);
+    Fake(6, 0, 60, 60);
+    K := KeycodeOf(Ord('q'));
+    Fake(2, K, 0, 0);
+    Fake(3, K, 0, 0);
+    { A round trip: the key events come before its reply, so they are read
+      (not yet dispatched) by the time it returns. }
+    FPlatform.Connection().InternAtom('WM_NAME');
+    S.Log := '';
+    W.Close();
+    for I := 1 to 5 do
+      FPlatform.Step(20);
+  finally
+    IBusAddressOverride := '';
+    Service.Stop();
+  end;
+  AssertEquals('no events after close', '', S.Log);
+  AssertEquals('no request failed', '', FPlatform.Connection().LastError);
 end;
 
 procedure TX11Tests.TestCopiedTextReachesAnotherClient;

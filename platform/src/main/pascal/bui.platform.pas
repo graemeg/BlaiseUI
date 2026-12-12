@@ -120,9 +120,11 @@ type
       the same on every platform.  Ignored without pcWindowPosition; a
       position on no screen puts the window where the platform would. }
     procedure SetPosition(const APos: TPointF);
-    { As SetPosition takes it; (0, 0) without pcWindowPosition. }
+    { As SetPosition takes it; (0, 0) without pcWindowPosition.  After
+      Close, where the frame was when the window closed. }
     function Position(): TPointF;
     procedure SetState(AState: TWindowState);
+    { After Close, the state the window had when it closed. }
     function State(): TWindowState;
     procedure SetMinMaxSize(const AMin, AMax: TSizeF);
     function ScaleFactor(): Float32;
