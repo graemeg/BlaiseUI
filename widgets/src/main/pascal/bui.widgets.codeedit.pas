@@ -67,7 +67,21 @@ type
 
   TCodeMarks = array of TCodeMark;
 
-  TGutterGlyph = (ggNone, ggDot, ggArrow);
+  { A caret and its selection's other end (the same place without one);
+    Order tells the carets apart by when they were added. }
+  TCodeSelection = record
+    Anchor, Caret: TCodePos;
+    Order: Int;
+  end;
+
+  TCodeSelections = array of TCodeSelection;
+
+  { What an edit at every caret does where a caret has no selection. }
+  TCaretEdit = (ceText, ceBackspace, ceDelete, ceWordBackspace, ceWordDelete, ceNewLine);
+
+  { ggRun: an outlined triangle, a place to run from (a program's first
+    line, a test). }
+  TGutterGlyph = (ggNone, ggDot, ggArrow, ggRun);
 
   { Per-line decoration: a glyph in the gutter's left margin (a breakpoint
     dot, an execution arrow) and a background for the whole line (alpha 0
@@ -90,6 +104,15 @@ type
   end;
 
   TCodeProblems = array of TCodeProblem;
+
+  { A hint shown in the text before a column (a parameter's name before its
+    argument, an inferred type): the text from there moves right. }
+  TCodeInlay = record
+    Line, Col: Int;
+    Text: string;
+  end;
+
+  TCodeInlays = array of TCodeInlay;
 
   { The tooltip for the text at APos (a debugger's value of the word
     there) and the columns it covers on that line, AFrom to ATo.  '' with
@@ -147,6 +170,7 @@ type
     FText: string;
     FTextVersion: Int64;
     FGroupDepth: Int;
+    FGroupMerge: Boolean;
     FGroup: TEditStep;
     FMergeOpen: Boolean;
     function GetText(): string;
@@ -176,8 +200,10 @@ type
     { Redo the last undone step; ACaret gets the caret from after it. }
     function Redo(out ACaret: TCodePos): Boolean;
     procedure BreakMerge();
-    { Edits between BeginGroup and EndGroup undo as one step (nestable). }
-    procedure BeginGroup();
+    { Edits between BeginGroup and EndGroup undo as one step (nestable).
+      With AMerge (given to the outermost), the step joins the previous one
+      when that was merged too, as typing does. }
+    procedure BeginGroup(AMerge: Boolean = False);
     procedure EndGroup();
     { The whole text; assigning it clears the undo history. }
     property Text: string read GetText write SetText;
@@ -199,6 +225,8 @@ type
     FHighlighter: IHighlighter;
     FCaret, FAnchor: TCodePos;
     FScroll: TPointF;
+    { The scroll offset Scrolled last told of. }
+    FScrolledAt: TPointF;
     FPreferredX: Float32;
     FCaretOn: Boolean;
     FBlinkTimer: TTimerId;
@@ -211,6 +239,7 @@ type
     FWidest: Float32;              { width of the longest line, by code points }
     FWidestValid: Boolean;
     FReadOnly: Boolean;
+    FFirstLineNumber: Int;
     FTyping: Boolean;
     FAccessibleName: string;
     FGutterDigits: Int;
@@ -223,6 +252,27 @@ type
     FProblems: TCodeProblems;
     FHoverText: TCodeHoverFunc;
     FLineNotes: TDictionary<Int, string>;
+    FInlays: TCodeInlays;
+    { Multiple carets: those besides FCaret and FAnchor (the caret added
+      last), in no order; FMovingExtra while one of them is moved. }
+    FExtra: TCodeSelections;
+    FNextOrder: Int;
+    FMovingExtra: Boolean;
+    { Select Next Occurrence began at a word: it matches whole words. }
+    FWholeWords: Boolean;
+    function Selections(): TCodeSelections;
+    procedure UseSelections(const ASels: TCodeSelections);
+    procedure EditCarets(AKind: TCaretEdit; ATexts: TList<string>; AMerge: Boolean);
+    procedure MoveCarets(const E: TKeyEvent);
+    function CaretsKeyDown(const E: TKeyEvent): Boolean;
+    function KeyDownOne(const E: TKeyEvent): Boolean;
+    function OffsetOfPos(const P: TCodePos): Int;
+    function PosOfOffset(AOffset: Int): TCodePos;
+    function SelectWordAtCaret(): Boolean;
+    procedure ToggleCaret(const P: TCodePos);
+    function FindOccurrence(const ANeedle: string; AFrom: Int; const ASels: TCodeSelections): Int;
+    procedure ShiftInlays(const AChange: TTextChange);
+    function InlayWidth(const AText: string): Float32;
     { Folding: the regions (by start line), the start lines folded, and
       the row map they give (FRowLine: row to line; FLineRow: line to its
       row, a hidden line to its fold's), rebuilt when stale. }
@@ -303,6 +353,8 @@ type
     { A press in the gutter, with its line; the caret does not move. }
     GutterClicked: TSignal<Int>;
     CaretMoved: TNotifySignal;
+    { The view moved: ScrollOffset changed. }
+    Scrolled: TNotifySignal;
     constructor Create(AParent: TWidget);
     function LineCount(): Int;
     function Line(AIndex: Int): string;
@@ -338,6 +390,13 @@ type
     function LineNote(ALine: Int): string;
     function LineNoteCount(): Int;
     procedure ClearLineNotes();
+    { Replace the inlay hints (any order; kept by position).  Typing at a
+      hint leaves it where it is; an edit before it moves it, and one
+      deleting its place drops it. }
+    procedure SetInlays(const AInlays: TCodeInlays);
+    procedure ClearInlays();
+    function InlayCount(): Int;
+    function Inlay(AIndex: Int): TCodeInlay;
     { Where APos's text starts: its row's top (widget coordinates). }
     function PointOf(const APos: TCodePos): TPointF;
     { Over the text: the owner's HoverText, else a problem's message; over
@@ -380,6 +439,28 @@ type
     procedure SelectAll();
     function SelectedText(): string;
     procedure InsertText(const AText: string);
+    { Multiple carets.  AddCaret adds one, with its selection from AAnchor
+      to ACaret, as the caret (Caret and Anchor); the one it was stays.
+      Typing, deleting, Enter, Tab, the clipboard and the movement keys act
+      at every caret, an edit as one undo step; carets that meet become
+      one.  Escape, a click, SetCaret, SetSelection, undo and new text
+      leave only the caret.  Alt+Shift+click adds a caret, or removes one
+      clicked on. }
+    procedure AddCaret(const AAnchor, ACaret: TCodePos);
+    procedure KeepOneCaret();
+    { The carets in document order: CaretCount() of them, Caret among them. }
+    function CaretCount(): Int;
+    function CaretPos(AIndex: Int): TCodePos;
+    function CaretAnchor(AIndex: Int): TCodePos;
+    { Select Next Occurrence: without a selection, the word at the caret;
+      else a caret selecting the next occurrence of the selected text after
+      the caret's, wrapping (as written; a whole word when the first
+      selection was a word chosen this way).  False when there is none. }
+    function SelectNextOccurrence(): Boolean;
+    { The caret added last goes; the one before it is the caret. }
+    function UnselectOccurrence(): Boolean;
+    { Every occurrence selected, each with a caret; the caret stays. }
+    function SelectAllOccurrences(): Boolean;
     { Replace the selection (or insert at the caret) as one undoable edit. }
     procedure ReplaceSelection(const AText: string);
     procedure Undo();
@@ -394,6 +475,11 @@ type
     property Anchor: TCodePos read FAnchor;
     property ScrollOffset: TPointF read FScroll;
     property ReadOnly: Boolean read FReadOnly write FReadOnly;
+    { The number the gutter gives the first line (1 unless told): a view of
+      part of a file numbers its lines as the file does. }
+    property FirstLineNumber: Int read FFirstLineNumber write FFirstLineNumber;
+    { The gutter's number for ALine (0-based). }
+    function LineNumberText(ALine: Int): string;
     property AccessibleName: string read FAccessibleName write FAccessibleName;
   end;
 
@@ -402,6 +488,7 @@ function CodeMark(ALine, ACol, ALength: Int): TCodeMark;
 function LineDecoration(ALine: Int; AGlyph: TGutterGlyph; const AColor, ABackground: TColor): TLineDecoration;
 function CodeProblem(ALine, ACol, ALength: Int; const AColor: TColor; const AMessage: string): TCodeProblem;
 function FoldRegion(AStartLine, AEndLine: Int): TFoldRegion;
+function CodeInlay(ALine, ACol: Int; const AText: string): TCodeInlay;
 function TokenColour(AKind: TTokenKind; ADark: Boolean): TColor;
 
 implementation
@@ -426,6 +513,20 @@ begin
   Result.Line := ALine;
   Result.Col := ACol;
   Result.Length := ALength;
+end;
+
+function CodeInlay(ALine, ACol: Int; const AText: string): TCodeInlay;
+begin
+  Result.Line := ALine;
+  Result.Col := ACol;
+  Result.Text := AText;
+end;
+
+{ The same text for every caret. }
+function OneText(const AText: string): TList<string>;
+begin
+  Result := TList<string>.Create();
+  Result.Add(AText);
 end;
 
 function LineDecoration(ALine: Int; AGlyph: TGutterGlyph; const AColor, ABackground: TColor): TLineDecoration;
@@ -953,10 +1054,13 @@ begin
   FMergeOpen := False;
 end;
 
-procedure TTextDocument.BeginGroup();
+procedure TTextDocument.BeginGroup(AMerge: Boolean = False);
 begin
   if FGroupDepth = 0 then
+  begin
     FGroup := TEditStep.Create();
+    FGroupMerge := AMerge;
+  end;
   FGroupDepth := FGroupDepth + 1;
 end;
 
@@ -967,10 +1071,19 @@ begin
   FGroupDepth := FGroupDepth - 1;
   if (FGroupDepth = 0) and (FGroup.Edits.Count > 0) then
   begin
-    FUndo.Add(FGroup);
-    if FUndo.Count > UndoLimit then
-      FUndo.Delete(0);
-    FMergeOpen := False;
+    if FGroupMerge and FMergeOpen and (FUndo.Count > 0) and FUndo[FUndo.Count - 1].Mergeable then
+    begin
+      FUndo[FUndo.Count - 1].Edits.AddRange(FGroup.Edits);
+      FUndo[FUndo.Count - 1].CaretAfter := FGroup.CaretAfter;
+    end
+    else
+    begin
+      FGroup.Mergeable := FGroupMerge;
+      FUndo.Add(FGroup);
+      if FUndo.Count > UndoLimit then
+        FUndo.Delete(0);
+    end;
+    FMergeOpen := FGroupMerge;
   end;
   if FGroupDepth = 0 then
     FGroup := nil;
@@ -992,9 +1105,11 @@ begin
   FSpanStates := TList<Int32>.Create();
   FSpanStates.Add(-1);
   FPreferredX := -1;
+  FFirstLineNumber := 1;
   FFolded := TList<Int>.Create();
   TextChanged := TNotifySignal.Create();
   CaretMoved := TNotifySignal.Create();
+  Scrolled := TNotifySignal.Create();
   GutterClicked := TSignal<Int>.Create();
   Focusable := True;
   SetClipChildren(True);
@@ -1021,7 +1136,9 @@ begin
   LinesChanged(0);
   FCaret := CodePos(0, 0);
   FAnchor := FCaret;
+  SetLength(FExtra, 0);
   FScroll := PointF(0, 0);
+  ClampScroll();
   FTyping := False;
   Changed();
 end;
@@ -1040,8 +1157,11 @@ begin
 end;
 
 procedure TCodeEditor.DocChanged(const AChange: TTextChange);
+var
+  I: Int;
 begin
   ShiftFolds(AChange);
+  ShiftInlays(AChange);
   if FLineNotes.Count > 0 then
     FLineNotes.Clear();
   if AChange.Reset then
@@ -1060,11 +1180,17 @@ begin
   begin
     FCaret := Clamp(FCaret);
     FAnchor := Clamp(FAnchor);
+    SetLength(FExtra, 0);
   end
   else
   begin
     FCaret := ShiftPos(FCaret, AChange);
     FAnchor := ShiftPos(FAnchor, AChange);
+    for I := 0 to Length(FExtra) - 1 do
+    begin
+      FExtra[I].Caret := ShiftPos(FExtra[I].Caret, AChange);
+      FExtra[I].Anchor := ShiftPos(FExtra[I].Anchor, AChange);
+    end;
   end;
   FTyping := False;
   ClampScroll();
@@ -1093,12 +1219,12 @@ var
   Digits: Int;
 begin
   { Measured once per number of digits, not per call. }
-  Digits := Length(IntToStr(MaxI(1000, Int32(FDoc.LineCount()))));
+  Digits := Length(IntToStr(MaxI(1000, Int32(FDoc.LineCount() + FFirstLineNumber - 1))));
   if Digits <> FGutterDigits then
   begin
     FGutterDigits := Digits;
-    FGutterWidth := CeilI(TTextLine.Create(Theme().Font(tsMonospace), IntToStr(MaxI(1000, Int32(FDoc.LineCount())))).Width()
-      + 2 * GutterPadding);
+    FGutterWidth := CeilI(TTextLine.Create(Theme().Font(tsMonospace),
+      IntToStr(MaxI(1000, Int32(FDoc.LineCount() + FFirstLineNumber - 1)))).Width() + 2 * GutterPadding);
   end;
   { The fold markers' column, at its right, when there are regions. }
   Result := FGutterWidth + FoldColumnWidth();
@@ -1110,11 +1236,16 @@ begin
 end;
 
 function TCodeEditor.LineLayout(AIndex: Int): TTextLine;
+var
+  I: Int;
 begin
   Result := FCache[AIndex];
   if Result = nil then
   begin
     Result := TTextLine.Create(Theme().Font(tsMonospace), FDoc.Line(AIndex));
+    for I := 0 to Length(FInlays) - 1 do
+      if FInlays[I].Line = AIndex then
+        Result.InsertGap(FInlays[I].Col, InlayWidth(FInlays[I].Text));
     FCache[AIndex] := Result;
   end;
 end;
@@ -1187,7 +1318,9 @@ begin
   end;
   FCaret := CodePos(0, 0);
   FAnchor := FCaret;
+  SetLength(FExtra, 0);
   FScroll := PointF(0, 0);
+  ClampScroll();
   FTyping := False;
   Changed();
 end;
@@ -1251,6 +1384,7 @@ begin
   end;
   if not Ok then
     Exit;
+  SetLength(FExtra, 0);
   FTyping := False;
   MoveCaret(Clamp(C), False);
   Changed();
@@ -1269,6 +1403,7 @@ begin
   end;
   if not Ok then
     Exit;
+  SetLength(FExtra, 0);
   FTyping := False;
   MoveCaret(Clamp(C), False);
   Changed();
@@ -1331,11 +1466,13 @@ end;
 
 procedure TCodeEditor.SetCaret(ALine, ACol: Int);
 begin
+  KeepOneCaret();
   MoveCaret(Clamp(CodePos(ALine, ACol)), False);
 end;
 
 procedure TCodeEditor.SetSelection(const AAnchor, ACaret: TCodePos);
 begin
+  KeepOneCaret();
   MoveCaret(Clamp(AAnchor), False);
   MoveCaret(Clamp(ACaret), True);
 end;
@@ -1438,6 +1575,15 @@ begin
         P.LineTo(2, CY + 5);
         P.Close();
         ACanvas.FillPath(P, PaintSolid(D.Color), frNonZero);
+      end;
+    ggRun:
+      begin
+        P := TPath.Create();
+        P.MoveTo(2.5, CY - 5);
+        P.LineTo(10.5, CY);
+        P.LineTo(2.5, CY + 5);
+        P.Close();
+        ACanvas.StrokePath(P, PaintSolid(D.Color), StrokeStyle(1.5, lcButt, ljRound));
       end;
   end;
 end;
@@ -1637,6 +1783,7 @@ end;
 
 procedure TCodeEditor.SelectAll();
 begin
+  SetLength(FExtra, 0);
   FAnchor := CodePos(0, 0);
   FCaret := CodePos(FDoc.LineCount() - 1, Length(FDoc.Line(FDoc.LineCount() - 1)));
   Invalidate();
@@ -1654,6 +1801,16 @@ var
   OldScroll: TPointF;
   HadSelection: Boolean;
 begin
+  if FMovingExtra then
+  begin
+    FCaret := Clamp(P);
+    if not AExtend then
+      FAnchor := FCaret;
+    if not AKeepX then
+      FPreferredX := -1;
+    Exit;
+  end;
+  FWholeWords := False;
   OldLine := FCaret.Line;
   OldScroll := FScroll;
   HadSelection := HasSelection();
@@ -1735,6 +1892,11 @@ procedure TCodeEditor.ClampScroll();
 begin
   FScroll.Y := ClampF(FScroll.Y, 0, MaxScrollY());
   FScroll.X := ClampF(FScroll.X, 0, MaxScrollX());
+  if (FScroll.X <> FScrolledAt.X) or (FScroll.Y <> FScrolledAt.Y) then
+  begin
+    FScrolledAt := FScroll;
+    Scrolled.Emit();
+  end;
 end;
 
 { The scroll bars overlay the right and bottom edges, as TRowView's does;
@@ -2178,6 +2340,96 @@ begin
   Invalidate();
 end;
 
+const
+  { An inlay's box: the text's padding inside it, and the space either side. }
+  InlayPadding = 4;
+  InlayMargin = 2;
+
+function TCodeEditor.InlayWidth(const AText: string): Float32;
+begin
+  Result := MeasureText(Theme().Font(tsCaption), AText) + 2 * InlayPadding + 2 * InlayMargin;
+end;
+
+procedure TCodeEditor.SetInlays(const AInlays: TCodeInlays);
+var
+  I, J: Int;
+  T: TCodeInlay;
+begin
+  SetLength(FInlays, Length(AInlays));
+  for I := 0 to Length(AInlays) - 1 do
+    FInlays[I] := AInlays[I];
+  for I := 1 to Length(FInlays) - 1 do
+  begin
+    T := FInlays[I];
+    J := I - 1;
+    while (J >= 0) and ((FInlays[J].Line > T.Line) or ((FInlays[J].Line = T.Line) and (FInlays[J].Col > T.Col))) do
+    begin
+      FInlays[J + 1] := FInlays[J];
+      J := J - 1;
+    end;
+    FInlays[J + 1] := T;
+  end;
+  for I := 0 to FCache.Count - 1 do
+    FCache[I] := nil;
+  FWidestValid := False;
+  Invalidate();
+end;
+
+procedure TCodeEditor.ClearInlays();
+var
+  None: TCodeInlays;
+begin
+  if Length(FInlays) = 0 then
+    Exit;
+  SetLength(None, 0);
+  SetInlays(None);
+end;
+
+function TCodeEditor.InlayCount(): Int;
+begin
+  Result := Length(FInlays);
+end;
+
+function TCodeEditor.Inlay(AIndex: Int): TCodeInlay;
+begin
+  Result := FInlays[AIndex];
+end;
+
+{ An inlay at the edit's start stays (typed text is what follows it); one
+  in the text the edit replaced goes; one after moves with its text. }
+procedure TCodeEditor.ShiftInlays(const AChange: TTextChange);
+var
+  I, N: Int;
+  P: TCodePos;
+begin
+  if Length(FInlays) = 0 then
+    Exit;
+  if AChange.Reset then
+  begin
+    SetLength(FInlays, 0);
+    Exit;
+  end;
+  N := 0;
+  for I := 0 to Length(FInlays) - 1 do
+  begin
+    P := CodePos(FInlays[I].Line, FInlays[I].Col);
+    if not (AChange.Start < P) then
+    begin
+      FInlays[N] := FInlays[I];
+      N := N + 1;
+    end
+    else if not (P < AChange.OldEnd) then
+    begin
+      P := ShiftPos(P, AChange);
+      FInlays[N] := FInlays[I];
+      FInlays[N].Line := P.Line;
+      FInlays[N].Col := P.Col;
+      N := N + 1;
+    end;
+  end;
+  SetLength(FInlays, N);
+end;
+
 function TCodeEditor.PointOf(const APos: TCodePos): TPointF;
 begin
   Result := PointF(TextLeft() + LineLayout(APos.Line).CaretX(APos.Col),
@@ -2270,7 +2522,11 @@ var
   Folded: Boolean;
   Dots: TTextLine;
   NoteText: string;
+  InlayBox: TRectF;
   Area: TRectF;
+  Sels: TCodeSelections;
+  Sel: TCodeSelection;
+  OnCaretLine: Boolean;
 begin
   T := Theme();
   Dark := T.Dark;
@@ -2283,8 +2539,7 @@ begin
   Area := PaintArea();
   First := MaxI(0, FloorI((FScroll.Y + Area.Top) / LineHeight()));
   Last := MinI(Int32(RowCount() - 1), CeilI((FScroll.Y + Area.Bottom()) / LineHeight()) - 1);
-  A := SelStart();
-  B := SelEnd();
+  Sels := Selections();
   Body := RectF(GW, 0, Bounds.Width - GW, Bounds.Height);
   FRowsPainted := 0;
   for Row := First to Last do
@@ -2296,7 +2551,11 @@ begin
     L := LineLayout(I);
     Base := Y + (LineHeight() - L.Height()) / 2;
     { Current-line highlight and line number. }
-    if (I = FCaret.Line) and HasFocus() and not HasSelection() then
+    OnCaretLine := False;
+    for Sel in Sels do
+      if (Sel.Caret.Line = I) and (Sel.Anchor = Sel.Caret) then
+        OnCaretLine := True;
+    if OnCaretLine and HasFocus() then
       ACanvas.FillRect(RectF(GW, Y, Bounds.Width - GW, LineHeight()), PaintSolid(T.Color(crControlHover)));
     K := FirstDecorationOn(I);
     while (K < Length(FDecorations)) and (FDecorations[K].Line = I) do
@@ -2307,7 +2566,7 @@ begin
         PaintGlyph(ACanvas, FDecorations[K], Y);
       K := K + 1;
     end;
-    Num := TTextLine.Create(T.Font(tsMonospace), IntToStr(I + 1));
+    Num := TTextLine.Create(T.Font(tsMonospace), LineNumberText(I));
     if I = FCaret.Line then
       Num.DrawAt(ACanvas, PointF(GW - FoldColumnWidth() - GutterPadding - Num.Width(), Base), PaintSolid(T.Color(crText)))
     else
@@ -2352,12 +2611,25 @@ begin
         ACanvas.FillRect(PairBox, PaintSolid(T.Color(crBorderStrong)));
         ACanvas.FillRect(PairBox.Inflate(-1, -1), PaintSolid(T.Color(crControlPressed)));
       end;
-    { Selection. }
-    if HasSelection() and (I >= A.Line) and (I <= B.Line) then
+    { Selections. }
+    for Sel in Sels do
     begin
-      if I = A.Line then X0 := L.CaretX(A.Col) else X0 := 0;
-      if I = B.Line then X1 := L.CaretX(B.Col) else X1 := L.Width() + 6;
-      ACanvas.FillRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()), PaintSolid(T.Color(crSelection)));
+      if Sel.Anchor < Sel.Caret then
+      begin
+        A := Sel.Anchor;
+        B := Sel.Caret;
+      end
+      else
+      begin
+        A := Sel.Caret;
+        B := Sel.Anchor;
+      end;
+      if (A <> B) and (I >= A.Line) and (I <= B.Line) then
+      begin
+        if I = A.Line then X0 := L.CaretX(A.Col) else X0 := 0;
+        if I = B.Line then X1 := L.CaretX(B.Col) else X1 := L.Width() + 6;
+        ACanvas.FillRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()), PaintSolid(T.Color(crSelection)));
+      end;
     end;
     { Text: each highlighted span draws its own glyphs. }
     if FHighlighter = nil then
@@ -2395,6 +2667,19 @@ begin
       Num := TTextLine.Create(T.Font(tsMonospace), NoteText);
       Num.DrawAt(ACanvas, PointF(X0, Base), PaintSolid(T.Color(crTextSecondary)));
     end;
+    { Inlay hints, in the gaps the line's layout left for them. }
+    for K := 0 to Length(FInlays) - 1 do
+      if FInlays[K].Line = I then
+      begin
+        Num := TTextLine.Create(T.Font(tsCaption), FInlays[K].Text);
+        X0 := TextLeft() + L.CaretX(FInlays[K].Col) - L.GapAt(FInlays[K].Col) + InlayMargin;
+        InlayBox := RectF(X0, Y + 2, Num.Width() + 2 * InlayPadding, LineHeight() - 4);
+        { The grey of a folded region's placeholder: it shows on the
+          current line's band as well as off it. }
+        ACanvas.FillRoundRect(InlayBox, TCornerRadii.Uniform(3), PaintSolid(T.Color(crControlPressed)));
+        Num.DrawAt(ACanvas, PointF(X0 + InlayPadding, Y + (LineHeight() - Num.Height()) / 2),
+          PaintSolid(T.Color(crTextSecondary)));
+      end;
     { Problems: under the text. }
     for K := 0 to Length(FProblems) - 1 do
       if FProblems[K].Line = I then
@@ -2403,9 +2688,12 @@ begin
         X1 := L.CaretX(MinI(Int32(FProblems[K].Col + FProblems[K].Length), Int32(Length(FDoc.Line(I)))));
         PaintSquiggle(ACanvas, TextLeft() + X0, TextLeft() + X1, Y + LineHeight() - 2, FProblems[K].Color);
       end;
-    { Caret. }
-    if (I = FCaret.Line) and HasFocus() and FCaretOn and not FReadOnly then
-      ACanvas.FillRect(CaretBox(), PaintSolid(T.Color(crAccent)));
+    { Carets. }
+    if HasFocus() and FCaretOn and not FReadOnly then
+      for Sel in Sels do
+        if Sel.Caret.Line = I then
+          ACanvas.FillRect(RectF(TextLeft() + L.CaretX(Sel.Caret.Col), Y + 1, 2, LineHeight() - 2),
+            PaintSolid(T.Color(crAccent)));
     ACanvas.Restore();
   end;
   VThumb := VThumbRect();
@@ -2541,6 +2829,13 @@ begin
     SetFolded(P.Line, False);
     Exit(True);
   end;
+  { Alt+Shift+click, however quick the clicks. }
+  if (mdAlt in E.Modifiers) and (mdShift in E.Modifiers) then
+  begin
+    ToggleCaret(P);
+    Exit(True);
+  end;
+  KeepOneCaret();
   if E.ClickCount >= 3 then
   begin
     FAnchor := CodePos(P.Line, 0);
@@ -2647,6 +2942,13 @@ begin
 end;
 
 function TCodeEditor.KeyDown(const E: TKeyEvent): Boolean;
+begin
+  if (Length(FExtra) > 0) and CaretsKeyDown(E) then
+    Exit(True);
+  Result := KeyDownOne(E);
+end;
+
+function TCodeEditor.KeyDownOne(const E: TKeyEvent): Boolean;
 var
   Shift, Word: Boolean;
   P: TCodePos;
@@ -2808,7 +3110,10 @@ begin
   if Clean = '' then
     Exit(False);
   Snapshot(True);
-  InsertText(Clean);
+  if Length(FExtra) > 0 then
+    EditCarets(ceText, OneText(Clean), FMergeNext)
+  else
+    InsertText(Clean);
   FTyping := True;
   Result := True;
 end;
@@ -2874,12 +3179,17 @@ begin
   Result := not FReadOnly;
 end;
 
+function TCodeEditor.LineNumberText(ALine: Int): string;
+begin
+  Result := IntToStr(ALine + FFirstLineNumber);
+end;
+
 procedure TCodeEditor.Describe(ANode: TSemanticNode);
 begin
   ANode.Role := srMultiLineText;
   ANode.Name := FAccessibleName;
   ANode.Value := GetText();
-  ANode.Description := 'line ' + IntToStr(FCaret.Line + 1) + ', column ' + IntToStr(FCaret.Col + 1);
+  ANode.Description := 'line ' + LineNumberText(FCaret.Line) + ', column ' + IntToStr(FCaret.Col + 1);
   if FReadOnly then
     ANode.States := ANode.States + [ssReadOnly];
   ANode.Actions := [saFocus];
@@ -2895,6 +3205,569 @@ begin
     GutterClicked.DisconnectAll();
   if CaretMoved <> nil then
     CaretMoved.DisconnectAll();
+  if Scrolled <> nil then
+    Scrolled.DisconnectAll();
+end;
+
+
+{ ------------------------------------------------------------------------
+  Multiple carets
+  ------------------------------------------------------------------------ }
+
+function SelectionStart(const S: TCodeSelection): TCodePos;
+begin
+  if S.Anchor < S.Caret then
+    Result := S.Anchor
+  else
+    Result := S.Caret;
+end;
+
+function SelectionEnd(const S: TCodeSelection): TCodePos;
+begin
+  if S.Anchor < S.Caret then
+    Result := S.Caret
+  else
+    Result := S.Anchor;
+end;
+
+{ By where each starts (insertion sort: a few carets). }
+procedure SortSelections(var ASels: TCodeSelections);
+var
+  I, J: Int;
+  T: TCodeSelection;
+begin
+  for I := 1 to Length(ASels) - 1 do
+  begin
+    T := ASels[I];
+    J := I - 1;
+    while (J >= 0) and (SelectionStart(T) < SelectionStart(ASels[J])) do
+    begin
+      ASels[J + 1] := ASels[J];
+      J := J - 1;
+    end;
+    ASels[J + 1] := T;
+  end;
+end;
+
+{ Every caret, the caret included, by position. }
+function TCodeEditor.Selections(): TCodeSelections;
+var
+  I: Int;
+begin
+  SetLength(Result, Length(FExtra) + 1);
+  for I := 0 to Length(FExtra) - 1 do
+    Result[I] := FExtra[I];
+  Result[Length(FExtra)].Anchor := FAnchor;
+  Result[Length(FExtra)].Caret := FCaret;
+  Result[Length(FExtra)].Order := FNextOrder;
+  SortSelections(Result);
+end;
+
+{ ASels (by position) as the carets: those that overlap, or stand at the
+  same place, become one; the one added last is the caret. }
+procedure TCodeEditor.UseSelections(const ASels: TCodeSelections);
+var
+  Kept: TCodeSelections;
+  I, N, Last: Int;
+  Cur: TCodeSelection;
+begin
+  SetLength(Kept, 0);
+  N := 0;
+  for I := 0 to Length(ASels) - 1 do
+  begin
+    Cur := ASels[I];
+    Cur.Anchor := Clamp(Cur.Anchor);
+    Cur.Caret := Clamp(Cur.Caret);
+    if (N > 0) and ((SelectionStart(Cur) < SelectionEnd(Kept[N - 1])) or
+      (SelectionStart(Cur) = SelectionStart(Kept[N - 1]))) then
+    begin
+      { One selection over both, the way the later added one faces. }
+      if SelectionEnd(Kept[N - 1]) < SelectionEnd(Cur) then
+      begin
+        if Cur.Anchor < Cur.Caret then
+          Cur.Anchor := SelectionStart(Kept[N - 1])
+        else
+          Cur.Caret := SelectionStart(Kept[N - 1]);
+      end
+      else
+      begin
+        Cur.Anchor := Kept[N - 1].Anchor;
+        Cur.Caret := Kept[N - 1].Caret;
+      end;
+      if Kept[N - 1].Order > Cur.Order then
+        Cur.Order := Kept[N - 1].Order;
+      Kept[N - 1] := Cur;
+    end
+    else
+    begin
+      SetLength(Kept, N + 1);
+      Kept[N] := Cur;
+      N := N + 1;
+    end;
+  end;
+  Last := 0;
+  for I := 1 to N - 1 do
+    if Kept[I].Order > Kept[Last].Order then
+      Last := I;
+  FAnchor := Kept[Last].Anchor;
+  FCaret := Kept[Last].Caret;
+  FNextOrder := Kept[Last].Order;
+  SetLength(FExtra, N - 1);
+  N := 0;
+  for I := 0 to Length(Kept) - 1 do
+    if I <> Last then
+    begin
+      FExtra[N] := Kept[I];
+      N := N + 1;
+    end;
+  Invalidate();
+end;
+
+procedure TCodeEditor.AddCaret(const AAnchor, ACaret: TCodePos);
+var
+  Sels: TCodeSelections;
+  N: Int;
+begin
+  Sels := Selections();
+  N := Length(Sels);
+  SetLength(Sels, N + 1);
+  Sels[N].Anchor := AAnchor;
+  Sels[N].Caret := ACaret;
+  FNextOrder := FNextOrder + 1;
+  Sels[N].Order := FNextOrder;
+  SortSelections(Sels);
+  UseSelections(Sels);
+  FPreferredX := -1;
+  RevealLine(FCaret.Line);
+  EnsureCaretVisible();
+  RestartBlink();
+  CaretMoved.Emit();
+end;
+
+procedure TCodeEditor.KeepOneCaret();
+begin
+  if Length(FExtra) = 0 then
+    Exit;
+  SetLength(FExtra, 0);
+  Invalidate();
+end;
+
+function TCodeEditor.CaretCount(): Int;
+begin
+  Result := Length(FExtra) + 1;
+end;
+
+function TCodeEditor.CaretPos(AIndex: Int): TCodePos;
+begin
+  Result := Selections()[AIndex].Caret;
+end;
+
+function TCodeEditor.CaretAnchor(AIndex: Int): TCodePos;
+begin
+  Result := Selections()[AIndex].Anchor;
+end;
+
+{ Alt+Shift+click: a caret at P, or, on a caret (not the only one), none
+  there. }
+procedure TCodeEditor.ToggleCaret(const P: TCodePos);
+var
+  Sels, Rest: TCodeSelections;
+  I, N: Int;
+  Found: Boolean;
+begin
+  Sels := Selections();
+  Found := False;
+  SetLength(Rest, 0);
+  N := 0;
+  for I := 0 to Length(Sels) - 1 do
+    if (Sels[I].Caret = P) and (Sels[I].Anchor = P) and (Length(Sels) > 1) and not Found then
+      Found := True
+    else
+    begin
+      SetLength(Rest, N + 1);
+      Rest[N] := Sels[I];
+      N := N + 1;
+    end;
+  if not Found then
+  begin
+    AddCaret(P, P);
+    Exit;
+  end;
+  UseSelections(Rest);
+  RestartBlink();
+  CaretMoved.Emit();
+end;
+
+{ The edit at every caret, from the last to the first, so each is made
+  where the text before it still is; the carets after one move with it.
+  One undo step (joining the typing step with AMerge). }
+procedure TCodeEditor.EditCarets(AKind: TCaretEdit; ATexts: TList<string>; AMerge: Boolean);
+var
+  Sels: TCodeSelections;
+  I, J: Int;
+  A, B, NewEnd: TCodePos;
+  T: string;
+  Change: TTextChange;
+begin
+  if FReadOnly then
+    Exit;
+  Sels := Selections();
+  FDoc.BeginGroup(AMerge);
+  FSelfEdit := True;
+  try
+    for I := Length(Sels) - 1 downto 0 do
+    begin
+      A := SelectionStart(Sels[I]);
+      B := SelectionEnd(Sels[I]);
+      if ATexts.Count = Length(Sels) then
+        T := ATexts[I]
+      else
+        T := ATexts[0];
+      if A = B then
+        case AKind of
+          ceBackspace: A := PrevPos(B);
+          ceWordBackspace: A := WordLeft(B);
+          ceDelete: B := NextPos(A);
+          ceWordDelete: B := WordRight(A);
+        end;
+      if AKind = ceNewLine then
+        T := #10 + LeadingSpace(Copy(FDoc.Line(A.Line), 0, A.Col));
+      if (A = B) and (T = '') then
+        Continue;
+      NewEnd := FDoc.Replace(A, B, T, FCaret, False);
+      Change.Start := A;
+      Change.OldEnd := B;
+      Change.NewEnd := NewEnd;
+      Change.Reset := False;
+      Sels[I].Anchor := NewEnd;
+      Sels[I].Caret := NewEnd;
+      for J := I + 1 to Length(Sels) - 1 do
+      begin
+        Sels[J].Anchor := ShiftPos(Sels[J].Anchor, Change);
+        Sels[J].Caret := ShiftPos(Sels[J].Caret, Change);
+      end;
+    end;
+  finally
+    FSelfEdit := False;
+    FDoc.EndGroup();
+  end;
+  FMergeNext := False;
+  FPreferredX := -1;
+  UseSelections(Sels);
+  RestartBlink();
+  Changed();
+end;
+
+{ A movement key at every caret: each moves as the caret alone would. }
+procedure TCodeEditor.MoveCarets(const E: TKeyEvent);
+var
+  Sels: TCodeSelections;
+  I, Main: Int;
+  KeepX: Float32;
+begin
+  Sels := Selections();
+  Main := 0;
+  for I := 0 to Length(Sels) - 1 do
+    if Sels[I].Order = FNextOrder then
+      Main := I;
+  KeepX := FPreferredX;
+  FMovingExtra := True;
+  try
+    for I := 0 to Length(Sels) - 1 do
+      if I <> Main then
+      begin
+        FCaret := Sels[I].Caret;
+        FAnchor := Sels[I].Anchor;
+        FPreferredX := -1;
+        KeyDownOne(E);
+        Sels[I].Caret := FCaret;
+        Sels[I].Anchor := FAnchor;
+      end;
+  finally
+    FMovingExtra := False;
+  end;
+  FCaret := Sels[Main].Caret;
+  FAnchor := Sels[Main].Anchor;
+  FPreferredX := KeepX;
+  KeyDownOne(E);
+  Sels[Main].Caret := FCaret;
+  Sels[Main].Anchor := FAnchor;
+  KeepX := FPreferredX;
+  UseSelections(Sels);
+  FPreferredX := KeepX;
+  CaretMoved.Emit();
+end;
+
+{ The keys that act at every caret; False for the rest (which act at the
+  caret alone). }
+function TCodeEditor.CaretsKeyDown(const E: TKeyEvent): Boolean;
+var
+  Sels: TCodeSelections;
+  Clip: IPlatformClipboard;
+  Copied, Pasted: string;
+  Lines: TList<string>;
+  I, At: Int;
+  Word, Any: Boolean;
+begin
+  Result := True;
+  Word := (mdControl in E.Modifiers) or (mdAlt in E.Modifiers);
+  if PrimaryDown(E) and (E.Key = kcCharacter) then
+  begin
+    if (E.KeyText = 'c') or (E.KeyText = 'x') then
+    begin
+      { Each selection on its own line. }
+      Sels := Selections();
+      Copied := '';
+      Any := False;
+      for I := 0 to Length(Sels) - 1 do
+      begin
+        if I > 0 then
+          Copied := Copied + #10;
+        Copied := Copied + TextRange(SelectionStart(Sels[I]), SelectionEnd(Sels[I]));
+        if Sels[I].Anchor <> Sels[I].Caret then
+          Any := True;
+      end;
+      if Any and (Window() <> nil) then
+      begin
+        Window().Backend().Clipboard(ckStandard).SetText(Copied);
+        if (E.KeyText = 'x') and not FReadOnly then
+        begin
+          Snapshot(False);
+          EditCarets(ceText, OneText(''), False);
+        end;
+      end;
+      Exit;
+    end;
+    if E.KeyText = 'v' then
+    begin
+      if (Window() = nil) or FReadOnly then
+        Exit;
+      Clip := Window().Backend().Clipboard(ckStandard);
+      if not Clip.HasText() then
+        Exit;
+      Pasted := Clip.GetText();
+      { As many lines as carets: a line to each. }
+      Lines := TList<string>.Create();
+      At := 0;
+      for I := 0 to Length(Pasted) - 1 do
+        if Pasted[I] = 10 then
+        begin
+          Lines.Add(Copy(Pasted, At, I - At));
+          At := I + 1;
+        end;
+      Lines.Add(Copy(Pasted, At, Length(Pasted) - At));
+      Snapshot(False);
+      if Lines.Count = CaretCount() then
+        EditCarets(ceText, Lines, False)
+      else
+        EditCarets(ceText, OneText(Pasted), False);
+      Exit;
+    end;
+    Exit(False);
+  end;
+  case E.Key of
+    kcEscape:
+      if E.Modifiers = [] then
+      begin
+        KeepOneCaret();
+        CaretMoved.Emit();
+      end
+      else
+        Result := False;
+    kcLeft, kcRight, kcUp, kcDown, kcPageUp, kcPageDown, kcHome, kcEnd:
+      MoveCarets(E);
+    kcEnter:
+      if not FReadOnly then
+      begin
+        Snapshot(False);
+        EditCarets(ceNewLine, OneText(''), False);
+      end;
+    kcTab:
+      begin
+        if FReadOnly or (mdControl in E.Modifiers) then
+          Exit(False);
+        Snapshot(False);
+        EditCarets(ceText, OneText('  '), False);
+      end;
+    kcBackspace:
+      if not FReadOnly then
+      begin
+        Snapshot(False);
+        if Word then
+          EditCarets(ceWordBackspace, OneText(''), False)
+        else
+          EditCarets(ceBackspace, OneText(''), False);
+      end;
+    kcDelete:
+      if not FReadOnly then
+      begin
+        Snapshot(False);
+        if Word then
+          EditCarets(ceWordDelete, OneText(''), False)
+        else
+          EditCarets(ceDelete, OneText(''), False);
+      end;
+  else
+    Result := False;
+  end;
+end;
+
+function TCodeEditor.OffsetOfPos(const P: TCodePos): Int;
+var
+  I: Int;
+begin
+  Result := 0;
+  for I := 0 to P.Line - 1 do
+    Result := Result + Length(FDoc.Line(I)) + 1;
+  Result := Result + P.Col;
+end;
+
+function TCodeEditor.PosOfOffset(AOffset: Int): TCodePos;
+var
+  Left: Int;
+begin
+  Result := CodePos(0, 0);
+  Left := AOffset;
+  while (Result.Line < FDoc.LineCount() - 1) and (Left > Length(FDoc.Line(Result.Line))) do
+  begin
+    Left := Left - Length(FDoc.Line(Result.Line)) - 1;
+    Result.Line := Result.Line + 1;
+  end;
+  Result.Col := Left;
+end;
+
+{ The word at (or just before) the caret, selected; False on none. }
+function TCodeEditor.SelectWordAtCaret(): Boolean;
+var
+  S: string;
+  A, B: Int;
+begin
+  S := FDoc.Line(FCaret.Line);
+  A := FCaret.Col;
+  B := FCaret.Col;
+  while (A > 0) and IsWordChar(S[A - 1]) do
+    A := A - 1;
+  while (B < Length(S)) and IsWordChar(S[B]) do
+    B := B + 1;
+  if A = B then
+    Exit(False);
+  SetSelection(CodePos(FCaret.Line, A), CodePos(FCaret.Line, B));
+  FWholeWords := True;
+  Result := True;
+end;
+
+{ The offset of the first occurrence of ANeedle at or after AFrom
+  (wrapping to the start) that no selection of ASels holds; -1 on none. }
+function TCodeEditor.FindOccurrence(const ANeedle: string; AFrom: Int; const ASels: TCodeSelections): Int;
+var
+  Text: string;
+  I, K, At, N: Int;
+  Ok, Taken: Boolean;
+begin
+  Result := -1;
+  Text := GetText();
+  N := Length(ANeedle);
+  if (N = 0) or (N > Length(Text)) then
+    Exit;
+  for K := 0 to Length(Text) - 1 do
+  begin
+    At := (AFrom + K) mod Length(Text);
+    if At + N > Length(Text) then
+      Continue;
+    Ok := True;
+    for I := 0 to N - 1 do
+      if Text[At + I] <> ANeedle[I] then
+      begin
+        Ok := False;
+        Break;
+      end;
+    if not Ok then
+      Continue;
+    if FWholeWords and (((At > 0) and IsWordChar(Text[At - 1])) or
+      ((At + N < Length(Text)) and IsWordChar(Text[At + N]))) then
+      Continue;
+    Taken := False;
+    for I := 0 to Length(ASels) - 1 do
+      if OffsetOfPos(SelectionStart(ASels[I])) = At then
+        Taken := True;
+    if not Taken then
+      Exit(At);
+  end;
+end;
+
+function TCodeEditor.SelectNextOccurrence(): Boolean;
+var
+  Needle: string;
+  At: Int;
+  Whole: Boolean;
+begin
+  if (Length(FExtra) = 0) and not HasSelection() then
+    Exit(SelectWordAtCaret());
+  Needle := TextRange(SelStart(), SelEnd());
+  At := FindOccurrence(Needle, OffsetOfPos(SelEnd()), Selections());
+  if At < 0 then
+    Exit(False);
+  Whole := FWholeWords;
+  AddCaret(PosOfOffset(At), PosOfOffset(At + Length(Needle)));
+  FWholeWords := Whole;
+  Result := True;
+end;
+
+function TCodeEditor.UnselectOccurrence(): Boolean;
+var
+  Sels, Rest: TCodeSelections;
+  I, N: Int;
+begin
+  if Length(FExtra) = 0 then
+    Exit(False);
+  Sels := Selections();
+  SetLength(Rest, Length(Sels) - 1);
+  N := 0;
+  for I := 0 to Length(Sels) - 1 do
+    if Sels[I].Order <> FNextOrder then
+    begin
+      Rest[N] := Sels[I];
+      N := N + 1;
+    end;
+  UseSelections(Rest);
+  EnsureCaretVisible();
+  RestartBlink();
+  CaretMoved.Emit();
+  Result := True;
+end;
+
+function TCodeEditor.SelectAllOccurrences(): Boolean;
+var
+  Needle: string;
+  Sels: TCodeSelections;
+  At, N, Main: Int;
+  Whole: Boolean;
+begin
+  if (Length(FExtra) = 0) and not HasSelection() and not SelectWordAtCaret() then
+    Exit(False);
+  Needle := TextRange(SelStart(), SelEnd());
+  Whole := FWholeWords;
+  Main := FNextOrder;
+  Sels := Selections();
+  At := FindOccurrence(Needle, 0, Sels);
+  while At >= 0 do
+  begin
+    N := Length(Sels);
+    SetLength(Sels, N + 1);
+    Sels[N].Anchor := PosOfOffset(At);
+    Sels[N].Caret := PosOfOffset(At + Length(Needle));
+    { Below the caret's order: the caret stays. }
+    Sels[N].Order := -N - 1;
+    At := FindOccurrence(Needle, At + Length(Needle), Sels);
+  end;
+  { By position. }
+  SortSelections(Sels);
+  UseSelections(Sels);
+  FNextOrder := Main;
+  FWholeWords := Whole;
+  Invalidate();
+  CaretMoved.Emit();
+  Result := True;
 end;
 
 end.

@@ -31,6 +31,9 @@ type
     procedure TestNamesAndStyle;
     procedure TestShapingAppliesKerning;
     procedure TestLineMeasureAndCaret;
+    { A gap before a byte index (a code editor's inlay hint): the text from
+      there moves right by its width, carets and hits with it. }
+    procedure TestLineGap;
     procedure TestMissingGlyphIsNotdef;
     procedure TestLigatureSubstitution;
     procedure TestMarkAttachment;
@@ -190,6 +193,32 @@ begin
   AssertEquals('hit left half of A', 0, Int64(L.HitTest(2)));
   AssertEquals('hit right half of A', 1, Int64(L.HitTest(9)));
   AssertEquals('hit past the end', 2, Int64(L.HitTest(100)));
+end;
+
+procedure TTextTests.TestLineGap;
+var
+  L: TTextLine;
+  W: Float32;
+begin
+  L := TTextLine.Create(DefaultFont(20), 'AV');
+  W := L.Width();
+  L.InsertGap(1, 10);
+  AssertEquals(Float64(W + 10), Float64(L.Width()), 0.0001);
+  AssertEquals('before it', 0.0, Float64(L.CaretX(0)), 0.0);
+  AssertEquals('after it', Float64(599 * 0.02 + 10), Float64(L.CaretX(1)), 0.0001);
+  AssertEquals(Float64(L.Width()), Float64(L.CaretX(2)), 0.0);
+  AssertEquals('the gap''s width', Float64(10), Float64(L.GapAt(1)), 0.0001);
+  AssertEquals('none there', 0.0, Float64(L.GapAt(0)), 0.0);
+  AssertEquals('in the gap: the text after it', 1, Int64(L.HitTest(16)));
+  AssertEquals('A', 0, Int64(L.HitTest(2)));
+  L.InsertGap(2, 6);
+  AssertEquals('at the end', Float64(W + 16), Float64(L.Width()), 0.0001);
+  AssertEquals(Float64(6), Float64(L.GapAt(2)), 0.0001);
+  { The shaped run is shared (the shaper's cache): another line of the
+    same text has no gaps. }
+  AssertEquals('another line of the text', Float64(W), Float64(TTextLine.Create(DefaultFont(20), 'AV').Width()),
+    0.0001);
+  AssertEquals(Float64(599 * 0.02), Float64(TTextLine.Create(DefaultFont(20), 'AV').CaretX(1)), 0.0001);
 end;
 
 procedure TTextTests.TestMissingGlyphIsNotdef;

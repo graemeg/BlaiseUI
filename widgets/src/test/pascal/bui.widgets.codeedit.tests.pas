@@ -34,6 +34,7 @@ type
     procedure TestSelectionCopyPaste;
     procedure TestUndoRedo;
     procedure TestLargeFileScrolls;
+    procedure TestScrolledSignal;
     procedure TestCentreCaret;
     procedure TestCentreCaretBeforeLayout;
     procedure TestSetSelection;
@@ -41,7 +42,11 @@ type
     procedure TestReplaceSelectionUndoes;
     procedure TestDecorations;
     procedure TestGutterClick;
+    { A view of a file's lines from line 40 numbers them so. }
+    procedure TestFirstLineNumber;
     procedure TestGoldenCodeEditorDecorations;
+    { The run glyph: an outlined triangle, apart from the filled execution arrow. }
+    procedure TestGoldenRunGlyph;
     procedure TestProblems;
     procedure TestGoldenCodeEditorProblems;
     procedure TestGoldenCodeEditorMarks;
@@ -62,6 +67,24 @@ type
     procedure TestProblemTooltips;
     procedure TestLineNotes;
     procedure TestGoldenCodeEditorLineNotes;
+    { Inlay hints: a hint before a column moves the text after it right;
+      typing at it keeps it there, an edit before it moves it, and one
+      deleting its place drops it. }
+    procedure TestInlays;
+    procedure TestGoldenCodeEditorInlays;
+    { Multiple carets: typing, deleting and Enter at each, as one undo
+      step; the movement keys move each; Escape and a click leave one. }
+    procedure TestMultipleCaretsEdit;
+    procedure TestMultipleCaretsMove;
+    procedure TestMultipleCaretsClipboard;
+    { Alt+Shift+click adds a caret, and on a caret removes it. }
+    procedure TestAltShiftClickAddsACaret;
+    { Select Next Occurrence: the word at the caret, then each next
+      occurrence of the selection (a whole word when it began as one),
+      wrapping; Unselect Occurrence; Select All Occurrences. }
+    procedure TestSelectNextOccurrence;
+    procedure TestSelectAllOccurrences;
+    procedure TestGoldenCodeEditorMultipleCarets;
     procedure TestFoldingRows;
     procedure TestFoldingCaret;
     procedure TestFoldingFollowsEdits;
@@ -264,6 +287,35 @@ begin
   AssertTrue('description has the caret', Pos('line 5001', D.Find(srMultiLineText, 'Source').Description) >= 0);
 end;
 
+{ Scrolled fires when the view moves (the wheel, a key, the caret
+  centred), once each time, and not when nothing moved. }
+procedure TCodeEditTests.TestScrolledSignal;
+var
+  D: TTestDriver;
+  S: string;
+  I, N: Int;
+begin
+  D := NewDriver();
+  S := '';
+  for I := 1 to 500 do
+    S := S + 'line ' + IntToStr(I) + #10;
+  FEd.Text := S;
+  N := 0;
+  FEd.Scrolled.Connect(procedure () begin N := N + 1; end);
+  D.Scroll(PointF(200, 100), 300);
+  AssertEquals('the wheel', 1, N);
+  D.Scroll(PointF(200, 100), -1.0e9);
+  AssertEquals('back to the top', 2, N);
+  D.Scroll(PointF(200, 100), -1.0e9);
+  AssertEquals('already at the top', 2, N);
+  D.PressKey(kcEnd, [mdControl]);
+  AssertEquals('the caret at the end', 3, N);
+  FEd.SetCaret(250, 0);
+  AssertEquals('the caret brought into view', 4, N);
+  FEd.CentreCaret();
+  AssertEquals('centred', 5, N);
+end;
+
 function Lines(N: Int): string;
 var
   I: Int;
@@ -404,6 +456,16 @@ begin
   AssertTrue('the caret stays', FEd.Caret = CodePos(0, 3));
 end;
 
+procedure TCodeEditTests.TestFirstLineNumber;
+begin
+  NewDriver();
+  FEd.Text := Sample;
+  AssertEquals('from 1 unless told', '1', FEd.LineNumberText(0));
+  FEd.FirstLineNumber := 40;
+  AssertEquals('40', FEd.LineNumberText(0));
+  AssertEquals('41', FEd.LineNumberText(1));
+end;
+
 procedure TCodeEditTests.TestGoldenCodeEditorDecorations;
 var
   D: TTestDriver;
@@ -420,6 +482,24 @@ begin
   FEd.SetDecorations(A);
   D.RunFrames(1);
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-decorations', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+procedure TCodeEditTests.TestGoldenRunGlyph;
+var
+  D: TTestDriver;
+  A: TLineDecorations;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(A, 2);
+  A[0] := LineDecoration(0, ggRun, TColor.FromHex('#208a3c'), TColor.FromHex('#00000000'));
+  A[1] := LineDecoration(5, ggArrow, TColor.FromHex('#3574f0'), TColor.FromHex('#3574f0').WithAlpha(48));
+  FEd.SetDecorations(A);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-run-glyph', Msg);
   AssertTrue(Msg, Ok);
 end;
 
@@ -963,6 +1043,246 @@ begin
   FEd.SetCaret(5, 2);
   D.RunFrames(1);
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-line-notes', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+function Inlays(const ALines, ACols: array of Int; const ATexts: array of string): TCodeInlays;
+var
+  I: Int;
+begin
+  SetLength(Result, Length(ALines));
+  for I := 0 to Length(ALines) - 1 do
+    Result[I] := CodeInlay(ALines[I], ACols[I], ATexts[I]);
+end;
+
+{ Each caret as 'line:col' (with '-line:col' for its anchor when it has a
+  selection), in document order. }
+function CaretsText(AEd: TCodeEditor): string;
+var
+  I: Int;
+begin
+  Result := '';
+  for I := 0 to AEd.CaretCount() - 1 do
+  begin
+    if Result <> '' then
+      Result := Result + ' ';
+    if AEd.CaretAnchor(I) <> AEd.CaretPos(I) then
+      Result := Result + IntToStr(AEd.CaretAnchor(I).Line) + ':' + IntToStr(AEd.CaretAnchor(I).Col) + '-';
+    Result := Result + IntToStr(AEd.CaretPos(I).Line) + ':' + IntToStr(AEd.CaretPos(I).Col);
+  end;
+end;
+
+procedure TCodeEditTests.TestMultipleCaretsEdit;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'one' + #10 + '  two' + #10 + 'three';
+  FEd.SetCaret(0, 3);
+  AssertEquals(1, FEd.CaretCount());
+  FEd.AddCaret(CodePos(1, 5), CodePos(1, 5));
+  FEd.AddCaret(CodePos(2, 5), CodePos(2, 5));
+  AssertEquals(3, FEd.CaretCount());
+  AssertEquals('the one added last is the caret', 2, FEd.Caret.Line);
+  AssertEquals('0:3 1:5 2:5', CaretsText(FEd));
+  D.TypeText('!?');
+  AssertEquals('one!?' + #10 + '  two!?' + #10 + 'three!?', FEd.Text);
+  AssertEquals('0:5 1:7 2:7', CaretsText(FEd));
+  D.PressKey(kcBackspace, []);
+  AssertEquals('one!' + #10 + '  two!' + #10 + 'three!', FEd.Text);
+  D.PressKey(kcEnter, []);
+  AssertEquals('each line''s indentation', 'one!' + #10 + #10 + '  two!' + #10 + '  ' + #10 + 'three!' + #10, FEd.Text);
+  FEd.Undo();
+  AssertEquals('one step', 'one!' + #10 + '  two!' + #10 + 'three!', FEd.Text);
+  FEd.Undo();
+  FEd.Undo();
+  AssertEquals('one' + #10 + '  two' + #10 + 'three', FEd.Text);
+  { Delete, and carets meeting become one. }
+  FEd.Text := 'abcd';
+  FEd.SetCaret(0, 1);
+  FEd.AddCaret(CodePos(0, 2), CodePos(0, 2));
+  D.PressKey(kcDelete, []);
+  AssertEquals('ad', FEd.Text);
+  AssertEquals('0:1 0:1 merge', 1, FEd.CaretCount());
+end;
+
+procedure TCodeEditTests.TestMultipleCaretsMove;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'alpha beta' + #10 + 'gamma delta';
+  FEd.SetCaret(0, 0);
+  FEd.AddCaret(CodePos(1, 0), CodePos(1, 0));
+  D.PressKey(kcRight, [mdControl]);
+  AssertEquals('a word each', '0:5 1:5', CaretsText(FEd));
+  D.PressKey(kcEnd, [mdShift]);
+  AssertEquals('0:5-0:10 1:5-1:11', CaretsText(FEd));
+  D.TypeText('!');
+  AssertEquals('alpha!' + #10 + 'gamma!', FEd.Text);
+  D.PressKey(kcUp, []);
+  AssertEquals('Up on the first line: its start', '0:0 0:6', CaretsText(FEd));
+  D.PressKey(kcHome, []);
+  AssertEquals('carets that meet become one', '0:0', CaretsText(FEd));
+  FEd.AddCaret(CodePos(1, 2), CodePos(1, 2));
+  D.PressKey(kcEscape, []);
+  AssertEquals('Escape: the caret added last', '1:2', CaretsText(FEd));
+  FEd.AddCaret(CodePos(0, 1), CodePos(0, 1));
+  D.ClickAt(PointF(300, 10));
+  AssertEquals('a click: one', 1, FEd.CaretCount());
+  FEd.AddCaret(CodePos(1, 1), CodePos(1, 1));
+  FEd.SetCaret(0, 0);
+  AssertEquals('SetCaret: one', '0:0', CaretsText(FEd));
+end;
+
+procedure TCodeEditTests.TestMultipleCaretsClipboard;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'ab cd' + #10 + 'ef gh';
+  FEd.SetSelection(CodePos(0, 0), CodePos(0, 2));
+  FEd.AddCaret(CodePos(1, 0), CodePos(1, 2));
+  D.PressChar('c', [mdControl]);
+  AssertEquals('a line each', 'ab' + #10 + 'ef', FPlatform.Clipboard(ckStandard).GetText());
+  D.PressKey(kcEnd, []);
+  D.PressChar('v', [mdControl]);
+  AssertEquals('a line to each caret', 'ab cdab' + #10 + 'ef ghef', FEd.Text);
+  FPlatform.Clipboard(ckStandard).SetText('X');
+  D.PressChar('v', [mdControl]);
+  AssertEquals('the whole text at each', 'ab cdabX' + #10 + 'ef ghefX', FEd.Text);
+  D.PressKey(kcHome, [mdShift]);
+  D.PressChar('x', [mdControl]);
+  AssertEquals('cut', #10, FEd.Text);
+  AssertEquals('ab cdabX' + #10 + 'ef ghefX', FPlatform.Clipboard(ckStandard).GetText());
+end;
+
+procedure TCodeEditTests.TestAltShiftClickAddsACaret;
+var
+  D: TTestDriver;
+  P: TPointF;
+begin
+  D := NewDriver();
+  FEd.Text := 'one' + #10 + 'two' + #10 + 'three';
+  FEd.SetCaret(0, 1);
+  P := FEd.PointOf(CodePos(2, 2));
+  D.ClickWith(PointF(P.X + 1, P.Y + 4), [mdAlt, mdShift]);
+  AssertEquals('0:1 2:2', CaretsText(FEd));
+  AssertEquals('the caret', 2, FEd.Caret.Line);
+  P := FEd.PointOf(CodePos(0, 1));
+  D.ClickWith(PointF(P.X + 1, P.Y + 4), [mdAlt, mdShift]);
+  AssertEquals('on a caret: removed', '2:2', CaretsText(FEd));
+  D.ClickWith(PointF(P.X + 1, P.Y + 4), [mdAlt, mdShift]);
+  D.TypeText('_');
+  AssertEquals('o_ne' + #10 + 'two' + #10 + 'th_ree', FEd.Text);
+end;
+
+procedure TCodeEditTests.TestSelectNextOccurrence;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'foo food foo' + #10 + 'Foo foo';
+  FEd.SetCaret(0, 1);
+  AssertTrue(FEd.SelectNextOccurrence());
+  AssertEquals('the word', '0:0-0:3', CaretsText(FEd));
+  AssertTrue(FEd.SelectNextOccurrence());
+  AssertEquals('a whole word, not food', '0:0-0:3 0:9-0:12', CaretsText(FEd));
+  AssertTrue(FEd.SelectNextOccurrence());
+  AssertEquals('the case as written', '0:0-0:3 0:9-0:12 1:4-1:7', CaretsText(FEd));
+  AssertFalse('no more', FEd.SelectNextOccurrence());
+  AssertEquals(3, FEd.CaretCount());
+  AssertTrue(FEd.UnselectOccurrence());
+  AssertEquals('0:0-0:3 0:9-0:12', CaretsText(FEd));
+  AssertEquals('the one before is the caret', 9, FEd.Anchor.Col);
+  D.TypeText('x');
+  AssertEquals('x food x' + #10 + 'Foo foo', FEd.Text);
+  { A selection made by hand matches inside words too, and wraps. }
+  FEd.Text := 'ab cab' + #10 + 'ab';
+  FEd.SetSelection(CodePos(1, 0), CodePos(1, 2));
+  AssertTrue(FEd.SelectNextOccurrence());
+  AssertEquals('wrapped to the start', '0:0-0:2 1:0-1:2', CaretsText(FEd));
+  AssertTrue(FEd.SelectNextOccurrence());
+  AssertEquals('0:0-0:2 0:4-0:6 1:0-1:2', CaretsText(FEd));
+end;
+
+procedure TCodeEditTests.TestSelectAllOccurrences;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := 'n := n + 1;' + #10 + 'WriteLn(n, nn);';
+  FEd.SetCaret(1, 8);
+  AssertTrue(FEd.SelectAllOccurrences());
+  AssertEquals('0:0-0:1 0:5-0:6 1:8-1:9', CaretsText(FEd));
+  AssertEquals('the caret stays the one it was', 1, FEd.Caret.Line);
+  D.TypeText('Count');
+  AssertEquals('Count := Count + 1;' + #10 + 'WriteLn(Count, nn);', FEd.Text);
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorMultipleCarets;
+var
+  D: TTestDriver;
+  Msg: string;
+begin
+  D := NewDriver();
+  FEd.Text := 'procedure Run(N: Int);' + #10 + 'begin' + #10 + '  N := N + 1;' + #10 + '  WriteLn(N);' + #10 + 'end;';
+  FEd.SetCaret(2, 3);
+  FEd.SelectAllOccurrences();
+  FEd.AddCaret(CodePos(4, 4), CodePos(4, 4));
+  D.RunFrames(1);
+  AssertTrue(Msg, D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-multiple-carets', Msg));
+end;
+
+procedure TCodeEditTests.TestInlays;
+var
+  D: TTestDriver;
+  X3, X4, X7: Float32;
+begin
+  D := NewDriver();
+  FEd.Text := 'Foo(1, 2);' + #10 + 'Bar(3);';
+  X3 := FEd.PointOf(CodePos(0, 3)).X;
+  X4 := FEd.PointOf(CodePos(0, 4)).X;
+  X7 := FEd.PointOf(CodePos(0, 7)).X;
+  FEd.SetInlays(Inlays([0, 0], [7, 4], ['B:', 'A:']));
+  AssertEquals(2, FEd.InlayCount());
+  AssertEquals('in order', 4, FEd.Inlay(0).Col);
+  AssertEquals(Float64(X3), Float64(FEd.PointOf(CodePos(0, 3)).X), 0.0);
+  AssertTrue('the argument after its hint', FEd.PointOf(CodePos(0, 4)).X > X4 + 8);
+  AssertTrue('after both', FEd.PointOf(CodePos(0, 7)).X - X7 > FEd.PointOf(CodePos(0, 4)).X - X4 + 8);
+  AssertEquals('the other line as it was', Float64(X4), Float64(FEd.PointOf(CodePos(1, 4)).X), 0.0);
+  { Typing at a hint: the text is the argument's, after it. }
+  FEd.SetCaret(0, 4);
+  D.TypeText('9');
+  AssertEquals(2, FEd.InlayCount());
+  AssertEquals('stays', 4, FEd.Inlay(0).Col);
+  AssertEquals('moves with its text', 8, FEd.Inlay(1).Col);
+  { Deleting a hint's place drops it. }
+  FEd.SetSelection(CodePos(0, 6), CodePos(0, 9));
+  D.TypeText('x');
+  AssertEquals(1, FEd.InlayCount());
+  AssertEquals(4, FEd.Inlay(0).Col);
+  { A line inserted above moves it down. }
+  FEd.SetCaret(0, 0);
+  D.PressKey(kcEnter, []);
+  AssertEquals(1, FEd.Inlay(0).Line);
+  FEd.ClearInlays();
+  AssertEquals(0, FEd.InlayCount());
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorInlays;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := 'procedure Run(N: Int);' + #10 + 'begin' + #10 + '  Resize(640, 480, True);' + #10 +
+    '  WriteLn(N);' + #10 + 'end;';
+  FEd.SetInlays(Inlays([2, 2, 2], [9, 14, 19], ['AWidth:', 'AHeight:', 'ARedraw:']));
+  FEd.SetCaret(2, 9);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-inlays', Msg);
   AssertTrue(Msg, Ok);
 end;
 

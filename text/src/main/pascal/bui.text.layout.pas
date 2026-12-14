@@ -55,6 +55,8 @@ type
     FText: string;
     FRun: TGlyphRun;
     FPath: TPath;
+    FGapAt: array of Int;
+    FGapWidth: array of Float32;
     procedure BuildPath();
   public
     constructor Create(AFont: TFont; const AText: string; AShaper: ITextShaper = nil);
@@ -66,6 +68,12 @@ type
     function CaretX(AIndex: Int): Float32;
     { The byte offset nearest to X. }
     function HitTest(AX: Float32): Int;
+    { A gap of AWidth pixels before byte AIndex (at the end for the end):
+      the text from AIndex moves right, its carets and hits with it (a code
+      editor's inlay hints).  The caret at AIndex is after the gap. }
+    procedure InsertGap(AIndex: Int; AWidth: Float32);
+    { The width of the gaps before byte AIndex; 0 for none. }
+    function GapAt(AIndex: Int): Float32;
     { Draw with the baseline at AOrigin.Y and the line starting at AOrigin.X. }
     procedure Draw(ACanvas: ICanvas; const AOrigin: TPointF; const APaint: TPaint);
     { Draw with the top of the line box at ATopLeft. }
@@ -178,6 +186,53 @@ begin
       Exit(G.Cluster);
   end;
   Result := Length(FText);
+end;
+
+function CopyRun(ARun: TGlyphRun): TGlyphRun;
+var
+  I: Int;
+begin
+  Result := TGlyphRun.Create();
+  Result.Face := ARun.Face;
+  SetLength(Result.Glyphs, ARun.Count);
+  for I := 0 to ARun.Count - 1 do
+    Result.Glyphs[I] := ARun.Glyphs[I];
+  Result.Count := ARun.Count;
+  Result.Width := ARun.Width;
+  Result.TextLength := ARun.TextLength;
+end;
+
+procedure TTextLine.InsertGap(AIndex: Int; AWidth: Float32);
+var
+  I, N: Int;
+  Units: Int32;
+begin
+  if AWidth <= 0 then
+    Exit;
+  Units := Round(AWidth / FFont.Scale());
+  { The shaper's run is shared (TCachingShaper): this line's own copy. }
+  if Length(FGapAt) = 0 then
+    FRun := CopyRun(FRun);
+  for I := 0 to FRun.Count - 1 do
+    if FRun.Glyphs[I].Cluster >= AIndex then
+      FRun.Glyphs[I].X := FRun.Glyphs[I].X + Units;
+  FRun.Width := FRun.Width + Units;
+  FPath := nil;
+  N := Length(FGapAt);
+  SetLength(FGapAt, N + 1);
+  SetLength(FGapWidth, N + 1);
+  FGapAt[N] := AIndex;
+  FGapWidth[N] := Units * FFont.Scale();
+end;
+
+function TTextLine.GapAt(AIndex: Int): Float32;
+var
+  I: Int;
+begin
+  Result := 0;
+  for I := 0 to Length(FGapAt) - 1 do
+    if FGapAt[I] = AIndex then
+      Result := Result + FGapWidth[I];
 end;
 
 procedure TTextLine.BuildPath();
