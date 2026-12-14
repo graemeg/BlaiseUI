@@ -35,12 +35,18 @@ type
     FAlign: THorizontalTextAlign;
     FLines: TList<TTextLine>;
     FWrapWidth: Float32;
+    FWordWrap: Boolean;
     FParagraph: TParagraphLayout;
+    FParagraphWidth: Float32;
     procedure SetText(const AValue: string);
     procedure SetTextStyle(AValue: TTextStyle);
     procedure SetWrapWidth(AValue: Float32);
-    { The text wrapped at WrapWidth, when that is set. }
-    function Paragraph(): TParagraphLayout;
+    procedure SetWordWrap(AValue: Boolean);
+    { The width to wrap at, given AAvailable: WrapWidth, the available
+      width with WordWrap (the narrower of the two with both), 0 for none. }
+    function WrapAt(AAvailable: Float32): Float32;
+    { The text wrapped at AWidth. }
+    function Paragraph(AWidth: Float32): TParagraphLayout;
     { One shaped line per line of the text: a #10 starts a new line. }
     function Lines(): TList<TTextLine>;
   protected
@@ -56,6 +62,10 @@ type
     { Above 0, the text wraps between words to stay this wide; 0 (the
       default) keeps each line of the text whole. }
     property WrapWidth: Float32 read FWrapWidth write SetWrapWidth;
+    { The text wraps between words (inside a word wider than the line) to
+      the width the layout gives the label, and rewraps when that changes;
+      measured without a width limit it keeps each line whole. }
+    property WordWrap: Boolean read FWordWrap write SetWordWrap;
   end;
 
   TButton = class(TWidget)
@@ -157,10 +167,30 @@ begin
   Invalidate();
 end;
 
-function TLabel.Paragraph(): TParagraphLayout;
+procedure TLabel.SetWordWrap(AValue: Boolean);
 begin
-  if FParagraph = nil then
-    FParagraph := TParagraphLayout.Create(Theme().Font(FTextStyle), FText, FWrapWidth);
+  if FWordWrap = AValue then
+    Exit;
+  FWordWrap := AValue;
+  FParagraph := nil;
+  RequestLayout();
+  Invalidate();
+end;
+
+function TLabel.WrapAt(AAvailable: Float32): Float32;
+begin
+  Result := FWrapWidth;
+  if FWordWrap and (AAvailable < Unbounded / 2) and ((Result <= 0) or (AAvailable < Result)) then
+    Result := MaxF(1, AAvailable);
+end;
+
+function TLabel.Paragraph(AWidth: Float32): TParagraphLayout;
+begin
+  if (FParagraph = nil) or (FParagraphWidth <> AWidth) then
+  begin
+    FParagraph := TParagraphLayout.Create(Theme().Font(FTextStyle), FText, AWidth);
+    FParagraphWidth := AWidth;
+  end;
   Result := FParagraph;
 end;
 
@@ -186,9 +216,14 @@ function TLabel.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
 var
   L: TTextLine;
   W, H: Float32;
+  P: TParagraphLayout;
 begin
-  if FWrapWidth > 0 then
-    Exit(SizeF(Paragraph().Width(), Paragraph().Height()));
+  W := WrapAt(AConstraints.MaxWidth);
+  if W > 0 then
+  begin
+    P := Paragraph(W);
+    Exit(SizeF(P.Width(), P.Height()));
+  end;
   W := 0;
   H := 0;
   for L in Lines() do
@@ -205,11 +240,20 @@ var
   X, Y, H: Float32;
   L: TTextLine;
   Ink: TPaint;
+  P: TParagraphLayout;
+  W: Float32;
 begin
   Ink := PaintSolid(Theme().ColorFor(FColorRole, StyleClass, States()));
-  if FWrapWidth > 0 then
+  { The lines measured, unless they no longer fit the bounds (a pixel's
+    rounding aside). }
+  W := WrapAt(Bounds.Width + 1);
+  if W > 0 then
   begin
-    Paragraph().Draw(ACanvas, PointF(0, (Bounds.Height - Paragraph().Height()) / 2), Ink);
+    if FWordWrap and (FParagraph <> nil) and (FParagraph.Width() <= W) then
+      P := FParagraph
+    else
+      P := Paragraph(W);
+    P.Draw(ACanvas, PointF(0, (Bounds.Height - P.Height()) / 2), Ink);
     Exit;
   end;
   H := 0;

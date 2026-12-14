@@ -108,6 +108,8 @@ type
     { The window reports becoming the active window, and losing that. }
     procedure TestActiveChangedFollowsTheFocusOfTheWindow;
     procedure TestLabelLineBreaks;
+    procedure TestLabelWordWrap;
+    procedure TestGoldenLabelWordWrap;
     procedure TestLabelTextRepaintsOnlyWhatMoved;
     procedure TestLayoutRepaintMatchesAFullRepaint;
     procedure TestDamageApartIsRepaintedApart;
@@ -996,6 +998,80 @@ begin
   AssertEquals('as wide as the widest line',
     Float64(Wide.Measure(TSizeConstraints.Loose(SizeF(400, 200))).Width),
     Float64(Two.Measure(TSizeConstraints.Loose(SizeF(400, 200))).Width), 0.01);
+end;
+
+procedure TWidgetTests.TestLabelWordWrap;
+const
+  LongText = 'pasbuild resolve failed (exit code 1): Dependency "florialib:0.0.1-SNAPSHOT" not found ' +
+    'for target /home/someone/projects/a/rather/long/path/with/no/spaces/at/all/in/it/project.xml';
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  Col: TVBox;
+  Short, Long, Plain: TLabel;
+  D: TTestDriver;
+  LineH, NarrowH: Float64;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Wrap', 300, 400);
+  Col := TVBox.Create(nil);
+  Col.Padding := TInsets.Uniform(10);
+  Short := TLabel.Create(Col, 'Hexagram');
+  Short.WordWrap := True;
+  Short.Layout.HAlign := alStart;
+  Long := TLabel.Create(Col, LongText);
+  Long.WordWrap := True;
+  Long.Layout.HAlign := alStart;
+  Plain := TLabel.Create(Col, 'Hexagram');
+  Plain.Layout.HAlign := alStart;
+  W.SetRoot(Col);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  LineH := Plain.Bounds.Height;
+  AssertEquals('a short text keeps its own width', Float64(Plain.Bounds.Width),
+    Float64(Short.Bounds.Width), 0.01);
+  AssertEquals('a short text keeps one line', LineH, Float64(Short.Bounds.Height), 0.01);
+  AssertTrue('the long text stays inside the window: ' + FloatToStr(Long.Bounds.Width),
+    Long.Bounds.Width <= 280.01);
+  NarrowH := Long.Bounds.Height;
+  AssertTrue('the long text takes several lines', NarrowH >= 3 * LineH - 0.01);
+  D.Resize(900, 400);
+  D.RunFrames(1);
+  AssertTrue('wider, it rewraps to fewer lines', Long.Bounds.Height < NarrowH - 0.01);
+  AssertTrue('and still fits: ' + FloatToStr(Long.Bounds.Width), Long.Bounds.Width <= 880.01);
+  AssertEquals('unbounded, it is one line',
+    Float64(Plain.Measure(TSizeConstraints.Unconstrained()).Height),
+    Float64(Long.Measure(TSizeConstraints.Unconstrained()).Height), 0.01);
+end;
+
+procedure TWidgetTests.TestGoldenLabelWordWrap;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  Col: TVBox;
+  L: TLabel;
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Wrap', 320, 160);
+  Col := TVBox.Create(nil);
+  Col.Padding := TInsets.Uniform(12);
+  L := TLabel.Create(Col, 'pasbuild resolve failed (exit code 1): Dependency "florialib:0.0.1-SNAPSHOT" ' +
+    'not found for target /home/someone/projects/a/long/path/with/no/spaces/project.xml');
+  L.WordWrap := True;
+  L.ColorRole := crError;
+  L.Layout.HAlign := alStart;
+  W.SetRoot(Col);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'label-word-wrap', Msg);
+  AssertTrue(Msg, Ok);
 end;
 
 procedure TWidgetTests.TestPixelSnappingSharesEdges;
