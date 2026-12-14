@@ -72,6 +72,8 @@ type
     procedure TestTreeLazyItemWithoutChildren;
     procedure TestTreeItemIcon;
     procedure TestTreeItemDetail;
+    procedure TestTreeItemTextColor;
+    procedure TestTabTextColor;
     procedure TestTreeItemIconTooltip;
     procedure TestToolButtonIcon;
     procedure TestToolButtonDropDown;
@@ -864,6 +866,61 @@ begin
   D.RunFrames(1);
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'tree-detail', Msg);
   AssertTrue(Msg, Ok);
+end;
+
+procedure TViewsTests.TestTreeItemTextColor;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  Tree: TTreeView;
+  It: TTreeItem;
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Colours', 260, 110);
+  Tree := TTreeView.Create(nil);
+  Tree.AccessibleName := 'Project';
+  It := Tree.AddRoot('src');
+  AssertEquals('the theme''s colour unless set', 0, Int(It.TextColor.A));
+  It.Expanded := True;
+  It.Add('changed.pas').TextColor := TColor.FromHex('#3574f0');
+  It.Add('new.pas').TextColor := TColor.FromHex('#208a3c');
+  It.Add('same.pas');
+  Tree.ItemsChanged();
+  W.SetRoot(Tree);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'tree-text-color', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+procedure TViewsTests.TestTabTextColor;
+var
+  D: TTestDriver;
+  Tabs: TTabControl;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := ManyTabsDriver(Tabs);
+  AssertEquals('the theme''s colour unless set', 0, Int(Tabs.TabColor(1).A));
+  Tabs.SetTabColor(1, TColor.FromHex('#3574f0'));
+  Tabs.SetTabColor(2, TColor.FromHex('#208a3c'));
+  Tabs.SetTabColor(99, TColor.FromHex('#208a3c'));
+  AssertEquals('#3574f0ff', Tabs.TabColor(1).ToHex());
+  AssertEquals('an unknown tab has none', 0, Int(Tabs.TabColor(99).A));
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'tab-text-color', Msg);
+  AssertTrue(Msg, Ok);
+  { The colour stays with its tab. }
+  Tabs.RemoveTab(0);
+  AssertEquals('#3574f0ff', Tabs.TabColor(0).ToHex());
+  AssertEquals('#208a3cff', Tabs.TabColor(1).ToHex());
+  AssertEquals(0, Int(Tabs.TabColor(2).A));
+  Tabs.AddTab('more.pas', TLabel.Create(nil, 'More'));
+  AssertEquals('a new tab has none', 0, Int(Tabs.TabColor(Tabs.TabCount() - 1).A));
 end;
 
 procedure TViewsTests.TestToolButtonIcon;

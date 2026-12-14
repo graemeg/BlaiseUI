@@ -45,6 +45,9 @@ type
     { A view of a file's lines from line 40 numbers them so. }
     procedure TestFirstLineNumber;
     procedure TestGoldenCodeEditorDecorations;
+    procedure TestChangeMarks;
+    procedure TestChangeMarkClicked;
+    procedure TestGoldenCodeEditorChangeMarks;
     { The run glyph: an outlined triangle, apart from the filled execution arrow. }
     procedure TestGoldenRunGlyph;
     procedure TestProblems;
@@ -464,6 +467,80 @@ begin
   FEd.FirstLineNumber := 40;
   AssertEquals('40', FEd.LineNumberText(0));
   AssertEquals('41', FEd.LineNumberText(1));
+end;
+
+procedure TCodeEditTests.TestChangeMarks;
+var
+  M: TChangeMarks;
+begin
+  NewDriver();
+  FEd.Text := Sample;
+  SetLength(M, 3);
+  M[0] := LineChangeMark(5, 2, TColor.FromHex('#3574f0'));
+  M[1] := LineChangeMark(1, 1, TColor.FromHex('#208a3c'));
+  { Lines deleted before line 8. }
+  M[2] := LineChangeMark(8, 0, TColor.FromHex('#868a91'));
+  FEd.SetChangeMarks(M);
+  AssertEquals(3, FEd.ChangeMarkCount());
+  AssertEquals('kept in line order', 1, FEd.ChangeMark(0).Line);
+  AssertEquals(5, FEd.ChangeMark(1).Line);
+  AssertEquals(-1, FEd.ChangeMarkAtLine(0));
+  AssertEquals(0, FEd.ChangeMarkAtLine(1));
+  AssertEquals(1, FEd.ChangeMarkAtLine(5));
+  AssertEquals(1, FEd.ChangeMarkAtLine(6));
+  AssertEquals(-1, FEd.ChangeMarkAtLine(7));
+  AssertEquals('a deletion is marked on the line after it', 2, FEd.ChangeMarkAtLine(8));
+  FEd.ClearChangeMarks();
+  AssertEquals(0, FEd.ChangeMarkCount());
+  AssertEquals(-1, FEd.ChangeMarkAtLine(1));
+end;
+
+procedure TCodeEditTests.TestChangeMarkClicked;
+var
+  D: TTestDriver;
+  M: TChangeMarks;
+  B: TRectF;
+  Clicked, Mark: Int;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(M, 1);
+  M[0] := LineChangeMark(2, 2, TColor.FromHex('#3574f0'));
+  FEd.SetChangeMarks(M);
+  Clicked := -1;
+  Mark := -1;
+  FEd.GutterClicked.Connect(procedure (ALine: Int) begin Clicked := ALine; end);
+  FEd.ChangeMarkClicked.Connect(procedure (AIndex: Int) begin Mark := AIndex; end);
+  D.RunFrames(1);
+  B := FEd.WindowBounds();
+  D.ClickAt(PointF(B.Left + FEd.ChangeMarkX(), B.Top + FEd.LineHeight() * 3.5));
+  AssertEquals('the bar answers with its mark', 0, Mark);
+  AssertEquals('and is not a gutter click', -1, Clicked);
+  Mark := -1;
+  D.ClickAt(PointF(B.Left + FEd.ChangeMarkX(), B.Top + FEd.LineHeight() * 0.5));
+  AssertEquals('an unmarked line has no mark', -1, Mark);
+  AssertEquals('so it is a gutter click', 0, Clicked);
+  D.ClickAt(PointF(B.Left + 4, B.Top + FEd.LineHeight() * 2.5));
+  AssertEquals('the left margin is still a gutter click', 2, Clicked);
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorChangeMarks;
+var
+  D: TTestDriver;
+  M: TChangeMarks;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(M, 3);
+  M[0] := LineChangeMark(1, 1, TColor.FromHex('#208a3c'));
+  M[1] := LineChangeMark(3, 2, TColor.FromHex('#3574f0'));
+  M[2] := LineChangeMark(7, 0, TColor.FromHex('#868a91'));
+  FEd.SetChangeMarks(M);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-change-marks', Msg);
+  AssertTrue(Msg, Ok);
 end;
 
 procedure TCodeEditTests.TestGoldenCodeEditorDecorations;

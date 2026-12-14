@@ -95,6 +95,17 @@ type
 
   TLineDecorations = array of TLineDecoration;
 
+  { Lines changed against a base version (what a version control system
+    has committed), shown as a bar in the gutter between the line numbers
+    and the fold markers: Count lines from Line, or with Count 0 lines
+    deleted before Line, drawn as a wedge on that line's top edge. }
+  TChangeMark = record
+    Line, Count: Int;
+    Color: TColor;
+  end;
+
+  TChangeMarks = array of TChangeMark;
+
   { A problem in a range of one line (a compiler error or warning), shown
     with a wavy underline in its colour. }
   TCodeProblem = record
@@ -249,6 +260,7 @@ type
     FPairMarks: TCodeMarks;
     FUsageMarks: TCodeMarks;
     FDecorations: TLineDecorations;
+    FChangeMarks: TChangeMarks;
     FProblems: TCodeProblems;
     FHoverText: TCodeHoverFunc;
     FLineNotes: TDictionary<Int, string>;
@@ -284,6 +296,7 @@ type
     function FirstMarkOn(ALine: Int): Int;
     function FirstDecorationOn(ALine: Int): Int;
     procedure PaintGlyph(ACanvas: ICanvas; const D: TLineDecoration; AY: Float32);
+    procedure PaintChangeMark(ACanvas: ICanvas; ALine: Int; AY: Float32);
     function GutterWidth(): Float32;
     function TextLeft(): Float32;
     function LineLayout(AIndex: Int): TTextLine;
@@ -352,6 +365,9 @@ type
     TextChanged: TNotifySignal;
     { A press in the gutter, with its line; the caret does not move. }
     GutterClicked: TSignal<Int>;
+    { A press on a change mark's bar, with the mark's index; it is not a
+      GutterClicked. }
+    ChangeMarkClicked: TSignal<Int>;
     CaretMoved: TNotifySignal;
     { The view moved: ScrollOffset changed. }
     Scrolled: TNotifySignal;
@@ -435,6 +451,15 @@ type
     procedure ClearDecorations();
     function DecorationCount(): Int;
     function Decoration(AIndex: Int): TLineDecoration;
+    { Replace the change marks (any order; kept by line). }
+    procedure SetChangeMarks(const AMarks: TChangeMarks);
+    procedure ClearChangeMarks();
+    function ChangeMarkCount(): Int;
+    function ChangeMark(AIndex: Int): TChangeMark;
+    { The mark covering ALine, or the deletion marked on it; -1 if none. }
+    function ChangeMarkAtLine(ALine: Int): Int;
+    { The x of the change marks' bar (widget coordinates). }
+    function ChangeMarkX(): Float32;
     function LineHeight(): Float32;
     procedure SelectAll();
     function SelectedText(): string;
@@ -486,6 +511,7 @@ type
 function CodePos(ALine, ACol: Int): TCodePos;
 function CodeMark(ALine, ACol, ALength: Int): TCodeMark;
 function LineDecoration(ALine: Int; AGlyph: TGutterGlyph; const AColor, ABackground: TColor): TLineDecoration;
+function LineChangeMark(ALine, ACount: Int; const AColor: TColor): TChangeMark;
 function CodeProblem(ALine, ACol, ALength: Int; const AColor: TColor; const AMessage: string): TCodeProblem;
 function FoldRegion(AStartLine, AEndLine: Int): TFoldRegion;
 function CodeInlay(ALine, ACol: Int; const AText: string): TCodeInlay;
@@ -498,6 +524,9 @@ uses
 
 const
   GutterPadding = 12;
+  { The change marks' bar: its width, and its gap to the fold column. }
+  ChangeBarWidth = 3;
+  ChangeBarRight = 3;
   TextPadding = 6;
   UndoLimit = 200;
   BarWidth = 8;
@@ -535,6 +564,13 @@ begin
   Result.Glyph := AGlyph;
   Result.Color := AColor;
   Result.Background := ABackground;
+end;
+
+function LineChangeMark(ALine, ACount: Int; const AColor: TColor): TChangeMark;
+begin
+  Result.Line := ALine;
+  Result.Count := ACount;
+  Result.Color := AColor;
 end;
 
 function FoldRegion(AStartLine, AEndLine: Int): TFoldRegion;
@@ -1111,6 +1147,7 @@ begin
   CaretMoved := TNotifySignal.Create();
   Scrolled := TNotifySignal.Create();
   GutterClicked := TSignal<Int>.Create();
+  ChangeMarkClicked := TSignal<Int>.Create();
   Focusable := True;
   SetClipChildren(True);
   Layout.HAlign := alStretch;
@@ -1538,6 +1575,73 @@ begin
   Result := FDecorations[AIndex];
 end;
 
+procedure TCodeEditor.SetChangeMarks(const AMarks: TChangeMarks);
+var
+  I, J: Int;
+  M: TChangeMark;
+begin
+  SetLength(FChangeMarks, Length(AMarks));
+  for I := 0 to Length(AMarks) - 1 do
+    FChangeMarks[I] := AMarks[I];
+  for I := 1 to Length(FChangeMarks) - 1 do
+  begin
+    M := FChangeMarks[I];
+    J := I - 1;
+    while (J >= 0) and (FChangeMarks[J].Line > M.Line) do
+    begin
+      FChangeMarks[J + 1] := FChangeMarks[J];
+      J := J - 1;
+    end;
+    FChangeMarks[J + 1] := M;
+  end;
+  Invalidate();
+end;
+
+procedure TCodeEditor.ClearChangeMarks();
+begin
+  SetLength(FChangeMarks, 0);
+  Invalidate();
+end;
+
+function TCodeEditor.ChangeMarkCount(): Int;
+begin
+  Result := Length(FChangeMarks);
+end;
+
+function TCodeEditor.ChangeMark(AIndex: Int): TChangeMark;
+begin
+  Result := FChangeMarks[AIndex];
+end;
+
+function TCodeEditor.ChangeMarkAtLine(ALine: Int): Int;
+var
+  Lo, Hi, Mid: Int;
+  M: TChangeMark;
+begin
+  { The last mark starting on or before ALine: marks do not overlap. }
+  Lo := 0;
+  Hi := Length(FChangeMarks);
+  while Lo < Hi do
+  begin
+    Mid := (Lo + Hi) div 2;
+    if FChangeMarks[Mid].Line <= ALine then
+      Lo := Mid + 1
+    else
+      Hi := Mid;
+  end;
+  Result := -1;
+  if Lo = 0 then
+    Exit;
+  M := FChangeMarks[Lo - 1];
+  if ((M.Count = 0) and (M.Line = ALine)) or (ALine < M.Line + M.Count) then
+    Result := Lo - 1;
+end;
+
+function TCodeEditor.ChangeMarkX(): Float32;
+begin
+  Result := GutterWidth() - FoldColumnWidth() - ChangeBarRight - ChangeBarWidth / 2;
+end;
+
 function TCodeEditor.FirstDecorationOn(ALine: Int): Int;
 var
   Lo, Hi, Mid: Int;
@@ -1553,6 +1657,33 @@ begin
       Hi := Mid;
   end;
   Result := Lo;
+end;
+
+{ Line ALine's part of a change mark: the bar beside it, or for a deletion
+  before it a wedge on its top edge pointing into the text. }
+procedure TCodeEditor.PaintChangeMark(ACanvas: ICanvas; ALine: Int; AY: Float32);
+var
+  K: Int;
+  M: TChangeMark;
+  X: Float32;
+  P: TPath;
+begin
+  K := ChangeMarkAtLine(ALine);
+  if K < 0 then
+    Exit;
+  M := FChangeMarks[K];
+  X := ChangeMarkX() - ChangeBarWidth / 2;
+  if M.Count > 0 then
+    ACanvas.FillRect(RectF(X, AY, ChangeBarWidth, LineHeight()), PaintSolid(M.Color))
+  else
+  begin
+    P := TPath.Create();
+    P.MoveTo(X - 1, AY - 4);
+    P.LineTo(X + ChangeBarWidth + 3, AY);
+    P.LineTo(X - 1, AY + 4);
+    P.Close();
+    ACanvas.FillPath(P, PaintSolid(M.Color), frNonZero);
+  end;
 end;
 
 { In the gutter's left margin (GutterPadding wide, never covered by the
@@ -2572,6 +2703,7 @@ begin
     else
       Num.DrawAt(ACanvas, PointF(GW - FoldColumnWidth() - GutterPadding - Num.Width(), Base),
         PaintSolid(T.Color(crTextSecondary)));
+    PaintChangeMark(ACanvas, I, Y);
     Folded := False;
     if FoldStartingAt(I) >= 0 then
     begin
@@ -2818,6 +2950,12 @@ begin
     if (E.Position.X >= GutterWidth() - FoldColumnWidth()) and (FoldStartingAt(P.Line) >= 0) then
     begin
       SetFolded(P.Line, not IsFolded(P.Line));
+      Exit(True);
+    end;
+    { The change bar, and a little either side of it. }
+    if (Abs(E.Position.X - ChangeMarkX()) <= ChangeBarWidth + 1) and (ChangeMarkAtLine(P.Line) >= 0) then
+    begin
+      ChangeMarkClicked.Emit(ChangeMarkAtLine(P.Line));
       Exit(True);
     end;
     GutterClicked.Emit(P.Line);
@@ -3203,6 +3341,8 @@ begin
     TextChanged.DisconnectAll();
   if GutterClicked <> nil then
     GutterClicked.DisconnectAll();
+  if ChangeMarkClicked <> nil then
+    ChangeMarkClicked.DisconnectAll();
   if CaretMoved <> nil then
     CaretMoved.DisconnectAll();
   if Scrolled <> nil then

@@ -58,7 +58,7 @@ type
     procedure PaintPopupShadow(ACanvas: ICanvas; const R: TRectF; ARadius: Float32); override;
     procedure PaintTooltip(ACanvas: ICanvas; const R: TRectF; ALabel: TTextLine); override;
     procedure PaintTab(ACanvas: ICanvas; const R: TRectF; ASelected: Boolean; AStates: TWidgetStates;
-      ALabel: TTextLine; APadding: Float32); override;
+      ALabel: TTextLine; APadding: Float32; const AInk: TColor); override;
     procedure PaintScrollThumb(ACanvas: ICanvas; const R: TRectF; AActive: Boolean); override;
     procedure PaintRowBackground(ACanvas: ICanvas; const R: TRectF; ASelected, AFocused,
       ACurrentRing: Boolean); override;
@@ -360,10 +360,14 @@ end;
 { The selected tab is boxed with solid borders and a thick accent bar; the
   others have no box. }
 procedure THighContrastTheme.PaintTab(ACanvas: ICanvas; const R: TRectF; ASelected: Boolean;
-  AStates: TWidgetStates; ALabel: TTextLine; APadding: Float32);
+  AStates: TWidgetStates; ALabel: TTextLine; APadding: Float32; const AInk: TColor);
 var
   Ink: TPaint;
+  Text: TColor;
 begin
+  Text := Color(crText);
+  if AInk.A > 0 then
+    Text := AInk;
   if ASelected then
   begin
     Ink := PaintSolid(Color(crBorderStrong));
@@ -375,7 +379,7 @@ begin
       ACanvas.StrokeRect(R.Inflate(-5, -5).Offset(0, 1), PaintSolid(Color(crFocusRing)), StrokeStyle(2));
   end;
   ALabel.DrawAt(ACanvas, PointF(R.Left + APadding, R.Top + (R.Height - ALabel.Height()) / 2),
-    PaintSolid(Color(crText)));
+    PaintSolid(Text));
 end;
 
 procedure THighContrastTheme.PaintScrollThumb(ACanvas: ICanvas; const R: TRectF; AActive: Boolean);

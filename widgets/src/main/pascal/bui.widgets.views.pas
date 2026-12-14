@@ -99,6 +99,7 @@ type
     FIcon: THvifIcon;
     FIconTooltip: string;
     FDetail: string;
+    FTextColor: TColor;
     FMayHaveChildren: Boolean;
   public
     constructor Create(const AText: string);
@@ -121,6 +122,10 @@ type
     { Shown after the text in the secondary colour (a signature after a
       name); screen readers get it as the item's description. }
     property Detail: string read FDetail write FDetail;
+    { The text's colour (a file's version control status); alpha 0, the
+      default, for the theme's.  A selected row in a focused view keeps the
+      selection's colour. }
+    property TextColor: TColor read FTextColor write FTextColor;
     { Show an expander before the children exist; TTreeView.Expanding is
       emitted on the first expansion so the owner can add them. }
     property MayHaveChildren: Boolean read FMayHaveChildren write FMayHaveChildren;
@@ -1447,7 +1452,10 @@ begin
   if It.FIcon <> nil then
     It.FIcon.Draw(ACanvas, RectF(X + 16, CY - 8, 16, 16));
   L := TTextLine.Create(T.Font(tsBody), It.FText);
-  L.DrawAt(ACanvas, PointF(X + 16 + IconSpace(It), R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
+  if (It.FTextColor.A > 0) and not (ASelected and HasFocus()) then
+    L.DrawAt(ACanvas, PointF(X + 16 + IconSpace(It), R.Top + (R.Height - L.Height()) / 2), PaintSolid(It.FTextColor))
+  else
+    L.DrawAt(ACanvas, PointF(X + 16 + IconSpace(It), R.Top + (R.Height - L.Height()) / 2), PaintSolid(Ink));
   if It.FDetail <> '' then
   begin
     if not ASelected then

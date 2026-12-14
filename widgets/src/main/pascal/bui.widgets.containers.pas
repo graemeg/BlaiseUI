@@ -83,6 +83,7 @@ type
     FPages: TList<TWidget>;
     FCurrent: Int;
     FLines: TList<TTextLine>;
+    FColors: TList<TColor>;
     FClosable: Boolean;
     FTabsVisible: Boolean;
     FHoverClose: Int;
@@ -141,6 +142,11 @@ type
     function Title(AIndex: Int): string;
     { Change a tab's title (an out-of-range index is ignored). }
     procedure SetTitle(AIndex: Int; const ATitle: string);
+    { A tab title's colour (a file's version control status); alpha 0, the
+      default, for the theme's.  An out-of-range index is ignored, and has
+      none. }
+    procedure SetTabColor(AIndex: Int; const AColor: TColor);
+    function TabColor(AIndex: Int): TColor;
     property Current: Int read FCurrent write SetCurrent;
     { Show a close button on every tab (see CloseRequested). }
     property Closable: Boolean read FClosable write SetClosable;
@@ -419,6 +425,7 @@ begin
   FTitles := TList<string>.Create();
   FPages := TList<TWidget>.Create();
   FLines := TList<TTextLine>.Create();
+  FColors := TList<TColor>.Create();
   FCurrent := -1;
   FTabsVisible := True;
   FHoverClose := -1;
@@ -433,6 +440,7 @@ begin
   FTitles.Add(ATitle);
   FPages.Add(APage);
   FLines.Add(TTextLine.Create(Theme().Font(tsBody), ATitle));
+  FColors.Add(TColor.FromHex('#00000000'));
   AddChild(APage);
   APage.Visible := FPages.Count = 1;
   if FCurrent < 0 then
@@ -469,6 +477,7 @@ begin
   FTitles.Delete(AIndex);
   FPages.Delete(AIndex);
   FLines.Delete(AIndex);
+  FColors.Delete(AIndex);
   Old := FCurrent;
   if FPages.Count = 0 then
     FCurrent := -1
@@ -506,6 +515,22 @@ end;
 function TTabControl.Title(AIndex: Int): string;
 begin
   Result := FTitles[AIndex];
+end;
+
+procedure TTabControl.SetTabColor(AIndex: Int; const AColor: TColor);
+begin
+  if (AIndex < 0) or (AIndex >= FColors.Count) or (FColors[AIndex] = AColor) then
+    Exit;
+  FColors[AIndex] := AColor;
+  Invalidate();
+end;
+
+function TTabControl.TabColor(AIndex: Int): TColor;
+begin
+  if (AIndex < 0) or (AIndex >= FColors.Count) then
+    Result := TColor.FromHex('#00000000')
+  else
+    Result := FColors[AIndex];
 end;
 
 procedure TTabControl.SetTitle(AIndex: Int; const ATitle: string);
@@ -735,7 +760,7 @@ begin
     R := TabRect(I);
     if (R.Right() < 0) or (R.Left > StripRight()) then
       Continue;
-    T.PaintTab(ACanvas, R, I = FCurrent, St, FLines[I], TabPadding);
+    T.PaintTab(ACanvas, R, I = FCurrent, St, FLines[I], TabPadding, FColors[I]);
     if FClosable then
       T.PaintTabCloseButton(ACanvas, CloseRect(I), I = FHoverClose);
   end;

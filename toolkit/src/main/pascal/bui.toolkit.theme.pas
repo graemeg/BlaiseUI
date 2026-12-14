@@ -141,8 +141,9 @@ type
     procedure PaintTooltip(ACanvas: ICanvas; const R: TRectF; ALabel: TTextLine); virtual;
     { The page area under a row of tabs. }
     procedure PaintTabPane(ACanvas: ICanvas; const APane: TRectF); virtual;
+    { AInk: the label's colour; alpha 0 for the theme's text colour. }
     procedure PaintTab(ACanvas: ICanvas; const R: TRectF; ASelected: Boolean; AStates: TWidgetStates;
-      ALabel: TTextLine; APadding: Float32); virtual;
+      ALabel: TTextLine; APadding: Float32; const AInk: TColor); virtual;
     { The close button of a closable tab: R is the button's square. }
     procedure PaintTabCloseButton(ACanvas: ICanvas; const R: TRectF; AHover: Boolean); virtual;
     { AVertical: the handle separates panes side by side (a vertical bar). }
@@ -681,8 +682,13 @@ begin
 end;
 
 procedure TTheme.PaintTab(ACanvas: ICanvas; const R: TRectF; ASelected: Boolean; AStates: TWidgetStates;
-  ALabel: TTextLine; APadding: Float32);
+  ALabel: TTextLine; APadding: Float32; const AInk: TColor);
+var
+  Ink: TColor;
 begin
+  Ink := Color(crText);
+  if AInk.A > 0 then
+    Ink := AInk;
   if ASelected then
   begin
     ACanvas.FillRect(RectF(R.Left, R.Top, R.Width, R.Height + 1), PaintSolid(Color(crSurface)));
@@ -693,7 +699,7 @@ begin
       PaintFocusRing(ACanvas, R.Inflate(-3, -3), 3);
   end;
   ALabel.DrawAt(ACanvas, PointF(R.Left + APadding, R.Top + (R.Height - ALabel.Height()) / 2),
-    PaintSolid(Color(crText)));
+    PaintSolid(Ink));
 end;
 
 procedure TTheme.PaintTabCloseButton(ACanvas: ICanvas; const R: TRectF; AHover: Boolean);
