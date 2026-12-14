@@ -328,6 +328,7 @@ type
     procedure RevealLine(ALine: Int);
     procedure ShiftFolds(const AChange: TTextChange);
     function FoldColumnWidth(): Float32;
+    function ViewHeight(): Float32;
     procedure PaintFoldMarker(ACanvas: ICanvas; AY: Float32; AFolded: Boolean);
     function FoldStartingAt(ALine: Int): Int;
     function VThumbRect(): TRectF;
@@ -380,6 +381,11 @@ type
     { Scroll so the caret's line is in the middle of the view; before the
       first layout, as soon as the editor has a size. }
     procedure CentreCaret();
+    { Line ALine shows whole in the text area (not folded away, nor under
+      a scroll bar). }
+    function LineVisible(ALine: Int): Boolean;
+    { How far a scroll bar reaches in from the edge it overlays. }
+    function ScrollBarWidth(): Float32;
     { Highlight AMarks (any order; kept sorted by position) behind the
       text, replacing the current marks.  Marks are positions, not anchors:
       the owner sets them again after an edit. }
@@ -1907,9 +1913,24 @@ begin
     Exit;
   end;
   FCentrePending := False;
-  FScroll.Y := RowOfLine(FCaret.Line) * LineHeight() - (Bounds.Height - LineHeight()) / 2;
+  FScroll.Y := RowOfLine(FCaret.Line) * LineHeight() - (ViewHeight() - LineHeight()) / 2;
   ClampScroll();
   Invalidate();
+end;
+
+function TCodeEditor.ScrollBarWidth(): Float32;
+begin
+  Result := BarWidth + 1;
+end;
+
+function TCodeEditor.LineVisible(ALine: Int): Boolean;
+var
+  Top: Float32;
+begin
+  if (ALine < 0) or (ALine >= FDoc.LineCount()) or (RowOfLine(ALine) < 0) then
+    Exit(False);
+  Top := RowOfLine(ALine) * LineHeight() - FScroll.Y;
+  Result := (Top >= 0) and (Top + LineHeight() <= ViewHeight());
 end;
 
 procedure TCodeEditor.SelectAll();
@@ -1973,11 +1994,22 @@ begin
   Result := MaxF(0, RowCount() * LineHeight() - Bounds.Height + LineHeight());
 end;
 
+{ The height the text area shows: above the horizontal scroll bar, when
+  there is one. }
+function TCodeEditor.ViewHeight(): Float32;
+begin
+  Result := Bounds.Height;
+  if MaxScrollX() > 0 then
+    Result := Result - ScrollBarWidth();
+end;
+
 { The width the text area shows, as EnsureCaretVisible keeps the caret
-  inside it. }
+  inside it: left of the vertical scroll bar, when there is one. }
 function TCodeEditor.TextWidth(): Float32;
 begin
   Result := Bounds.Width - GutterWidth() - 2 * TextPadding;
+  if MaxScrollY() > 0 then
+    Result := Result - ScrollBarWidth();
 end;
 
 { The width of the widest line, or of the caret position when that is
@@ -2403,6 +2435,8 @@ begin
   Result := RectF(X, B.Top, W, B.Height);
 end;
 
+{ The scroll bars overlay the bottom and right edges: the caret comes into
+  view clear of them. }
 procedure TCodeEditor.EnsureCaretVisible();
 var
   Top, X, W: Float32;
@@ -2412,10 +2446,10 @@ begin
   Top := RowOfLine(FCaret.Line) * LineHeight();
   if Top < FScroll.Y then
     FScroll.Y := Top
-  else if Top + LineHeight() > FScroll.Y + Bounds.Height then
-    FScroll.Y := Top + LineHeight() - Bounds.Height;
+  else if Top + LineHeight() > FScroll.Y + ViewHeight() then
+    FScroll.Y := Top + LineHeight() - ViewHeight();
   X := XOf(FCaret);
-  W := Bounds.Width - GutterWidth() - 2 * TextPadding;
+  W := TextWidth();
   if X - FScroll.X > W then
     FScroll.X := X - W
   else if X < FScroll.X then

@@ -45,6 +45,9 @@ type
     { A view of a file's lines from line 40 numbers them so. }
     procedure TestFirstLineNumber;
     procedure TestGoldenCodeEditorDecorations;
+    procedure TestCaretLineClearsTheHorizontalScrollBar;
+    procedure TestCaretClearsTheVerticalScrollBar;
+    procedure TestLineVisible;
     procedure TestChangeMarks;
     procedure TestChangeMarkClicked;
     procedure TestGoldenCodeEditorChangeMarks;
@@ -658,6 +661,67 @@ begin
   Result := '';
   for I := 1 to ACount do
     Result := Result + 'line ' + IntToStr(I) + #10;
+end;
+
+{ Lines numbered 1 to ACount, the first ALong characters wide, so the
+  view scrolls both ways. }
+function WideNumberedLines(ACount, ALong: Int): string;
+begin
+  Result := DupeString('x', ALong) + #10 + NumberedLines(ACount);
+end;
+
+{ The scroll bars overlay the bottom and right edges: a line the caret
+  moves to must come into view above the horizontal one, not under it. }
+procedure TCodeEditTests.TestCaretLineClearsTheHorizontalScrollBar;
+var
+  D: TTestDriver;
+  Bottom: Float32;
+  L: Int;
+begin
+  D := NewDriver();
+  FEd.Text := WideNumberedLines(200, 300);
+  D.RunFrames(1);
+  for L := 20 to 40 do
+  begin
+    FEd.SetCaret(L, 0);
+    D.RunFrames(1);
+    Bottom := (L + 1) * FEd.LineHeight() - FEd.ScrollOffset.Y;
+    AssertTrue('line ' + IntToStr(L) + ' ends at ' + FloatToStr(Bottom) + ' of ' + FloatToStr(FEd.Bounds.Height),
+      Bottom <= FEd.Bounds.Height - FEd.ScrollBarWidth());
+  end;
+end;
+
+procedure TCodeEditTests.TestCaretClearsTheVerticalScrollBar;
+var
+  D: TTestDriver;
+  X: Float32;
+begin
+  D := NewDriver();
+  FEd.Text := WideNumberedLines(200, 300);
+  D.RunFrames(1);
+  { The end of the long first line. }
+  FEd.SetCaret(0, 300);
+  D.RunFrames(1);
+  X := FEd.PointOf(FEd.Caret).X;
+  AssertTrue('the caret at ' + FloatToStr(X) + ' of ' + FloatToStr(FEd.Bounds.Width),
+    X <= FEd.Bounds.Width - FEd.ScrollBarWidth());
+end;
+
+procedure TCodeEditTests.TestLineVisible;
+var
+  D: TTestDriver;
+begin
+  D := NewDriver();
+  FEd.Text := WideNumberedLines(200, 300);
+  D.RunFrames(1);
+  AssertTrue(FEd.LineVisible(0));
+  AssertTrue(FEd.LineVisible(2));
+  AssertFalse('far below', FEd.LineVisible(150));
+  FEd.SetCaret(150, 0);
+  D.RunFrames(1);
+  AssertTrue(FEd.LineVisible(150));
+  AssertFalse('scrolled away', FEd.LineVisible(0));
+  AssertFalse('no such line', FEd.LineVisible(5000));
 end;
 
 procedure TCodeEditTests.TestScrollBarDrag;
