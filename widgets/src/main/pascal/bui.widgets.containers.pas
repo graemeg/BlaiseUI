@@ -314,7 +314,15 @@ var
 begin
   if not FTintIcon then
   begin
-    FIcon.Draw(ACanvas, ABox);
+    { In its own colours: faded when the button is disabled. }
+    if IsEffectivelyEnabled() then
+      FIcon.Draw(ACanvas, ABox)
+    else
+    begin
+      ACanvas.PushLayer(0.4);
+      FIcon.Draw(ACanvas, ABox);
+      ACanvas.PopLayer();
+    end;
     Exit;
   end;
   if IsEffectivelyEnabled() then

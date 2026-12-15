@@ -79,6 +79,7 @@ type
     procedure TestToolButtonIcon;
     procedure TestToolButtonDropDown;
     procedure TestToolButtonIconAndText;
+    procedure TestADisabledToolButtonFadesItsIcon;
     procedure TestTableSortAndResize;
     procedure TestTableSortsDecimalsByValue;
     procedure TestTableSortsByTheSortKeyWhenSet;
@@ -1031,6 +1032,31 @@ begin
       if Shot.GetColor(X, Y).ToHex() <> Bg then
         Rightmost := X;
   AssertTrue('the text sits after the icon, not under it', Rightmost > Trunc(B.Right()) - 16);
+end;
+
+{ An icon in its own colours (not tinted) is faded on a disabled button,
+  as a tinted one takes the disabled text colour. }
+procedure TViewsTests.TestADisabledToolButtonFadesItsIcon;
+var
+  D: TTestDriver;
+  Btn: TToolButton;
+  B: TRectF;
+  C: TColor;
+begin
+  D := NewDriver();
+  Btn := FWin.Tools.AddButton('Pick');
+  Btn.Icon := RedSquareIcon();
+  Btn.IconOnly := True;
+  Btn.Enabled := False;
+  D.RunFrames(1);
+  B := D.Find(srButton, 'Pick').Bounds;
+  C := D.Screenshot().GetColor(Trunc(B.Left + B.Width / 2), Trunc(B.Top + B.Height / 2));
+  AssertTrue('faded: ' + C.ToHex(), (C.G > 80) and (C.B > 80));
+  AssertTrue('still reddish: ' + C.ToHex(), C.R > C.G);
+  Btn.Enabled := True;
+  D.RunFrames(1);
+  AssertEquals('#ff0000ff', D.Screenshot().GetColor(Trunc(B.Left + B.Width / 2),
+    Trunc(B.Top + B.Height / 2)).ToHex());
 end;
 
 procedure TViewsTests.TestTreeExpandCollapse;
