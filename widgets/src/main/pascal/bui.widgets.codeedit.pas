@@ -106,6 +106,18 @@ type
 
   TChangeMarks = array of TChangeMark;
 
+  { Text in the gutter, in a column left of the line numbers, beside a
+    line (version control's annotations: the date and author of the commit
+    that last changed it), in Color, or the secondary text colour when its
+    alpha is 0. }
+  TLineAnnotation = record
+    Line: Int;
+    Text: string;
+    Color: TColor;
+  end;
+
+  TLineAnnotations = array of TLineAnnotation;
+
   { A problem in a range of one line (a compiler error or warning), shown
     with a wavy underline in its colour. }
   TCodeProblem = record
@@ -261,6 +273,11 @@ type
     FUsageMarks: TCodeMarks;
     FDecorations: TLineDecorations;
     FChangeMarks: TChangeMarks;
+    FAnnotations: TDictionary<Int, TLineAnnotation>;
+    FAnnotationsShown: Boolean;
+    FAnnotationWidth: Float32;
+    FHoveredAnnotation: Int;
+    FOverAnnotations: Boolean;
     FProblems: TCodeProblems;
     FHoverText: TCodeHoverFunc;
     FLineNotes: TDictionary<Int, string>;
@@ -297,6 +314,9 @@ type
     function FirstDecorationOn(ALine: Int): Int;
     procedure PaintGlyph(ACanvas: ICanvas; const D: TLineDecoration; AY: Float32);
     procedure PaintChangeMark(ACanvas: ICanvas; ALine: Int; AY: Float32);
+    procedure PaintAnnotation(ACanvas: ICanvas; ALine: Int; AY: Float32);
+    procedure ShiftAnnotations(const AChange: TTextChange);
+    procedure HoverAnnotation(ALine: Int);
     function GutterWidth(): Float32;
     function TextLeft(): Float32;
     function LineLayout(AIndex: Int): TTextLine;
@@ -369,6 +389,12 @@ type
     { A press on a change mark's bar, with the mark's index; it is not a
       GutterClicked. }
     ChangeMarkClicked: TSignal<Int>;
+    { A press on a line's annotation, with the line; it is not a
+      GutterClicked. }
+    AnnotationClicked: TSignal<Int>;
+    { The pointer moved onto a line's annotation (the line), or off the
+      annotations (-1). }
+    AnnotationHovered: TSignal<Int>;
     CaretMoved: TNotifySignal;
     { The view moved: ScrollOffset changed. }
     Scrolled: TNotifySignal;
@@ -466,6 +492,21 @@ type
     function ChangeMarkAtLine(ALine: Int): Int;
     { The x of the change marks' bar (widget coordinates). }
     function ChangeMarkX(): Float32;
+    { Show a column of annotations left of the line numbers, as wide as
+      the widest; lines without one have none.  The column stays, empty,
+      with none.  Edits move them with their lines (a line an edit joins
+      to another loses its own); new text (Text, Document) clears them. }
+    procedure SetAnnotations(const AAnnotations: TLineAnnotations);
+    procedure ClearAnnotations();
+    function AnnotationsShown(): Boolean;
+    { ALine's annotation; '' when it has none. }
+    function AnnotationText(ALine: Int): string;
+    { The annotations' column; 0 when they are not shown. }
+    function AnnotationWidth(): Float32;
+    { ALine's annotation's place (widget coordinates). }
+    function AnnotationRect(ALine: Int): TRectF;
+    { The line whose annotation the pointer is over; -1 when none. }
+    property HoveredAnnotation: Int read FHoveredAnnotation;
     function LineHeight(): Float32;
     procedure SelectAll();
     function SelectedText(): string;
@@ -518,6 +559,7 @@ function CodePos(ALine, ACol: Int): TCodePos;
 function CodeMark(ALine, ACol, ALength: Int): TCodeMark;
 function LineDecoration(ALine: Int; AGlyph: TGutterGlyph; const AColor, ABackground: TColor): TLineDecoration;
 function LineChangeMark(ALine, ACount: Int; const AColor: TColor): TChangeMark;
+function LineAnnotation(ALine: Int; const AText: string; const AColor: TColor): TLineAnnotation;
 function CodeProblem(ALine, ACol, ALength: Int; const AColor: TColor; const AMessage: string): TCodeProblem;
 function FoldRegion(AStartLine, AEndLine: Int): TFoldRegion;
 function CodeInlay(ALine, ACol: Int; const AText: string): TCodeInlay;
@@ -570,6 +612,13 @@ begin
   Result.Glyph := AGlyph;
   Result.Color := AColor;
   Result.Background := ABackground;
+end;
+
+function LineAnnotation(ALine: Int; const AText: string; const AColor: TColor): TLineAnnotation;
+begin
+  Result.Line := ALine;
+  Result.Text := AText;
+  Result.Color := AColor;
 end;
 
 function LineChangeMark(ALine, ACount: Int; const AColor: TColor): TChangeMark;
@@ -1154,6 +1203,10 @@ begin
   Scrolled := TNotifySignal.Create();
   GutterClicked := TSignal<Int>.Create();
   ChangeMarkClicked := TSignal<Int>.Create();
+  AnnotationClicked := TSignal<Int>.Create();
+  AnnotationHovered := TSignal<Int>.Create();
+  FAnnotations := TDictionary<Int, TLineAnnotation>.Create();
+  FHoveredAnnotation := -1;
   Focusable := True;
   SetClipChildren(True);
   Layout.HAlign := alStretch;
@@ -1205,6 +1258,10 @@ var
 begin
   ShiftFolds(AChange);
   ShiftInlays(AChange);
+  if AChange.Reset then
+    ClearAnnotations()
+  else
+    ShiftAnnotations(AChange);
   if FLineNotes.Count > 0 then
     FLineNotes.Clear();
   if AChange.Reset then
@@ -1269,8 +1326,9 @@ begin
     FGutterWidth := CeilI(TTextLine.Create(Theme().Font(tsMonospace),
       IntToStr(MaxI(1000, Int32(FDoc.LineCount() + FFirstLineNumber - 1)))).Width() + 2 * GutterPadding);
   end;
-  { The fold markers' column, at its right, when there are regions. }
-  Result := FGutterWidth + FoldColumnWidth();
+  { The fold markers' column, at its right, when there are regions; the
+    annotations' at its left. }
+  Result := FAnnotationWidth + FGutterWidth + FoldColumnWidth();
 end;
 
 function TCodeEditor.TextLeft(): Float32;
@@ -1692,33 +1750,149 @@ begin
   end;
 end;
 
+const
+  AnnotationPadding = 8;
+
+procedure TCodeEditor.SetAnnotations(const AAnnotations: TLineAnnotations);
+var
+  A: TLineAnnotation;
+  Font: TFont;
+  W: Float32;
+begin
+  FAnnotations.Clear();
+  Font := Theme().Font(tsMonospace);
+  { At least a date's width, so the column does not jump as it fills. }
+  W := TTextLine.Create(Font, '0000-00-00').Width();
+  for A in AAnnotations do
+  begin
+    FAnnotations[A.Line] := A;
+    W := MaxF(W, TTextLine.Create(Font, A.Text).Width());
+  end;
+  FAnnotationWidth := CeilI(W + 2 * AnnotationPadding);
+  FAnnotationsShown := True;
+  if not FAnnotations.ContainsKey(FHoveredAnnotation) then
+    HoverAnnotation(-1);
+  Invalidate();
+end;
+
+procedure TCodeEditor.ClearAnnotations();
+begin
+  if not FAnnotationsShown then
+    Exit;
+  FAnnotations.Clear();
+  FAnnotationsShown := False;
+  FAnnotationWidth := 0;
+  HoverAnnotation(-1);
+  Invalidate();
+end;
+
+function TCodeEditor.AnnotationsShown(): Boolean;
+begin
+  Result := FAnnotationsShown;
+end;
+
+function TCodeEditor.AnnotationText(ALine: Int): string;
+var
+  A: TLineAnnotation;
+begin
+  if FAnnotations.TryGetValue(ALine, A) then
+    Result := A.Text
+  else
+    Result := '';
+end;
+
+function TCodeEditor.AnnotationWidth(): Float32;
+begin
+  Result := FAnnotationWidth;
+end;
+
+function TCodeEditor.AnnotationRect(ALine: Int): TRectF;
+begin
+  Result := RectF(0, RowOfLine(ALine) * LineHeight() - FScroll.Y, FAnnotationWidth, LineHeight());
+end;
+
+procedure TCodeEditor.HoverAnnotation(ALine: Int);
+begin
+  if ALine = FHoveredAnnotation then
+    Exit;
+  FHoveredAnnotation := ALine;
+  Invalidate();
+  if AnnotationHovered <> nil then
+    AnnotationHovered.Emit(ALine);
+end;
+
+{ An edit from Start to OldEnd, now Start to NewEnd: the lines after it
+  move by the lines it added; those it joined to Start's line go. }
+procedure TCodeEditor.ShiftAnnotations(const AChange: TTextChange);
+var
+  Moved: TDictionary<Int, TLineAnnotation>;
+  A: TLineAnnotation;
+  Delta: Int;
+begin
+  if FAnnotations.Count = 0 then
+    Exit;
+  Delta := AChange.NewEnd.Line - AChange.OldEnd.Line;
+  if (Delta = 0) and (AChange.OldEnd.Line = AChange.Start.Line) then
+    Exit;
+  Moved := TDictionary<Int, TLineAnnotation>.Create();
+  for A in FAnnotations.Values() do
+    if A.Line <= AChange.Start.Line then
+      Moved[A.Line] := A
+    else if A.Line > AChange.OldEnd.Line then
+      Moved[A.Line + Delta] := LineAnnotation(A.Line + Delta, A.Text, A.Color);
+  FAnnotations := Moved;
+end;
+
+procedure TCodeEditor.PaintAnnotation(ACanvas: ICanvas; ALine: Int; AY: Float32);
+var
+  A: TLineAnnotation;
+  L: TTextLine;
+  Ink: TColor;
+begin
+  if not FAnnotations.TryGetValue(ALine, A) then
+    Exit;
+  if ALine = FHoveredAnnotation then
+  begin
+    ACanvas.FillRect(RectF(0, AY, FAnnotationWidth, LineHeight()), PaintSolid(Theme().Color(crControlHover)));
+    Ink := Theme().Color(crText);
+  end
+  else if A.Color.A > 0 then
+    Ink := A.Color
+  else
+    Ink := Theme().Color(crTextSecondary);
+  L := TTextLine.Create(Theme().Font(tsMonospace), A.Text);
+  L.DrawAt(ACanvas, PointF(AnnotationPadding, AY + (LineHeight() - L.Height()) / 2), PaintSolid(Ink));
+end;
+
 { In the gutter's left margin (GutterPadding wide, never covered by the
   right-aligned line numbers). }
 procedure TCodeEditor.PaintGlyph(ACanvas: ICanvas; const D: TLineDecoration; AY: Float32);
 var
-  H, CY: Float32;
+  H, CY, X: Float32;
   P: TPath;
 begin
   H := LineHeight();
   CY := AY + H / 2;
+  { Right of the annotations, when they are shown. }
+  X := FAnnotationWidth;
   case D.Glyph of
     ggDot:
-      ACanvas.FillEllipse(RectF(2, CY - 4.5, 9, 9), PaintSolid(D.Color));
+      ACanvas.FillEllipse(RectF(X + 2, CY - 4.5, 9, 9), PaintSolid(D.Color));
     ggArrow:
       begin
         P := TPath.Create();
-        P.MoveTo(2, CY - 5);
-        P.LineTo(11, CY);
-        P.LineTo(2, CY + 5);
+        P.MoveTo(X + 2, CY - 5);
+        P.LineTo(X + 11, CY);
+        P.LineTo(X + 2, CY + 5);
         P.Close();
         ACanvas.FillPath(P, PaintSolid(D.Color), frNonZero);
       end;
     ggRun:
       begin
         P := TPath.Create();
-        P.MoveTo(2.5, CY - 5);
-        P.LineTo(10.5, CY);
-        P.LineTo(2.5, CY + 5);
+        P.MoveTo(X + 2.5, CY - 5);
+        P.LineTo(X + 10.5, CY);
+        P.LineTo(X + 2.5, CY + 5);
         P.Close();
         ACanvas.StrokePath(P, PaintSolid(D.Color), StrokeStyle(1.5, lcButt, ljRound));
       end;
@@ -2722,6 +2896,8 @@ begin
         OnCaretLine := True;
     if OnCaretLine and HasFocus() then
       ACanvas.FillRect(RectF(GW, Y, Bounds.Width - GW, LineHeight()), PaintSolid(T.Color(crControlHover)));
+    if FAnnotationsShown then
+      PaintAnnotation(ACanvas, I, Y);
     K := FirstDecorationOn(I);
     while (K < Length(FDecorations)) and (FDecorations[K].Line = I) do
     begin
@@ -2980,6 +3156,14 @@ begin
   P := PosAt(E.Position);
   if E.Position.X < GutterWidth() then
   begin
+    { An annotation answers for its line; the rest of its column takes
+      the press. }
+    if E.Position.X < FAnnotationWidth then
+    begin
+      if FAnnotations.ContainsKey(P.Line) then
+        AnnotationClicked.Emit(P.Line);
+      Exit(True);
+    end;
     { The fold column folds and unfolds; the rest is the client's. }
     if (E.Position.X >= GutterWidth() - FoldColumnWidth()) and (FoldStartingAt(P.Line) >= 0) then
     begin
@@ -3027,6 +3211,8 @@ end;
 function TCodeEditor.PointerMove(const E: TPointerEvent): Boolean;
 var
   B, Thumb: TRectF;
+  Over: Boolean;
+  Row, Line: Int;
 begin
   if FDraggingBar then
   begin
@@ -3053,6 +3239,24 @@ begin
     MoveCaret(PosAt(E.Position), True);
     Exit(True);
   end;
+  if FAnnotationsShown then
+  begin
+    Over := (E.Position.X >= 0) and (E.Position.X < FAnnotationWidth);
+    Row := FloorI((E.Position.Y + FScroll.Y) / LineHeight());
+    Line := -1;
+    if Over and (Row >= 0) and (Row < RowCount()) and FAnnotations.ContainsKey(LineOfRow(Row)) then
+      Line := LineOfRow(Row);
+    HoverAnnotation(Line);
+    { A hand over the annotations, which open their commit. }
+    if (Over <> FOverAnnotations) and (Window() <> nil) then
+    begin
+      if Over then
+        Window().SetCursorShape(csPointer)
+      else
+        Window().SetCursorShape(csText);
+    end;
+    FOverAnnotations := Over;
+  end;
   Result := False;
 end;
 
@@ -3071,6 +3275,8 @@ end;
 
 procedure TCodeEditor.PointerLeave();
 begin
+  FOverAnnotations := False;
+  HoverAnnotation(-1);
   if Window() <> nil then
     Window().SetCursorShape(csDefault);
 end;
@@ -3377,6 +3583,10 @@ begin
     GutterClicked.DisconnectAll();
   if ChangeMarkClicked <> nil then
     ChangeMarkClicked.DisconnectAll();
+  if AnnotationClicked <> nil then
+    AnnotationClicked.DisconnectAll();
+  if AnnotationHovered <> nil then
+    AnnotationHovered.DisconnectAll();
   if CaretMoved <> nil then
     CaretMoved.DisconnectAll();
   if Scrolled <> nil then

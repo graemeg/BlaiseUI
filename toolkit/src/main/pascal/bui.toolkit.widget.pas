@@ -376,6 +376,9 @@ type
     function TopPopup(): TPopup;
     { The tooltip shown for the hovered widget, or nil. }
     function CurrentTooltip(): TTooltipPopup;
+    { The innermost widget under the pointer (in a popup when it is over
+      one), or nil. }
+    function HoverWidget(): TWidget;
     { Ask the hovered widget for its tooltip again, now (its answer has
       arrived). }
     procedure RefreshTooltip();
@@ -1738,6 +1741,11 @@ end;
 function TWindow.CurrentTooltip(): TTooltipPopup;
 begin
   Result := FTooltip;
+end;
+
+function TWindow.HoverWidget(): TWidget;
+begin
+  Result := FHover;
 end;
 
 { ------------------------------------------------------------------------

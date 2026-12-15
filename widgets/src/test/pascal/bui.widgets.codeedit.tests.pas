@@ -50,6 +50,9 @@ type
     procedure TestLineVisible;
     procedure TestChangeMarks;
     procedure TestChangeMarkClicked;
+    procedure TestAnnotations;
+    procedure TestAnnotationClickedAndHovered;
+    procedure TestGoldenCodeEditorAnnotations;
     procedure TestGoldenCodeEditorChangeMarks;
     { The run glyph: an outlined triangle, apart from the filled execution arrow. }
     procedure TestGoldenRunGlyph;
@@ -525,6 +528,125 @@ begin
   AssertEquals('so it is a gutter click', 0, Clicked);
   D.ClickAt(PointF(B.Left + 4, B.Top + FEd.LineHeight() * 2.5));
   AssertEquals('the left margin is still a gutter click', 2, Clicked);
+end;
+
+function Annotation(ALine: Int; const AText: string): TLineAnnotation;
+begin
+  Result := LineAnnotation(ALine, AText, TColor.FromHex('#00000000'));
+end;
+
+procedure TCodeEditTests.TestAnnotations;
+var
+  D: TTestDriver;
+  A: TLineAnnotations;
+  Plain: Float32;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  D.RunFrames(1);
+  Plain := FEd.PointOf(CodePos(0, 0)).X;
+  AssertFalse(FEd.AnnotationsShown());
+  AssertEquals(0.0, FEd.AnnotationWidth(), 0.01);
+  SetLength(A, 2);
+  A[0] := Annotation(4, '2026-12-15 Bob');
+  A[1] := Annotation(0, '2026-01-02 Ann Author');
+  FEd.SetAnnotations(A);
+  AssertTrue(FEd.AnnotationsShown());
+  AssertEquals('2026-01-02 Ann Author', FEd.AnnotationText(0));
+  AssertEquals('a line without one', '', FEd.AnnotationText(1));
+  AssertEquals('2026-12-15 Bob', FEd.AnnotationText(4));
+  AssertTrue('the column fits the widest', FEd.AnnotationWidth() > 100);
+  AssertEquals('the text moves right by the column', Plain + FEd.AnnotationWidth(), FEd.PointOf(CodePos(0, 0)).X, 0.01);
+  AssertEquals(0.0, FEd.AnnotationRect(4).Left, 0.01);
+  AssertEquals(FEd.LineHeight() * 4, FEd.AnnotationRect(4).Top, 0.01);
+  AssertEquals(FEd.AnnotationWidth(), FEd.AnnotationRect(4).Width, 0.01);
+  { Shown with none (every line changed): the column stays. }
+  SetLength(A, 0);
+  FEd.SetAnnotations(A);
+  AssertTrue(FEd.AnnotationsShown());
+  AssertTrue(FEd.AnnotationWidth() > 0);
+  FEd.ClearAnnotations();
+  AssertFalse(FEd.AnnotationsShown());
+  AssertEquals(Plain, FEd.PointOf(CodePos(0, 0)).X, 0.01);
+  { New text hides them: they were another text's. }
+  FEd.SetAnnotations(A);
+  FEd.Text := 'other';
+  AssertFalse(FEd.AnnotationsShown());
+end;
+
+procedure TCodeEditTests.TestAnnotationClickedAndHovered;
+var
+  D: TTestDriver;
+  A: TLineAnnotations;
+  B: TRectF;
+  Clicked, Gutter, Hovered, Hovers: Int;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(A, 1);
+  A[0] := Annotation(2, '2026-12-15 Bob');
+  FEd.SetAnnotations(A);
+  Clicked := -1;
+  Gutter := -1;
+  Hovered := -2;
+  Hovers := 0;
+  FEd.AnnotationClicked.Connect(procedure (ALine: Int) begin Clicked := ALine; end);
+  FEd.GutterClicked.Connect(procedure (ALine: Int) begin Gutter := ALine; end);
+  FEd.AnnotationHovered.Connect(procedure (ALine: Int)
+    begin
+      Hovered := ALine;
+      Hovers := Hovers + 1;
+    end);
+  D.RunFrames(1);
+  B := FEd.WindowBounds();
+  D.MoveTo(PointF(B.Left + 10, B.Top + FEd.LineHeight() * 2.5));
+  AssertEquals('onto line 2''s annotation', 2, Hovered);
+  AssertEquals(2, FEd.HoveredAnnotation);
+  AssertTrue('the window knows what is under the pointer', FEd.Window().HoverWidget() = FEd);
+  D.MoveTo(PointF(B.Left + 20, B.Top + FEd.LineHeight() * 2.6));
+  AssertEquals('moving within it says nothing', 1, Hovers);
+  D.MoveTo(PointF(B.Left + 10, B.Top + FEd.LineHeight() * 3.5));
+  AssertEquals('a line without one is no annotation', -1, Hovered);
+  D.MoveTo(PointF(B.Left + 10, B.Top + FEd.LineHeight() * 2.5));
+  D.MoveTo(PointF(B.Left + FEd.AnnotationWidth() + 30, B.Top + FEd.LineHeight() * 2.5));
+  AssertEquals('off the column', -1, Hovered);
+  AssertEquals(-1, FEd.HoveredAnnotation);
+  D.ClickAt(PointF(B.Left + 10, B.Top + FEd.LineHeight() * 2.5));
+  AssertEquals('a press on it', 2, Clicked);
+  AssertEquals('is not a gutter click', -1, Gutter);
+  D.ClickAt(PointF(B.Left + FEd.AnnotationWidth() + 4, B.Top + FEd.LineHeight() * 1.5));
+  AssertEquals('the gutter right of it still is', 1, Gutter);
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorAnnotations;
+var
+  D: TTestDriver;
+  A: TLineAnnotations;
+  G: TLineDecorations;
+  B: TRectF;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(A, 6);
+  A[0] := Annotation(0, '2025-03-14 Ann');
+  A[1] := Annotation(1, '2025-03-14 Ann');
+  A[2] := LineAnnotation(2, '2026-12-15 Bob', TColor.FromHex('#3574f0'));
+  A[3] := Annotation(3, '2026-12-15 Bob');
+  A[4] := Annotation(5, '2025-03-14 Ann');
+  A[5] := Annotation(6, '2025-03-14 Ann');
+  FEd.SetAnnotations(A);
+  { A breakpoint's dot stays left of its line number. }
+  SetLength(G, 1);
+  G[0] := LineDecoration(4, ggDot, TColor.FromHex('#db3b4b'), TColor.FromHex('#00000000'));
+  FEd.SetDecorations(G);
+  D.RunFrames(1);
+  B := FEd.WindowBounds();
+  D.MoveTo(PointF(B.Left + 10, B.Top + FEd.LineHeight() * 5.5));
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-annotations', Msg);
+  AssertTrue(Msg, Ok);
 end;
 
 procedure TCodeEditTests.TestGoldenCodeEditorChangeMarks;
