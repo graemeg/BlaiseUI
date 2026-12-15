@@ -16,6 +16,8 @@ uses
   bui.graphics.raster.tests,
   bui.graphics.canvas.tests,
   bui.graphics.png.tests,
+  bui.graphics.bmp.tests,
+  bui.graphics.imagefile.tests,
   bui.graphics.hvif.tests,
   bui.graphics.hvif.writer.tests,
   bui.graphics.webp.tests,
