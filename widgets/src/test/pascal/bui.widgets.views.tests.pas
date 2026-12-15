@@ -62,6 +62,7 @@ type
     procedure TestSplitterCollapse;
     procedure TestSplitterKeepsSecondPaneSize;
     procedure TestSplitterSecondPaneSize;
+    procedure TestSplitterShrunkKeepsBothPanes;
     procedure TestListSelectionAndScrolling;
     procedure TestListMultiSelection;
     procedure TestListVirtualSemantics;
@@ -608,6 +609,41 @@ begin
   D.RunFrames(1);
   AssertEquals('second pane unchanged', Float64(Second), Float64(FWin.Split.Child(1).Bounds.Width), 0);
   AssertEquals('first pane grew', Float64(280), Float64(FWin.Split.Position), 0);
+end;
+
+{ A splitter shrunk below its divider's position keeps MinPaneSize for
+  the second pane, as a drag would, while the space allows; given room
+  again, the divider is back where it was. }
+procedure TViewsTests.TestSplitterShrunkKeepsBothPanes;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  S: TSplitter;
+  D: TTestDriver;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Split', 400, 300);
+  S := TSplitter.Create(nil, orVertical);
+  TLabel.Create(S, 'first');
+  TLabel.Create(S, 'second');
+  S.MinPaneSize := 48;
+  W.SetRoot(S);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  D.RunFrames(1);
+  S.Position := 200;
+  D.RunFrames(1);
+  AssertEquals(200, Round(S.Child(0).Bounds.Height));
+  D.Resize(400, 150);
+  D.RunFrames(1);
+  AssertTrue('the second pane keeps its least', S.Child(1).Bounds.Height >= 48);
+  AssertTrue('the first gave way', S.Child(0).Bounds.Height < 150 - 48);
+  D.Resize(400, 300);
+  D.RunFrames(1);
+  AssertEquals('back where it was', 200, Round(S.Child(0).Bounds.Height));
+  D.Resize(400, 80);
+  D.RunFrames(1);
+  AssertTrue('too small for both: the first keeps its least', S.Child(0).Bounds.Height >= 40);
 end;
 
 { The second pane's size, set before the splitter knows its own (a bottom

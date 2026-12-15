@@ -1059,7 +1059,12 @@ begin
       Child(0).Arrange(ABounds);
     Exit;
   end;
-  P := ClampF(FPosition, 0, MaxF(0, E - HandleSize));
+  { Shrunk below the divider, the panes keep MinPaneSize each as a drag
+    would (the first when there is not room for both); FPosition stays, so
+    the divider is back where it was once there is room again. }
+  P := MinF(FPosition, E - HandleSize - FMinPane);
+  P := MaxF(P, MinF(FMinPane, E - HandleSize));
+  P := ClampF(P, 0, MaxF(0, E - HandleSize));
   if FOrientation = orHorizontal then
   begin
     if ChildCount() > 0 then
