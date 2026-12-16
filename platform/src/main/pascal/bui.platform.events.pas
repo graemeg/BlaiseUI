@@ -102,6 +102,11 @@ function KeyEvent(APhase: TKeyPhase; AKey: TKeyCode; const AKeyText: string = ''
 function KeyEventMod(APhase: TKeyPhase; AKey: TKeyCode; const AKeyText: string;
   AModifiers: TModifiers): TKeyEvent;
 function KeyCodeName(AKey: TKeyCode): string;
+{ AModifiers without Caps Lock and Num Lock: the modifiers that make a
+  key a shortcut.  The lock keys are states a backend reports (X11 sets
+  Num Lock's for every key while it is on), so a test for no modifier,
+  or for Shift alone, compares this rather than Modifiers itself. }
+function ShortcutModifiers(const AModifiers: TModifiers): TModifiers;
 
 implementation
 
@@ -135,6 +140,11 @@ begin
   Result.Modifiers := AModifiers;
   Result.IsRepeat := False;
   Result.TimestampNs := 0;
+end;
+
+function ShortcutModifiers(const AModifiers: TModifiers): TModifiers;
+begin
+  Result := AModifiers - [mdCapsLock, mdNumLock];
 end;
 
 function KeyCodeName(AKey: TKeyCode): string;

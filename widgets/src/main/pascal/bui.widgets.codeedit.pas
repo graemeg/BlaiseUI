@@ -4057,7 +4057,7 @@ begin
   end;
   case E.Key of
     kcEscape:
-      if E.Modifiers = [] then
+      if ShortcutModifiers(E.Modifiers) = [] then
       begin
         KeepOneCaret();
         CaretMoved.Emit();

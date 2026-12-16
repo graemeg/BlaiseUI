@@ -1396,6 +1396,9 @@ begin
   FEd.AddCaret(CodePos(1, 2), CodePos(1, 2));
   D.PressKey(kcEscape, []);
   AssertEquals('Escape: the caret added last', '1:2', CaretsText(FEd));
+  FEd.AddCaret(CodePos(0, 3), CodePos(0, 3));
+  D.PressKey(kcEscape, [mdNumLock]);
+  AssertEquals('Escape with Num Lock on', '0:3', CaretsText(FEd));
   FEd.AddCaret(CodePos(0, 1), CodePos(0, 1));
   D.ClickAt(PointF(300, 10));
   AssertEquals('a click: one', 1, FEd.CaretCount());

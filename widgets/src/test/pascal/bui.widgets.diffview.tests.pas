@@ -228,6 +228,10 @@ begin
   AssertEquals('F7 again', 3, FView.Right.Caret.Line);
   D.PressKey(kcF7, [mdShift]);
   AssertEquals('Shift+F7', 1, FView.Right.Caret.Line);
+  D.PressKey(kcF7, [mdNumLock]);
+  AssertEquals('F7 with Num Lock on', 3, FView.Right.Caret.Line);
+  D.PressKey(kcF7, [mdShift, mdCapsLock]);
+  AssertEquals('Shift+F7 with Caps Lock on', 1, FView.Right.Caret.Line);
 end;
 
 procedure TDiffViewTests.TestGoldenDiffView;

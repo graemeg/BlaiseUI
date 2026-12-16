@@ -21,6 +21,7 @@ type
   published
     procedure TestShortcutMatchesPrimaryPerPlatform;
     procedure TestShortcutText;
+    procedure TestShortcutModifiersIgnoreLocks;
     procedure TestStripMnemonic;
     procedure TestCommandStateAndSignals;
     procedure TestConstraints;
@@ -43,6 +44,16 @@ begin
   AssertFalse('extra Shift does not match', S.Matches(KeyEventMod(kpDown, kcCharacter, 's', [mdControl, mdShift]), False));
   AssertFalse('key up does not match', S.Matches(KeyEventMod(kpUp, kcCharacter, 's', [mdControl]), False));
   AssertTrue(TShortcut.Create(kcF5).Matches(KeyEvent(kpDown, kcF5), False));
+end;
+
+procedure TToolkitTests.TestShortcutModifiersIgnoreLocks;
+begin
+  AssertTrue('Num Lock and Caps Lock are states, not modifiers',
+    ShortcutModifiers([mdControl, mdNumLock, mdCapsLock]) = [mdControl]);
+  AssertTrue('none', ShortcutModifiers([mdNumLock]) = []);
+  AssertTrue('the rest kept', ShortcutModifiers([mdShift, mdAlt, mdSuper]) = [mdShift, mdAlt, mdSuper]);
+  AssertTrue('Ctrl+S with Num Lock on',
+    TShortcut.Char('s').Matches(KeyEventMod(kpDown, kcCharacter, 's', [mdControl, mdNumLock]), False));
 end;
 
 procedure TToolkitTests.TestShortcutText;

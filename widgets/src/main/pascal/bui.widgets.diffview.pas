@@ -509,12 +509,12 @@ end;
 
 function TDiffView.KeyDown(const E: TKeyEvent): Boolean;
 begin
-  if (E.Key = kcF7) and (E.Modifiers = []) then
+  if (E.Key = kcF7) and (ShortcutModifiers(E.Modifiers) = []) then
   begin
     NextDifference();
     Exit(True);
   end;
-  if (E.Key = kcF7) and (E.Modifiers = [mdShift]) then
+  if (E.Key = kcF7) and (ShortcutModifiers(E.Modifiers) = [mdShift]) then
   begin
     PreviousDifference();
     Exit(True);
