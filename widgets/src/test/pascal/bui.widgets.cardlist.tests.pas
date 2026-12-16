@@ -45,6 +45,7 @@ type
     FWin: TWindow;
     FList: TCheckList;
     FToggled: string;
+    FActivated: string;
     function NewDriver(): TTestDriver;
   published
     procedure TestRowsStartAsGiven;
@@ -53,6 +54,9 @@ type
     procedure TestCanToggleRefuses;
     procedure TestSetCheckedSaysNothing;
     procedure TestRowsAreAccessibleAsCheckBoxes;
+    { With ActivateToggles off, Enter and a double click activate the row
+      (a file list opens the file) and only Space and the box toggle it. }
+    procedure TestActivateWithoutToggling;
   end;
 
 implementation
@@ -248,6 +252,36 @@ begin
   AssertTrue(ssChecked in D.Find(srCheckBox, 'Optifine').States);
   AssertFalse(ssChecked in D.Find(srCheckBox, 'Shaders').States);
   AssertEquals('Pretty light', D.Find(srCheckBox, 'Shaders').Description);
+  { The toggle action the rows offer toggles them. }
+  D.Perform(srCheckBox, 'Shaders', saToggle);
+  AssertTrue(FList.IsChecked(1));
+  AssertEquals('1 ', FToggled);
+end;
+
+procedure TCheckListTests.TestActivateWithoutToggling;
+var
+  D: TTestDriver;
+  Self_: TCheckListTests;
+begin
+  D := NewDriver();
+  Self_ := Self;
+  AssertTrue('on by default', FList.ActivateToggles);
+  FList.ActivateToggles := False;
+  FActivated := '';
+  FList.Activated.Connect(procedure(ARow: Int) begin Self_.FActivated := Self_.FActivated + IntToStr(ARow) + ' '; end);
+  FList.SelectRow(1);
+  D.Focus(srList, '');
+  D.PressKey(kcEnter, []);
+  AssertEquals('Enter activates the row', '1 ', FActivated);
+  AssertFalse('and leaves its box', FList.IsChecked(1));
+  AssertEquals('', FToggled);
+  D.PressKey(kcSpace, []);
+  AssertTrue('Space still toggles', FList.IsChecked(1));
+  D.Perform(srCheckBox, 'Minimap', saPress);
+  AssertFalse('a press activates', FList.IsChecked(2));
+  AssertEquals('1 2 ', FActivated);
+  D.Perform(srCheckBox, 'Minimap', saToggle);
+  AssertTrue('the toggle action toggles', FList.IsChecked(2));
 end;
 
 initialization

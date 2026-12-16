@@ -10,7 +10,8 @@
   it (the optional mods of a pack, the files to export).
 
   A click on a row's box, Space, Enter or a double click toggles the row, as
-  long as CanToggle (when set) agrees; the owner can use it to ask "are you
+  long as CanToggle (when set) agrees (with ActivateToggles off, Enter and a
+  double click only emit Activated); the owner can use it to ask "are you
   sure?" first, and Toggled tells it afterwards.  A name may have a colour
   of its own.  Rows are fixed-height and virtualised like every TRowView. }
 
@@ -40,6 +41,7 @@ type
     FColours: TList<TColor>;
     FNameWidth: Float32;
     FCanToggle: TToggleCheck;
+    FActivateToggles: Boolean;
     function BoxRect(ARow: Int; const R: TRectF): TRectF;
     procedure ToggleRow(ARow: Int);
   protected
@@ -50,6 +52,7 @@ type
     function RowRole(): TSemanticRole; override;
     function RowClicked(ARow: Int; AX: Float32): Boolean; override;
     function RowKey(const E: TKeyEvent): Boolean; override;
+    function RowToggle(ARow: Int): Boolean; override;
   public
     procedure ReleaseHandlers(); override;
     { Emitted with the row after the user toggled it. }
@@ -69,6 +72,10 @@ type
       whether it toggled. }
     function Toggle(ARow: Int): Boolean;
     property CanToggle: TToggleCheck read FCanToggle write FCanToggle;
+    { Whether Enter and a double click toggle the row (True, the default)
+      or only emit Activated, for an owner that opens the row (a file in a
+      list of changes) while Space and the box toggle it. }
+    property ActivateToggles: Boolean read FActivateToggles write FActivateToggles;
     { How wide the name column is; 200 by default. }
     property NameWidth: Float32 read FNameWidth write FNameWidth;
   end;
@@ -88,6 +95,7 @@ begin
   FHasColour := TList<Boolean>.Create();
   FColours := TList<TColor>.Create();
   FNameWidth := 200;
+  FActivateToggles := True;
   Toggled := TSignal<Int>.Create();
   Activated.ConnectMethod(Self, @ToggleRow);
 end;
@@ -186,7 +194,8 @@ end;
 
 procedure TCheckList.ToggleRow(ARow: Int);
 begin
-  Toggle(ARow);
+  if FActivateToggles then
+    Toggle(ARow);
 end;
 
 function TCheckList.BoxRect(ARow: Int; const R: TRectF): TRectF;
@@ -266,6 +275,13 @@ begin
       Toggle(Cur);
     Result := True;
   end;
+end;
+
+function TCheckList.RowToggle(ARow: Int): Boolean;
+begin
+  SelectRow(ARow);
+  Toggle(ARow);
+  Result := True;
 end;
 
 procedure TCheckList.ReleaseHandlers();

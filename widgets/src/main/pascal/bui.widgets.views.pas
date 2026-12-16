@@ -205,6 +205,8 @@ type
     function RowKey(const E: TKeyEvent): Boolean; virtual;
     { Expand or collapse ARow (trees); False when it cannot. }
     function RowExpand(ARow: Int; AExpand: Boolean): Boolean; virtual;
+    { Toggle ARow's check box (saToggle); False when it has none. }
+    function RowToggle(ARow: Int): Boolean; virtual;
     procedure HeaderClicked(AX: Float32); virtual;
     { Whether a right click selects the row under it before ContextRequested
       (True); a side bar whose selection is a choice says False. }
@@ -1211,7 +1213,9 @@ begin
         Result := True;
       end
       else if (AAction = saExpand) or (AAction = saCollapse) then
-        Result := Self.RowExpand(ARow, AAction = saExpand);
+        Result := Self.RowExpand(ARow, AAction = saExpand)
+      else if AAction = saToggle then
+        Result := Self.RowToggle(ARow);
     end;
 end;
 
@@ -1282,6 +1286,11 @@ end;
   ------------------------------------------------------------------------ }
 
 function TRowView.RowExpand(ARow: Int; AExpand: Boolean): Boolean;
+begin
+  Result := False;
+end;
+
+function TRowView.RowToggle(ARow: Int): Boolean;
 begin
   Result := False;
 end;
