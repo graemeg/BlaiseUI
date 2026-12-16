@@ -67,6 +67,15 @@ type
 
   TCodeMarks = array of TCodeMark;
 
+  { A range of one line on a background of its own colour, behind the
+    marks and the selection (a diff's changed words). }
+  TCodeHighlight = record
+    Line, Col, Length: Int;
+    Color: TColor;
+  end;
+
+  TCodeHighlights = array of TCodeHighlight;
+
   { A caret and its selection's other end (the same place without one);
     Order tells the carets apart by when they were added. }
   TCodeSelection = record
@@ -269,6 +278,7 @@ type
     FGutterWidth: Float32;
     FCentrePending: Boolean;
     FMarks: TCodeMarks;
+    FHighlights: TCodeHighlights;
     FPairMarks: TCodeMarks;
     FUsageMarks: TCodeMarks;
     FDecorations: TLineDecorations;
@@ -311,6 +321,7 @@ type
     FRowsValid: Boolean;
     procedure PaintSquiggle(ACanvas: ICanvas; AX0, AX1, AY: Float32; const AColor: TColor);
     function FirstMarkOn(ALine: Int): Int;
+    function FirstHighlightOn(ALine: Int): Int;
     function FirstDecorationOn(ALine: Int): Int;
     procedure PaintGlyph(ACanvas: ICanvas; const D: TLineDecoration; AY: Float32);
     procedure PaintChangeMark(ACanvas: ICanvas; ALine: Int; AY: Float32);
@@ -418,6 +429,15 @@ type
     procedure SetMarks(const AMarks: TCodeMarks);
     procedure ClearMarks();
     function MarkCount(): Int;
+    { Colour AHighlights (any order; kept sorted by position) behind the
+      text, replacing the current ones.  Positions, not anchors, as marks. }
+    procedure SetHighlights(const AHighlights: TCodeHighlights);
+    procedure ClearHighlights();
+    function HighlightCount(): Int;
+    function Highlight(AIndex: Int): TCodeHighlight;
+    { Scroll the view to AOffset, clamped to the text; Scrolled tells of
+      a move. }
+    procedure ScrollTo(const AOffset: TPointF);
     function Mark(AIndex: Int): TCodeMark;
     { Highlight a matching pair (begin and its end, a bracket and its
       partner): drawn in the accent colour, separate from the marks. }
@@ -557,6 +577,7 @@ type
 
 function CodePos(ALine, ACol: Int): TCodePos;
 function CodeMark(ALine, ACol, ALength: Int): TCodeMark;
+function CodeHighlight(ALine, ACol, ALength: Int; const AColor: TColor): TCodeHighlight;
 function LineDecoration(ALine: Int; AGlyph: TGutterGlyph; const AColor, ABackground: TColor): TLineDecoration;
 function LineChangeMark(ALine, ACount: Int; const AColor: TColor): TChangeMark;
 function LineAnnotation(ALine: Int; const AText: string; const AColor: TColor): TLineAnnotation;
@@ -590,6 +611,14 @@ begin
   Result.Line := ALine;
   Result.Col := ACol;
   Result.Length := ALength;
+end;
+
+function CodeHighlight(ALine, ACol, ALength: Int; const AColor: TColor): TCodeHighlight;
+begin
+  Result.Line := ALine;
+  Result.Col := ACol;
+  Result.Length := ALength;
+  Result.Color := AColor;
 end;
 
 function CodeInlay(ALine, ACol: Int; const AText: string): TCodeInlay;
@@ -1986,6 +2015,56 @@ begin
   Invalidate();
 end;
 
+procedure TCodeEditor.SetHighlights(const AHighlights: TCodeHighlights);
+var
+  I, J: Int;
+  H: TCodeHighlight;
+begin
+  SetLength(FHighlights, Length(AHighlights));
+  for I := 0 to Length(AHighlights) - 1 do
+    FHighlights[I] := AHighlights[I];
+  for I := 1 to Length(FHighlights) - 1 do
+  begin
+    H := FHighlights[I];
+    J := I - 1;
+    while (J >= 0) and ((FHighlights[J].Line > H.Line)
+      or ((FHighlights[J].Line = H.Line) and (FHighlights[J].Col > H.Col))) do
+    begin
+      FHighlights[J + 1] := FHighlights[J];
+      J := J - 1;
+    end;
+    FHighlights[J + 1] := H;
+  end;
+  Invalidate();
+end;
+
+procedure TCodeEditor.ClearHighlights();
+begin
+  SetLength(FHighlights, 0);
+  Invalidate();
+end;
+
+function TCodeEditor.HighlightCount(): Int;
+begin
+  Result := Length(FHighlights);
+end;
+
+function TCodeEditor.Highlight(AIndex: Int): TCodeHighlight;
+begin
+  Result := FHighlights[AIndex];
+end;
+
+procedure TCodeEditor.ScrollTo(const AOffset: TPointF);
+var
+  Old: TPointF;
+begin
+  Old := FScroll;
+  FScroll := AOffset;
+  ClampScroll();
+  if (Old.X <> FScroll.X) or (Old.Y <> FScroll.Y) then
+    Invalidate();
+end;
+
 procedure TCodeEditor.SetPairMarks(const AMarks: TCodeMarks);
 var
   I, J: Int;
@@ -2059,6 +2138,24 @@ end;
 function TCodeEditor.Mark(AIndex: Int): TCodeMark;
 begin
   Result := FMarks[AIndex];
+end;
+
+{ The index of the first highlight on ALine or after it. }
+function TCodeEditor.FirstHighlightOn(ALine: Int): Int;
+var
+  Lo, Hi, Mid: Int;
+begin
+  Lo := 0;
+  Hi := Length(FHighlights);
+  while Lo < Hi do
+  begin
+    Mid := (Lo + Hi) div 2;
+    if FHighlights[Mid].Line < ALine then
+      Lo := Mid + 1
+    else
+      Hi := Mid;
+  end;
+  Result := Lo;
 end;
 
 { The index of the first mark on ALine or after it. }
@@ -2922,6 +3019,15 @@ begin
     end;
     ACanvas.Save();
     ACanvas.ClipRect(Body);
+    { Highlights, under the marks. }
+    M := FirstHighlightOn(I);
+    while (M < Length(FHighlights)) and (FHighlights[M].Line = I) do
+    begin
+      X0 := L.CaretX(MinI(Int32(FHighlights[M].Col), Int32(Length(FDoc.Line(I)))));
+      X1 := L.CaretX(MinI(Int32(FHighlights[M].Col + FHighlights[M].Length), Int32(Length(FDoc.Line(I)))));
+      ACanvas.FillRect(RectF(TextLeft() + X0, Y, X1 - X0, LineHeight()), PaintSolid(FHighlights[M].Color));
+      M := M + 1;
+    end;
     { Marks, under the selection. }
     M := FirstMarkOn(I);
     while (M < Length(FMarks)) and (FMarks[M].Line = I) do

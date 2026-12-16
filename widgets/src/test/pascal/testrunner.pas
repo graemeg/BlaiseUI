@@ -28,6 +28,7 @@ uses
   bui.widgets.dialogs.tests,
   bui.widgets.about.tests,
   bui.widgets.codeedit.tests,
+  bui.widgets.diffview.tests,
   {$IFNDEF WINDOWS}
   bui.widgets.atspi.tests,   { AT-SPI is for Linux and the BSDs }
   {$ENDIF}

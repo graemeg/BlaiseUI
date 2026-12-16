@@ -101,6 +101,12 @@ type
     procedure TestGoldenCodeEditorFolding;
     procedure TestOtherViewsCaretFollowsEdits;
     procedure TestUndoInEitherView;
+    { Highlights: coloured ranges behind the text (a diff's changed
+      words), kept sorted, set again or cleared by the owner. }
+    procedure TestHighlights;
+    procedure TestGoldenCodeEditorHighlights;
+    { ScrollTo moves the view, clamped, and says so once. }
+    procedure TestScrollTo;
   end;
 
   TTextDocumentTests = class(TTestCase)
@@ -1789,6 +1795,77 @@ begin
   AssertFalse(Doc.CanUndo());
 end;
 
+
+procedure TCodeEditTests.TestHighlights;
+var
+  D: TTestDriver;
+  H: TCodeHighlights;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(H, 3);
+  H[0] := CodeHighlight(6, 10, 5, TColor.FromHex('#b6cff5'));
+  H[1] := CodeHighlight(4, 0, 9, TColor.FromHex('#a8e0b4'));
+  H[2] := CodeHighlight(6, 2, 7, TColor.FromHex('#b6cff5'));
+  FEd.SetHighlights(H);
+  AssertEquals('count', 3, FEd.HighlightCount());
+  AssertEquals('first line', 4, FEd.Highlight(0).Line);
+  AssertEquals('then by column', 2, FEd.Highlight(1).Col);
+  AssertEquals('last', 10, FEd.Highlight(2).Col);
+  AssertTrue('its colour', FEd.Highlight(0).Color = TColor.FromHex('#a8e0b4'));
+  FEd.ClearHighlights();
+  AssertEquals('cleared', 0, FEd.HighlightCount());
+  D.RunFrames(1);
+end;
+
+procedure TCodeEditTests.TestGoldenCodeEditorHighlights;
+var
+  D: TTestDriver;
+  H: TCodeHighlights;
+  A: TLineDecorations;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver();
+  FEd.Text := Sample;
+  SetLength(A, 2);
+  A[0] := LineDecoration(4, ggNone, TColor.FromHex('#00000000'), TColor.FromHex('#dce8fb'));
+  A[1] := LineDecoration(6, ggNone, TColor.FromHex('#00000000'), TColor.FromHex('#dce8fb'));
+  FEd.SetDecorations(A);
+  SetLength(H, 2);
+  H[0] := CodeHighlight(4, 10, 5, TColor.FromHex('#b6cff5'));
+  H[1] := CodeHighlight(6, 30, 2, TColor.FromHex('#b6cff5'));
+  FEd.SetHighlights(H);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'code-editor-highlights', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+procedure TCodeEditTests.TestScrollTo;
+var
+  D: TTestDriver;
+  S: string;
+  I, N: Int;
+begin
+  D := NewDriver();
+  S := '';
+  for I := 1 to 500 do
+    S := S + 'line ' + IntToStr(I) + #10;
+  FEd.Text := S;
+  D.RunFrames(1);
+  N := 0;
+  FEd.Scrolled.Connect(procedure () begin N := N + 1; end);
+  FEd.ScrollTo(PointF(0, 300));
+  AssertEquals(Float64(300), Float64(FEd.ScrollOffset.Y), 0.01);
+  AssertEquals('said so', 1, N);
+  FEd.ScrollTo(PointF(0, 300));
+  AssertEquals('already there', 1, N);
+  FEd.ScrollTo(PointF(0, -50));
+  AssertEquals(Float64(0), Float64(FEd.ScrollOffset.Y), 0.01);
+  FEd.ScrollTo(PointF(0, 1.0e9));
+  AssertTrue('clamped to the end', FEd.ScrollOffset.Y < 1.0e6);
+  AssertEquals('three moves', 3, N);
+end;
 
 initialization
   RegisterTest(TCodeEditTests);
