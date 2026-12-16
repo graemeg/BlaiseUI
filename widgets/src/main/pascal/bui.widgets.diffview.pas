@@ -12,7 +12,11 @@
   either side scrolls the other to the matching lines.
 
   The view does not compare texts: its owner gives it the two texts, the
-  blocks of lines that differ and, within them, the words that differ. }
+  blocks of lines that differ and, within them, the words that differ.
+
+  With IncludeBoxes, each block has a check box in the band, at the top
+  of its lines on the right, as IntelliJ IDEA's commit diff has for
+  choosing the changes to commit. }
 
 unit bui.widgets.diffview;
 
@@ -20,7 +24,7 @@ interface
 
 uses
   SysUtils,
-  bui.core.geometry, bui.core.colour,
+  bui.core.geometry, bui.core.colour, bui.core.signals,
   bui.graphics.paint, bui.graphics.stroke, bui.graphics.path, bui.graphics.canvas,
   bui.text.layout,
   bui.platform, bui.platform.events,
@@ -47,6 +51,10 @@ type
     FLeftTitle, FRightTitle: string;
     { A side is being scrolled to follow the other. }
     FSyncing: Boolean;
+    FIncludeBoxes: Boolean;
+    FIncluded: array of Boolean;
+    procedure SetIncludeBoxes(AValue: Boolean);
+    function BoxAction(AIndex: Int): TSemanticActionProc;
     procedure SideScrolled(AFromLeft: Boolean);
     procedure SetLeftTitle(const AValue: string);
     procedure SetRightTitle(const AValue: string);
@@ -62,8 +70,14 @@ type
     procedure Paint(ACanvas: ICanvas); override;
     procedure PaintOverlay(ACanvas: ICanvas); override;
     function KeyDown(const E: TKeyEvent): Boolean; override;
+    function PointerDown(const E: TPointerEvent): Boolean; override;
   public
+    { A block's box was toggled (by a click or its accessible check box):
+      its index. }
+    BlockToggled: TSignal<Int>;
     constructor Create(AParent: TWidget);
+    procedure ReleaseHandlers(); override;
+    procedure Describe(ANode: TSemanticNode); override;
     { Tint ABlocks (in order, not overlapping) on both sides, replacing
       the current blocks and dropping the changed words. }
     procedure SetBlocks(const ABlocks: TDiffBlocks);
@@ -73,6 +87,16 @@ type
     function BlockCount(): Int;
     function Block(AIndex: Int): TDiffBlock;
     function BlockKind(AIndex: Int): TDiffBlockKind;
+    { Whether block AIndex's box is ticked (all are, for new blocks). }
+    function BlockIncluded(AIndex: Int): Boolean;
+    { Tick or clear block AIndex's box, without BlockToggled. }
+    procedure SetBlockIncluded(AIndex: Int; AOn: Boolean);
+    { Toggle block AIndex's box and emit BlockToggled. }
+    procedure ToggleBlock(AIndex: Int);
+    { Block AIndex's box, in this view's coordinates: in the band, at the
+      top of the block's lines on the right (centred on the place of a
+      deletion). }
+    function IncludeBoxRect(AIndex: Int): TRectF;
     { The line (fractional: a place within a line) on the other side
       matching ALine on the left (AFromLeft) or the right: lines outside the
       blocks one to one, a block's lines in proportion to its other side. }
@@ -87,6 +111,8 @@ type
     { Above each side: what it shows (a revision, "Your version"). }
     property LeftTitle: string read FLeftTitle write SetLeftTitle;
     property RightTitle: string read FRightTitle write SetRightTitle;
+    { A check box for each block in the band. }
+    property IncludeBoxes: Boolean read FIncludeBoxes write SetIncludeBoxes;
   end;
 
 function DiffBlock(ALeftLine, ALeftCount, ARightLine, ARightCount: Int): TDiffBlock;
@@ -150,6 +176,7 @@ end;
 constructor TDiffView.Create(AParent: TWidget);
 begin
   inherited Create(AParent);
+  BlockToggled := TSignal<Int>.Create();
   FLeft := TCodeEditor.Create(Self);
   FLeft.ReadOnly := True;
   FLeft.AccessibleName := 'Left';
@@ -197,6 +224,107 @@ begin
   Result := RectF(FLeft.Bounds.Right(), FLeft.Bounds.Top, BandWidth, FLeft.Bounds.Height);
 end;
 
+procedure TDiffView.ReleaseHandlers();
+begin
+  inherited ReleaseHandlers();
+  if BlockToggled <> nil then
+    BlockToggled.DisconnectAll();
+end;
+
+procedure TDiffView.SetIncludeBoxes(AValue: Boolean);
+begin
+  FIncludeBoxes := AValue;
+  Invalidate();
+end;
+
+function TDiffView.BlockIncluded(AIndex: Int): Boolean;
+begin
+  Result := FIncluded[AIndex];
+end;
+
+procedure TDiffView.SetBlockIncluded(AIndex: Int; AOn: Boolean);
+begin
+  FIncluded[AIndex] := AOn;
+  InvalidateArea(BandRect());
+end;
+
+procedure TDiffView.ToggleBlock(AIndex: Int);
+begin
+  SetBlockIncluded(AIndex, not FIncluded[AIndex]);
+  BlockToggled.Emit(AIndex);
+end;
+
+function TDiffView.IncludeBoxRect(AIndex: Int): TRectF;
+var
+  S, Y: Float32;
+  Band: TRectF;
+begin
+  S := Theme().Metric(mtCheckSize);
+  Band := BandRect();
+  Y := LineTop(FRight, FBlocks[AIndex].RightLine);
+  if FBlocks[AIndex].RightCount > 0 then
+    Y := Y + (FRight.LineHeight() - S) / 2
+  else
+    Y := Y - S / 2;
+  Result := RectF(Round(Band.Left + (Band.Width - S) / 2), Round(Y), S, S);
+end;
+
+function TDiffView.BoxAction(AIndex: Int): TSemanticActionProc;
+begin
+  Result := function [Weak Self] (AAction: TSemanticAction): Boolean
+    begin
+      Result := False;
+      if (Self = nil) or not ((AAction = saToggle) or (AAction = saPress)) or
+        (AIndex >= Length(Self.FBlocks)) then
+        Exit;
+      Self.ToggleBlock(AIndex);
+      Result := True;
+    end;
+end;
+
+function TDiffView.PointerDown(const E: TPointerEvent): Boolean;
+var
+  I: Int;
+begin
+  if FIncludeBoxes and (E.Button = mbLeft) and BandRect().Contains(E.Position) then
+    for I := 0 to Length(FBlocks) - 1 do
+      if IncludeBoxRect(I).Inflate(2, 2).Contains(E.Position) then
+      begin
+        ToggleBlock(I);
+        Exit(True);
+      end;
+  Result := inherited PointerDown(E);
+end;
+
+procedure TDiffView.Describe(ANode: TSemanticNode);
+var
+  I: Int;
+  N: TSemanticNode;
+  O: TPointF;
+  R, Band: TRectF;
+begin
+  inherited Describe(ANode);
+  if not FIncludeBoxes then
+    Exit;
+  O := WindowOrigin();
+  Band := BandRect();
+  for I := 0 to Length(FBlocks) - 1 do
+  begin
+    R := IncludeBoxRect(I);
+    if (R.Bottom() < Band.Top) or (R.Top > Band.Bottom()) then
+      Continue;
+    N := TSemanticNode.Create();
+    N.Role := srCheckBox;
+    N.Name := 'Include change ' + IntToStr(I + 1);
+    N.Actions := [saToggle];
+    N.OnAction := BoxAction(I);
+    if FIncluded[I] then
+      N.States := N.States + [ssChecked];
+    N.Bounds := RectF(O.X + R.Left, O.Y + R.Top, R.Width, R.Height);
+    ANode.Children.Add(N);
+  end;
+end;
+
 procedure TDiffView.SetLeftTitle(const AValue: string);
 begin
   FLeftTitle := AValue;
@@ -219,8 +347,12 @@ var
   Back, None: TColor;
 begin
   SetLength(FBlocks, Length(ABlocks));
+  SetLength(FIncluded, Length(ABlocks));
   for I := 0 to Length(ABlocks) - 1 do
+  begin
     FBlocks[I] := ABlocks[I];
+    FIncluded[I] := True;
+  end;
   Dark := Theme().Dark;
   None := TColor.FromHex('#00000000');
   SetLength(LD, 0);
@@ -426,6 +558,9 @@ begin
     P.CubicTo(Mid, LB - 0.5, Mid, RB - 0.5, X1, RB - 0.5);
     ACanvas.StrokePath(P, PaintSolid(DiffEdgeColour(Kind, T.Dark)), StrokeStyle(1));
   end;
+  if FIncludeBoxes then
+    for I := 0 to Length(FBlocks) - 1 do
+      T.PaintCheckBox(ACanvas, IncludeBoxRect(I), FIncluded[I], '', []);
   ACanvas.Restore();
 end;
 

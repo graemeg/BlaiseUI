@@ -24,6 +24,7 @@ type
     FPlatform: THeadlessPlatform;
     FApp: TApplication;
     FView: TDiffView;
+    FToggled: string;
     function NewDriver(AWidth, AHeight: Int): TTestDriver;
     procedure UseSmallDiff();
   published
@@ -44,6 +45,11 @@ type
     procedure TestNextAndPreviousDifference;
     procedure TestDifferenceKeys;
     procedure TestGoldenDiffView;
+    { With IncludeBoxes, each block has a box in the band, ticked at
+      first: a click, or its accessible check box, toggles it and says
+      which; new blocks are ticked again.  Without, there are none. }
+    procedure TestIncludeBoxes;
+    procedure TestGoldenIncludeBoxes;
   end;
 
 implementation
@@ -268,6 +274,59 @@ begin
   FView.SetWordChanges(L, R);
   D.RunFrames(1);
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'diff-view', Msg);
+  AssertTrue(Msg, Ok);
+end;
+
+procedure TDiffViewTests.TestIncludeBoxes;
+var
+  D: TTestDriver;
+  R, B: TRectF;
+  Self_: TDiffViewTests;
+begin
+  Self_ := Self;
+  FToggled := '';
+  D := NewDriver(480, 240);
+  UseSmallDiff();
+  FView.BlockToggled.Connect(procedure (AIndex: Int)
+    begin
+      Self_.FToggled := Self_.FToggled + IntToStr(AIndex) + ' ';
+    end);
+  D.RunFrames(1);
+  B := FView.WindowBounds();
+  R := FView.IncludeBoxRect(0);
+  D.ClickAt(PointF(B.Left + R.Center().X, B.Top + R.Center().Y));
+  AssertEquals('no boxes unless asked for', '', FToggled);
+  FView.IncludeBoxes := True;
+  D.RunFrames(1);
+  AssertTrue('ticked at first', FView.BlockIncluded(0) and FView.BlockIncluded(1) and FView.BlockIncluded(2));
+  R := FView.IncludeBoxRect(1);
+  AssertTrue('in the band', (R.Left >= FView.Left.Bounds.Right()) and (R.Right() <= FView.Right.Bounds.Left));
+  D.ClickAt(PointF(B.Left + R.Center().X, B.Top + R.Center().Y));
+  AssertEquals('a click toggles it', '1 ', FToggled);
+  AssertFalse(FView.BlockIncluded(1));
+  AssertTrue(FView.BlockIncluded(0));
+  D.Click(srCheckBox, 'Include change 3');
+  AssertEquals('its check box too', '1 2 ', FToggled);
+  AssertFalse(FView.BlockIncluded(2));
+  FView.SetBlockIncluded(2, True);
+  AssertTrue('set without a signal', FView.BlockIncluded(2));
+  AssertEquals('1 2 ', FToggled);
+  UseSmallDiff();
+  AssertTrue('new blocks are ticked', FView.BlockIncluded(1));
+end;
+
+procedure TDiffViewTests.TestGoldenIncludeBoxes;
+var
+  D: TTestDriver;
+  Msg: string;
+  Ok: Boolean;
+begin
+  D := NewDriver(360, 180);
+  UseSmallDiff();
+  FView.IncludeBoxes := True;
+  FView.SetBlockIncluded(1, False);
+  D.RunFrames(1);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'diff-view-include', Msg);
   AssertTrue(Msg, Ok);
 end;
 
