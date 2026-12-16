@@ -26,9 +26,14 @@ uses
 type
   TDefaultFontStyle = (dfRegular, dfBold, dfMono);
 
-{ The face for a style; parsed once and shared. }
+{ The face for a style; parsed once and shared.  Once a sans face is
+  made, the fallback faces (bui.text.layout AddFallbackFace) for
+  characters Noto Sans lacks are the bundled Noto Sans Math (arrows,
+  symbols), then Noto Sans Mono (box drawing). }
 function DefaultFace(AStyle: TDefaultFontStyle = dfRegular): TFontFace;
 function DefaultFont(ASize: Float32; AStyle: TDefaultFontStyle = dfRegular): TFont;
+{ Noto Sans Math: arrows and symbols, the first fallback face. }
+function SymbolFace(): TFontFace;
 
 implementation
 
@@ -36,9 +41,12 @@ const
   NotoSansRegular: array of Byte = {$EMBED 'fonts/NotoSans-Regular.ttf'};
   NotoSansBold: array of Byte = {$EMBED 'fonts/NotoSans-Bold.ttf'};
   NotoSansMonoRegular: array of Byte = {$EMBED 'fonts/NotoSansMono-Regular.ttf'};
+  NotoSansMath: array of Byte = {$EMBED 'fonts/NotoSansMath-Regular.ttf'};
 
 var
   GFaces: array[TDefaultFontStyle] of TFontFace;
+  GFallbackAdded: Boolean;
+  GSymbols: TFontFace;
 
 function CopyBytes(const A: array of Byte): TBytes;
 var
@@ -58,7 +66,20 @@ begin
     else
       GFaces[AStyle] := TFontFace.Create(CopyBytes(NotoSansMonoRegular));
     end;
+  if (AStyle <> dfMono) and not GFallbackAdded then
+  begin
+    GFallbackAdded := True;
+    AddFallbackFace(SymbolFace());
+    AddFallbackFace(DefaultFace(dfMono));
+  end;
   Result := GFaces[AStyle];
+end;
+
+function SymbolFace(): TFontFace;
+begin
+  if GSymbols = nil then
+    GSymbols := TFontFace.Create(CopyBytes(NotoSansMath));
+  Result := GSymbols;
 end;
 
 function DefaultFont(ASize: Float32; AStyle: TDefaultFontStyle = dfRegular): TFont;

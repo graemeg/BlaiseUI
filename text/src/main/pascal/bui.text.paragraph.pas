@@ -145,27 +145,7 @@ type
   and double-click selection treat as part of a word. }
 function IsWordCharacter(ACp: UInt32): Boolean;
 
-{ Faces tried, in order, for code points the primary face lacks. }
-procedure AddFallbackFace(AFace: TFontFace);
-procedure ClearFallbackFaces();
-
 implementation
-
-var
-  GFallbacks: TList<TFontFace>;
-
-procedure AddFallbackFace(AFace: TFontFace);
-begin
-  if GFallbacks = nil then
-    GFallbacks := TList<TFontFace>.Create();
-  GFallbacks.Add(AFace);
-end;
-
-procedure ClearFallbackFaces();
-begin
-  if GFallbacks <> nil then
-    GFallbacks.Clear();
-end;
 
 procedure TLayoutLine.AddGlyph(const AGlyph: TPlacedGlyph);
 begin
@@ -214,16 +194,14 @@ begin
   Result := Int(FOffsets[ACpIndex]);
 end;
 
+{ The fallback faces are bui.text.layout's, so a paragraph and a TTextLine
+  draw a character from the same face. }
 function TParagraphLayout.FaceFor(ACp: UInt32): TFontFace;
-var
-  I: Int;
 begin
-  Result := FFont.Face;
-  if IsInvisibleControl(ACp) or (FFont.Face.GlyphIndex(ACp) <> 0) or (GFallbacks = nil) then
-    Exit;
-  for I := 0 to GFallbacks.Count - 1 do
-    if GFallbacks[I].GlyphIndex(ACp) <> 0 then
-      Exit(GFallbacks[I]);
+  if IsInvisibleControl(ACp) then
+    Result := FFont.Face
+  else
+    Result := FaceForCodepoint(FFont.Face, ACp);
 end;
 
 procedure TParagraphLayout.AddShapedGlyph(ACp: Int; AFace: TFontFace; AGlyph: TGlyphId; ADx, ADy: Float32);

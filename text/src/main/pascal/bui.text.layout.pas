@@ -17,6 +17,9 @@
   every scale (glyphs are rasterised by the toolkit's own rasteriser,
   unhinted).
 
+  A character the face lacks comes from the first fallback face that has
+  it (AddFallbackFace), here and in bui.text.paragraph alike.
+
   A glyph atlas that caches rasterised masks is a later optimisation behind
   this interface. }
 
@@ -53,11 +56,20 @@ type
   private
     FFont: TFont;
     FText: string;
+    { Pen positions, advances and offsets in the font's face's units,
+      whatever face a glyph is from. }
     FRun: TGlyphRun;
+    { Each glyph's face when some come from a fallback face; empty when
+      all are the font's. }
+    FFaces: array of TFontFace;
     FPath: TPath;
     FGapAt: array of Int;
     FGapWidth: array of Float32;
     procedure BuildPath();
+    procedure ShapeWithFallbacks(AShaper: ITextShaper);
+    function GlyphFace(AIndex: Int): TFontFace;
+    { Font units of glyph AIndex's face to logical units. }
+    function GlyphScale(AIndex: Int): Float32;
   public
     constructor Create(AFont: TFont; const AText: string; AShaper: ITextShaper = nil);
     function Width(): Float32;
@@ -93,7 +105,43 @@ type
 
 function MeasureText(AFont: TFont; const AText: string): Float32;
 
+{ Faces tried, in order, for code points a font's face lacks. }
+procedure AddFallbackFace(AFace: TFontFace);
+procedure ClearFallbackFaces();
+{ The face to draw ACp with: APrimary when it has a glyph for it (or no
+  face has), else the first fallback face that has. }
+function FaceForCodepoint(APrimary: TFontFace; ACp: UInt32): TFontFace;
+
 implementation
+
+var
+  GFallbacks: TList<TFontFace>;
+
+procedure AddFallbackFace(AFace: TFontFace);
+begin
+  if GFallbacks = nil then
+    GFallbacks := TList<TFontFace>.Create();
+  if GFallbacks.IndexOf(AFace) < 0 then
+    GFallbacks.Add(AFace);
+end;
+
+procedure ClearFallbackFaces();
+begin
+  if GFallbacks <> nil then
+    GFallbacks.Clear();
+end;
+
+function FaceForCodepoint(APrimary: TFontFace; ACp: UInt32): TFontFace;
+var
+  I: Int;
+begin
+  Result := APrimary;
+  if (GFallbacks = nil) or (GFallbacks.Count = 0) or (APrimary.GlyphIndex(ACp) <> 0) then
+    Exit;
+  for I := 0 to GFallbacks.Count - 1 do
+    if GFallbacks[I].GlyphIndex(ACp) <> 0 then
+      Exit(GFallbacks[I]);
+end;
 
 constructor TFont.Create(AFace: TFontFace; ASize: Float32);
 begin
@@ -137,12 +185,93 @@ begin
 end;
 
 constructor TTextLine.Create(AFont: TFont; const AText: string; AShaper: ITextShaper = nil);
+var
+  I: Int;
 begin
   FFont := AFont;
   FText := AText;
   if AShaper = nil then
     AShaper := DefaultShaper();
   FRun := AShaper.Shape(AFont.Face, AText, DefaultShapeOptions());
+  if (GFallbacks <> nil) and (GFallbacks.Count > 0) then
+    for I := 0 to FRun.Count - 1 do
+      if FRun.Glyphs[I].Glyph = 0 then
+      begin
+        ShapeWithFallbacks(AShaper);
+        Break;
+      end;
+end;
+
+{ Some glyph is missing: shape the text again in pieces, each piece in the
+  face that has its characters, and join them into one run in the font's
+  face's units. }
+procedure TTextLine.ShapeWithFallbacks(AShaper: ITextShaper);
+var
+  Primary, Face, F: TFontFace;
+  Run, Piece: TGlyphRun;
+  Faces: TList<TFontFace>;
+  I, J, Len, N: Int;
+  Cp: UInt32;
+  Ratio: Float32;
+  G: TShapedGlyph;
+  PenX: Int32;
+begin
+  Primary := FFont.Face;
+  Run := TGlyphRun.Create();
+  Run.Face := Primary;
+  Run.TextLength := FRun.TextLength;
+  Faces := TList<TFontFace>.Create();
+  PenX := 0;
+  I := 0;
+  while I < Length(FText) do
+  begin
+    Cp := DecodeUtf8(FText, I, Len);
+    if Len < 1 then
+      Len := 1;
+    Face := FaceForCodepoint(Primary, Cp);
+    J := I + Len;
+    while J < Length(FText) do
+    begin
+      Cp := DecodeUtf8(FText, J, Len);
+      if Len < 1 then
+        Len := 1;
+      F := FaceForCodepoint(Primary, Cp);
+      if F <> Face then
+        Break;
+      J := J + Len;
+    end;
+    Piece := AShaper.Shape(Face, Copy(FText, I, J - I), DefaultShapeOptions());
+    Ratio := Primary.UnitsPerEm / Face.UnitsPerEm;
+    for N := 0 to Piece.Count - 1 do
+    begin
+      G := Piece.Glyphs[N];
+      Run.Add(G.Glyph, Round(G.Advance * Ratio), G.Cluster + I);
+      Run.Glyphs[Run.Count - 1].X := PenX + Round(G.X * Ratio);
+      Run.Glyphs[Run.Count - 1].XOffset := Round(G.XOffset * Ratio);
+      Run.Glyphs[Run.Count - 1].YOffset := Round(G.YOffset * Ratio);
+      Faces.Add(Face);
+    end;
+    PenX := PenX + Round(Piece.Width * Ratio);
+    I := J;
+  end;
+  Run.Width := PenX;
+  FRun := Run;
+  SetLength(FFaces, Faces.Count);
+  for I := 0 to Faces.Count - 1 do
+    FFaces[I] := Faces[I];
+end;
+
+function TTextLine.GlyphFace(AIndex: Int): TFontFace;
+begin
+  if Length(FFaces) = 0 then
+    Result := FFont.Face
+  else
+    Result := FFaces[AIndex];
+end;
+
+function TTextLine.GlyphScale(AIndex: Int): Float32;
+begin
+  Result := FFont.Size / GlyphFace(AIndex).UnitsPerEm;
 end;
 
 function TTextLine.Width(): Float32;
@@ -248,10 +377,11 @@ begin
   for I := 0 to FRun.Count - 1 do
   begin
     G := FRun.Glyphs[I];
-    GP := FFont.Face.GlyphPath(G.Glyph);
+    GP := GlyphFace(I).GlyphPath(G.Glyph);
     if GP.IsEmpty() then
       Continue;
-    M := TMatrix2D.Scaling(S, S).Multiply(TMatrix2D.Translation((G.X + G.XOffset) * S, -G.YOffset * S));
+    M := TMatrix2D.Scaling(GlyphScale(I), GlyphScale(I)).Multiply(
+      TMatrix2D.Translation((G.X + G.XOffset) * S, -G.YOffset * S));
     FPath.AddPath(GP, M);
   end;
 end;
@@ -271,10 +401,11 @@ begin
     G := FRun.Glyphs[I];
     if (G.Cluster < AStart) or (G.Cluster >= AEnd) then
       Continue;
-    GP := FFont.Face.GlyphPath(G.Glyph);
+    GP := GlyphFace(I).GlyphPath(G.Glyph);
     if GP.IsEmpty() then
       Continue;
-    M := TMatrix2D.Scaling(S, S).Multiply(TMatrix2D.Translation((G.X + G.XOffset) * S, -G.YOffset * S));
+    M := TMatrix2D.Scaling(GlyphScale(I), GlyphScale(I)).Multiply(
+      TMatrix2D.Translation((G.X + G.XOffset) * S, -G.YOffset * S));
     Result.AddPath(GP, M);
   end;
 end;
@@ -289,17 +420,17 @@ var
   GP: TPath;
   Face: TFontFace;
 begin
-  Face := FFont.Face;
   S := FFont.Scale();
   for I := 0 to FRun.Count - 1 do
   begin
     G := FRun.Glyphs[I];
     if (G.Cluster < AStart) or (G.Cluster >= AEnd) then
       Continue;
+    Face := GlyphFace(I);
     GP := Face.GlyphPath(G.Glyph);
     if GP.IsEmpty() then
       Continue;
-    ACanvas.FillGlyph((Int64(Face.Id) shl 16) or G.Glyph, GP, S,
+    ACanvas.FillGlyph((Int64(Face.Id) shl 16) or G.Glyph, GP, GlyphScale(I),
       PointF(AOrigin.X + (G.X + G.XOffset) * S, AOrigin.Y - G.YOffset * S), APaint);
   end;
 end;

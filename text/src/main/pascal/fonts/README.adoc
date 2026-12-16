@@ -7,11 +7,16 @@
 | `NotoSans-Regular.ttf`, `-Italic`, `-Bold`, `-BoldItalic`
 | The default UI family (D21, D27: static instances).
 | `NotoSansMono-Regular.ttf`, `-Bold`
-| The default monospace family.
+| The default monospace family; the second fallback face (box drawing).
+| `NotoSansMath-Regular.ttf`
+| The first fallback face, for characters Noto Sans lacks: arrows and
+  other symbols.
 |===
 
 Source: Ubuntu 24.04 package `fonts-noto-core` / `fonts-noto-mono`,
 version `20201225-2` (upstream https://github.com/googlefonts/noto-fonts).
+Noto Sans Math is version 3.000, from
+https://github.com/notofonts/notofonts.github.io (`fonts/NotoSansMath/hinted/ttf`).
 Licence: SIL Open Font License 1.1, see `OFL.txt`.  The fonts are
 unmodified.  Tests use these files only, never system fonts, so rendering
 is the same on every machine.

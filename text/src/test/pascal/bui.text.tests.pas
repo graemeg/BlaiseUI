@@ -35,6 +35,11 @@ type
       there moves right by its width, carets and hits with it. }
     procedure TestLineGap;
     procedure TestMissingGlyphIsNotdef;
+    { A character the face lacks comes from the first fallback face that
+      has it: Noto Sans has no arrows, the bundled Noto Sans Math (the
+      default faces' first fallback) has; box drawing, from Noto Sans
+      Mono, the second. }
+    procedure TestLineFallsBackToAnotherFace;
     procedure TestLigatureSubstitution;
     procedure TestMarkAttachment;
     procedure TestLayoutCanBeDisabled;
@@ -225,6 +230,46 @@ procedure TTextTests.TestMissingGlyphIsNotdef;
 begin
   { U+0E01 THAI KO KAI is not in Noto Sans (Latin/Greek/Cyrillic). }
   AssertEquals(0, Int64(DefaultFace().GlyphIndex($0E01)));
+end;
+
+procedure TTextTests.TestLineFallsBackToAnotherFace;
+var
+  F, M: TFont;
+  L: TTextLine;
+  WA, WArrow, WB: Float32;
+  Got, Want: TRectF;
+begin
+  F := DefaultFont(20);
+  M := TFont.Create(SymbolFace(), 20);
+  AssertEquals('Noto Sans has no arrow', 0, Int64(F.Face.GlyphIndex($2192)));
+  AssertTrue('the arrow from Noto Sans Math', FaceForCodepoint(F.Face, $2192) = SymbolFace());
+  AssertTrue('box drawing from Noto Sans Mono', FaceForCodepoint(F.Face, $2502) = DefaultFace(dfMono));
+  AssertTrue('a letter from the face', FaceForCodepoint(F.Face, Ord('a')) = F.Face);
+  WA := TTextLine.Create(F, 'a').Width();
+  WB := TTextLine.Create(F, 'b').Width();
+  WArrow := TTextLine.Create(M, '→').Width();
+  L := TTextLine.Create(F, 'a→b');
+  AssertEquals('width', Float64(WA + WArrow + WB), Float64(L.Width()), 0.05);
+  AssertEquals('caret before the arrow', Float64(WA), Float64(L.CaretX(1)), 0.05);
+  AssertEquals('caret after the arrow', Float64(WA + WArrow), Float64(L.CaretX(4)), 0.05);
+  AssertEquals('hit the arrow', 1, Int64(L.HitTest(WA + WArrow / 4)));
+  { The arrow's outline, not a missing-glyph box, where it belongs. }
+  Got := L.RangeOutline(1, 4).Bounds();
+  Want := TTextLine.Create(M, '→').Outline().Bounds();
+  AssertEquals('left', Float64(WA + Want.Left), Float64(Got.Left), 0.05);
+  AssertEquals('width', Float64(Want.Width), Float64(Got.Width), 0.05);
+  AssertEquals('top', Float64(Want.Top), Float64(Got.Top), 0.05);
+  AssertEquals('height', Float64(Want.Height), Float64(Got.Height), 0.05);
+  { Without fallbacks: the face's own missing glyph. }
+  ClearFallbackFaces();
+  try
+    L := TTextLine.Create(F, 'a→b');
+    Got := L.RangeOutline(1, 4).Bounds();
+    AssertTrue('a missing-glyph box', Abs(Got.Height - Want.Height) > 1);
+  finally
+    AddFallbackFace(SymbolFace());
+    AddFallbackFace(DefaultFace(dfMono));
+  end;
 end;
 
 procedure PaintSample(C: ICanvas);

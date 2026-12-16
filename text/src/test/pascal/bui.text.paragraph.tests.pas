@@ -54,6 +54,10 @@ begin
   AssertEquals('lines', 1, P.LineCount());
   AssertTrue('width ' + FloatToStrShort(P.Width()) + ' vs ' + FloatToStrShort(W), Abs(P.Width() - W) < 0.01);
   AssertTrue('height', Abs(P.Height() - Font().LineHeight()) < 0.01);
+  { A character from a fallback face (the arrow) measures the same too. }
+  P := TParagraphLayout.Create(Font(), 'main → origin');
+  W := TTextLine.Create(Font(), 'main → origin').Width();
+  AssertTrue('fallback width ' + FloatToStrShort(P.Width()) + ' vs ' + FloatToStrShort(W), Abs(P.Width() - W) < 0.05);
 end;
 
 procedure TParagraphTests.TestWrapAtWordBoundaries;
