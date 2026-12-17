@@ -73,6 +73,9 @@ type
     function LastDamageArea(): Int64;
     procedure PressKey(AKey: TKeyCode; AModifiers: TModifiers);
     procedure PressChar(const AChar: string; AModifiers: TModifiers);
+    { A key press whose platform also sends ATyped as text, between the
+      press and the release (macOS: Option+E types an e-acute). }
+    procedure PressCharTyping(const AChar: string; AModifiers: TModifiers; const ATyped: string);
     procedure Resize(AWidth, AHeight: Float32);
     { Advance the virtual clock by about one display refresh per frame. }
     procedure RunFrames(ACount: Int);
@@ -289,6 +292,14 @@ end;
 procedure TTestDriver.PressChar(const AChar: string; AModifiers: TModifiers);
 begin
   Headless().InjectKey(KeyEventMod(kpDown, kcCharacter, AChar, AModifiers));
+  Headless().InjectKey(KeyEventMod(kpUp, kcCharacter, AChar, AModifiers));
+  FPlatform.ProcessPending();
+end;
+
+procedure TTestDriver.PressCharTyping(const AChar: string; AModifiers: TModifiers; const ATyped: string);
+begin
+  Headless().InjectKey(KeyEventMod(kpDown, kcCharacter, AChar, AModifiers));
+  Headless().InjectText(ATyped);
   Headless().InjectKey(KeyEventMod(kpUp, kcCharacter, AChar, AModifiers));
   FPlatform.ProcessPending();
 end;

@@ -288,6 +288,10 @@ type
   TWindow = class(IPlatformWindowSink)
   private
     FKeyPreview: TKeyPreview;
+    { The key pressed last ran a shortcut (the key preview or a command
+      took it): the text the platform sends for that key press is not
+      typed.  macOS sends Option+Shift+B's dotless i after the key. }
+    FShortcutKey: Boolean;
     FCloseQuery: TCloseQuery;
     [Weak] FApp: TApplication;
     FPlatformWindow: IPlatformWindow;
@@ -2029,6 +2033,7 @@ var
   W: TWidget;
   I: Int;
 begin
+  FShortcutKey := False;
   if (FDrag <> nil) and (E.Phase = kpDown) and (E.Key = kcEscape) then
   begin
     CancelDrag();
@@ -2037,7 +2042,10 @@ begin
   if (FKeyPreview <> nil) and FKeyPreview(E) then
   begin
     if E.Phase = kpDown then
+    begin
+      FShortcutKey := True;
       HideTooltip();
+    end;
     Exit;
   end;
   if E.Phase = kpDown then
@@ -2047,6 +2055,7 @@ begin
       for I := 0 to FCommands.Count - 1 do
         if FCommands[I].Shortcut.Matches(E, IsMacStyle()) then
         begin
+          FShortcutKey := True;
           FCommands[I].Execute();
           Exit;
         end;
@@ -2074,6 +2083,11 @@ procedure TWindow.TextInput(const E: TTextInputEvent);
 var
   W: TWidget;
 begin
+  if (E.Kind = tiCommit) and FShortcutKey then
+  begin
+    FShortcutKey := False;
+    Exit;
+  end;
   W := FFocus;
   while W <> nil do
   begin

@@ -81,6 +81,9 @@ type
     procedure TestTabMovesFocusAndShowsRing;
     procedure TestShortcutRunsCommand;
     procedure TestKeyPreviewSeesKeysFirst;
+    { A key press that runs a shortcut types nothing, although the platform
+      sends its text too (macOS: Option+Shift+B is a dotless i). }
+    procedure TestShortcutKeyTypesNothing;
     procedure TestEditCaretAndSelection;
     procedure TestEditWordMovementAndDelete;
     procedure TestEditClipboard;
@@ -317,6 +320,33 @@ begin
   G.KeyPreview := nil;
   D.PressKey(kcEnter, [mdControl]);
   AssertEquals('cleared', 2, Int64(G.Greets));
+end;
+
+procedure TWidgetTests.TestShortcutKeyTypesNothing;
+var
+  D: TTestDriver;
+  G: TGreeterWindow;
+  Taken: Int;
+begin
+  D := NewGreeter();
+  G := TGreeterWindow(D.Window);
+  D.Click(srTextField, 'Your name');
+  Taken := 0;
+  G.KeyPreview := function (const E: TKeyEvent): Boolean
+    begin
+      Result := (E.Key = kcCharacter) and (E.KeyText = 'b') and (mdAlt in E.Modifiers);
+      if Result and (E.Phase = kpDown) then
+        Taken := Taken + 1;
+    end;
+  D.PressCharTyping('b', [mdAlt, mdShift], 'ı');
+  AssertEquals('the shortcut ran', 1, Taken);
+  AssertEquals('and typed nothing', '', G.NameEdit.Text);
+  { A key no shortcut takes types its text. }
+  D.PressCharTyping('e', [mdAlt], 'é');
+  AssertEquals('é', G.NameEdit.Text);
+  { So does text with no key before it (an input method's). }
+  D.TypeText('x');
+  AssertEquals('éx', G.NameEdit.Text);
 end;
 
 procedure TWidgetTests.TestEditCaretAndSelection;
