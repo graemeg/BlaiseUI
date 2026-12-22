@@ -7,7 +7,8 @@
 }
 
 { Writes the screenshot of one tutorial step: scripts/tutorial-screenshots.sh
-  compiles this program against a step's units and runs it headless. }
+  compiles this program against a step's units and runs it headless.
+  Usage: Shot <step> <out.png> [scale]   (scale 2 for the book covers) }
 
 program Shot;
 uses
@@ -47,9 +48,13 @@ var
   W: TLedgerWindow;
   D: TTestDriver;
   Step: string;
+  Scale: Int;
 begin
   Step := ParamStr(1);
-  P := THeadlessPlatform.Create(1);
+  Scale := 1;
+  if ParamCount() >= 3 then
+    Scale := StrToInt(ParamStr(3));
+  P := THeadlessPlatform.Create(Scale);
   App := TApplication.Create(P);
   W := TLedgerWindow.Create(App);
   D := TTestDriver.Create(W, P);

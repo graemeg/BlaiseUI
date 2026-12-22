@@ -6,6 +6,8 @@
 :sectnums:
 :icons: font
 :source-highlighter: rouge
+// The EPUB's cover (scripts/book-covers.sh).
+ifdef::backend-epub3[:front-cover-image: image:images/cover.png[Front cover,1600,2400]]
 // Links to the other books; pasbuild docs points them at the published pages.
 :book-getting-started: ../getting-started/book.adoc
 

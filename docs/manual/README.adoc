@@ -35,6 +35,7 @@ pasbuild docs          # target/docs/: html/<book>.html, and a PDF and EPUB of e
 pasbuild docs-check    # the books build cleanly and their examples build
 scripts/check-tutorial.py        # the tutorial's listings match its steps
 scripts/tutorial-screenshots.sh  # regenerate the tutorial's screenshots
+scripts/book-covers.sh           # regenerate the EPUBs' covers
 ----
 
 The `docs` and `docs-check` plugins come from Blaise: install them as its

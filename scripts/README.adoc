@@ -28,6 +28,9 @@ full details; this page says what each one is for and when to use it.
 
 | `tutorial-screenshots.sh`
 | Regenerate the tutorial's screenshots.
+
+| `book-covers.sh`
+| Regenerate the covers of the books' EPUBs.
 |===
 
 == setup-dev-env.sh
@@ -49,7 +52,7 @@ override the defaults.
 
 [source,sh]
 ----
-BLAISE_TARBALL=~/Downloads/blaise-v0.16.0-pre-linux-x86_64.tar.gz scripts/setup-dev-env.sh
+BLAISE_TARBALL=~/Downloads/blaise-v0.17.0-linux-x86_64.tar.gz scripts/setup-dev-env.sh
 ----
 
 == windows-test.sh
@@ -166,4 +169,17 @@ steps look, and review the images before committing them.
 ----
 scripts/tutorial-screenshots.sh          # all nine steps
 scripts/tutorial-screenshots.sh 05 08    # just these
+----
+
+== book-covers.sh
+
+Regenerates `docs/manual/<book>/images/cover.png`, the front covers of the
+EPUB books, from screenshots of the tutorial's last steps at twice the
+size.  The covers carry no version, so a release does not need new ones:
+run it when the tutorial's application looks different, and look at the
+covers before committing them.  It needs ImageMagick 7 (`magick`).
+
+[source,sh]
+----
+scripts/book-covers.sh
 ----
