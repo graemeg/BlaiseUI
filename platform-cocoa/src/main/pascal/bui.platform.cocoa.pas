@@ -1368,6 +1368,9 @@ begin
   { System Settings > Accessibility > Display > Increase contrast. }
   Result.HighContrast := MsgBool(Send(Cls('NSWorkspace'), 'sharedWorkspace'),
     Sel('accessibilityDisplayShouldIncreaseContrast'));
+  { System Settings > Accessibility > Display (or Motion) > Reduce motion. }
+  Result.ReducedMotion := MsgBool(Send(Cls('NSWorkspace'), 'sharedWorkspace'),
+    Sel('accessibilityDisplayShouldReduceMotion'));
   Result.DoubleClickTimeMs := Int32(Trunc(MsgF64(Cls('NSEvent'), Sel('doubleClickInterval')) * 1000));
 end;
 
@@ -1441,13 +1444,14 @@ begin
       them (a window's references to itself, a frame's layer contents) was
       never released. }
     Pool := Send(Send(Cls('NSAutoreleasePool'), 'alloc'), 'init');
-    { The appearance (dark mode, increased contrast) is checked about once
-      a second, which the idle loop's wake-up already gives. }
+    { The appearance (dark mode, increased contrast) and reduced motion are
+      checked about once a second, which the idle loop's wake-up already gives. }
     if (ASink <> nil) and (NowNs() - Checked >= 1000000000) then
     begin
       Checked := NowNs();
       Now_S := Settings();
-      if (Now_S.DarkMode <> Was.DarkMode) or (Now_S.HighContrast <> Was.HighContrast) then
+      if (Now_S.DarkMode <> Was.DarkMode) or (Now_S.HighContrast <> Was.HighContrast)
+        or (Now_S.ReducedMotion <> Was.ReducedMotion) then
       begin
         Was := Now_S;
         ASink.SettingsChanged(Now_S);
