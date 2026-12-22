@@ -42,9 +42,11 @@ You need three things:
   https://github.com/graemeg/blaise/releases[Blaise's releases].  Each
   archive holds the compiler, its RTL and stdlib sources and a
   `blaise.cfg` that finds them, so it works wherever it is unpacked.
-. *PasBuild*, release 1.11.0 or later, from
+. *PasBuild*, from
   https://github.com/graemeg/PasBuild/releases[PasBuild's releases].  It
-  builds Blaise projects made of several modules.
+  builds Blaise projects made of several modules.  Release 1.12.0 or later
+  is recommended, as it can build modules in parallel; 1.11.0 is the oldest
+  that works.
 . *This repository.*
 
 Unpack both and put their directories on your `PATH` (or tell PasBuild
@@ -67,7 +69,14 @@ On a Debian or Ubuntu machine, `scripts/setup-dev-env.sh` does the same
 for you: `BLAISE_TARBALL=<archive> scripts/setup-dev-env.sh`.
 
 The first build takes a few minutes; later builds only recompile what
-changed.
+changed.  With PasBuild 1.12.0 or later, `-T` builds several modules at
+once, which makes the first build much shorter:
+
+[source,sh]
+----
+pasbuild test -T 4       # four modules at a time
+pasbuild test -T 0.5C    # as many as half the processor's cores
+----
 
 TIP: The D-Bus and accessibility tests need a session bus.  If they fail
 with "cannot connect", start a private one with
