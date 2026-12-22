@@ -15,7 +15,7 @@ unit bui.core.version;
 interface
 
 const
-  BlaiseUIVersion = '0.2.0';
+  BlaiseUIVersion = '0.3.0-SNAPSHOT';
 
 implementation
 
