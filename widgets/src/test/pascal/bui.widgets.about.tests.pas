@@ -32,7 +32,8 @@ type
       link to nowhere }
     procedure TestLeavesOutWhatIsNotGiven;
     { the components line names the BlaiseUI version, the system, the
-      windowing backend and the renderer }
+      windowing backend and the renderer, whichever draws the window (the
+      widget tests run on the GPU renderers too) }
     procedure TestNamesWhatItRunsOn;
     { System Information, as a bug report wants it, one fact a line }
     procedure TestSystemInformation;
@@ -122,7 +123,7 @@ begin
   Dlg := ShowAboutDialog(FWin, DemoInfo());
   D.RunFrames(1);
   AssertEquals('BlaiseUI ' + BlaiseUIVersion + ' on ' + TargetOSDisplayName() + ' (' + TargetCPU + '), '
-    + 'Headless, Software', Dlg.ComponentsLabel.Text);
+    + 'Headless, ' + FWin.RendererName(), Dlg.ComponentsLabel.Text);
 end;
 
 procedure TAboutDialogTests.TestSystemInformation;
@@ -137,7 +138,7 @@ begin
     + 'BlaiseUI ' + BlaiseUIVersion + #10
     + 'System: ' + TargetOSDisplayName() + ' (' + TargetCPU + ')' + #10
     + 'Windowing: Headless' + #10
-    + 'Renderer: Software' + #10, Dlg.SystemInformation());
+    + 'Renderer: ' + FWin.RendererName() + #10, Dlg.SystemInformation());
 end;
 
 procedure TAboutDialogTests.TestSystemInformationWithoutAWindow;
