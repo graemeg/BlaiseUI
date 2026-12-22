@@ -196,7 +196,12 @@ $PB docs
 Copy `target/docs/blaiseui-$V-*.{pdf,epub}` and `target/docs/html/<book>.html`
 as `blaiseui-$V-<book>.html`, then point the HTML files' links at each
 other's new names (`sed 's/href="tutorial.html/href="blaiseui-$V-tutorial.html/'`
-and so on).  Check that no name says `SNAPSHOT`, and that each EPUB has a
+and so on).  Until the GitHub Pages site
+exists (`curl -sI https://graemeg.github.io/BlaiseUI/`), the PDF's and EPUB's
+links to the other book are dead: build those two from a scratch copy of the
+plugin whose `SITE_LINKS` names the tagged
+`https://github.com/graemeg/BlaiseUI/blob/v$V/docs/manual/<book>/book.adoc`.
+Check that no name says `SNAPSHOT`, and that each EPUB has a
 title, an author and a cover (`unzip -p <epub> EPUB/package.opf`).
 
 Put the archives and books in `releases/v$V/` (gitignored), then
@@ -211,6 +216,8 @@ how to use it (nothing needs downloading by hand), known limitations, the
 artefacts, and the test counts.  Check every claim against the code: a
 commit subject is not proof that a default or an API changed.  Performance
 figures come from the commits that measured them.  Compile code examples.
+GitHub makes no heading anchors in release notes, so `[...](#section)` links
+do not work there: name the section instead.
 
 ```bash
 git switch master && git merge --ff-only release/v$V
@@ -234,10 +241,18 @@ HOME=$S/home $PB publish -m <module> --archive-url $U/<module>-$V-src.zip --dry-
 ```
 
 for all of them first: no warnings, and each manifest's `<sha256>` equals the
-`SHA256SUMS` line.  Then again without `--dry-run`, with
-`PASBUILD_GITHUB_TOKEN=$(gh auth token)` set for that command only; never
-print the token.  Each opens a pull request on `graemeg/pasbuild-registry`
-from `publish/<module>-$V`.  The registry has no CI, so check that every pull
+`SHA256SUMS` line.  Then again without `--dry-run`, with the token in the
+environment of that command only; never print it:
+
+```bash
+TOK=$(gh auth token); [ -n "$TOK" ] || exit 1    # before HOME is changed: gh needs the real one
+HOME=$S/home PASBUILD_GITHUB_TOKEN=$TOK $PB publish -m <module> --archive-url $U/<module>-$V-src.zip
+```
+
+**Exit code 0 is not proof of a submission**: without a token `publish`
+only writes the manifests, says "No authentication token found" and
+succeeds.  Look for the pull request's address in its output.  Each run opens
+a pull request on `graemeg/pasbuild-registry` from `publish/<module>-$V`.  The registry has no CI, so check that every pull
 request touches only `packages/bu/<module>/` and keeps the older versions in
 `package.xml`, then merge them with merge commits and delete the branches:
 
