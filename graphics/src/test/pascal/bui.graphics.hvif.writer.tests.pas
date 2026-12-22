@@ -20,6 +20,7 @@ type
   THvifWriterTests = class(TTestCase)
   published
     procedure TestSolidStylesRoundTrip;
+    procedure TestGradientStyleRoundTrip;
     procedure TestLinePathUsesShortCoordinates;
     procedure TestFractionalCoordinatesRoundTrip;
     procedure TestCurvePathRoundTrip;
@@ -63,6 +64,50 @@ begin
   AssertEquals(2, I.StyleCount());
   AssertEquals('#6c707eff', I.Style(0).Color.ToHex());
   AssertEquals('#3574f080', I.Style(1).Color.ToHex());
+end;
+
+procedure THvifWriterTests.TestGradientStyleRoundTrip;
+var
+  W: THvifWriter;
+  I: THvifIcon;
+  Stops: array of THvifStop;
+  M, R: TMatrix2D;
+begin
+  SetLength(Stops, 3);
+  Stops[0].Offset := 0;
+  Stops[0].Color := TColor.FromHex('#112233');
+  Stops[1].Offset := 0.4;
+  Stops[1].Color := TColor.FromHex('#445566');
+  Stops[2].Offset := 1;
+  Stops[2].Color := TColor.FromHex('#778899');
+  M.A := 0.0123;
+  M.B := -0.5;
+  M.C := 1.999999;
+  M.D := 0;
+  M.E := 63.4;
+  M.F := -200;
+  W := THvifWriter.Create();
+  AssertEquals(0, W.AddGradientStyle(hgtLinear, M, Stops));
+  Stops[1].Color := TColor.FromHex('#44556680');
+  AssertEquals(1, W.AddGradientStyle(hgtCircular, M, Stops));
+  AssertEquals('a colour is a style of its own', 2, W.AddSolidStyle(TColor.Transparent()));
+  I := THvifIcon.Parse(W.ToBytes());
+  AssertEquals(3, I.StyleCount());
+  AssertTrue(I.Style(0).Kind = hskGradient);
+  AssertTrue(I.Style(0).GradientType = hgtLinear);
+  R := I.Style(0).GradientTransform;
+  AssertEquals('A', M.A, R.A, 1e-6);
+  AssertEquals('B', M.B, R.B, 1e-6);
+  AssertEquals('C', M.C, R.C, 1e-4);
+  AssertEquals('D', M.D, R.D, 1e-6);
+  AssertEquals('E', M.E, R.E, 1e-3);
+  AssertEquals('F', M.F, R.F, 1e-3);
+  AssertEquals(3, Int64(Length(I.Style(0).Stops)));
+  AssertEquals(0.4, I.Style(0).Stops[1].Offset, 0.002);
+  AssertEquals('#445566ff', I.Style(0).Stops[1].Color.ToHex());
+  AssertTrue(I.Style(1).GradientType = hgtCircular);
+  AssertEquals('#44556680', I.Style(1).Stops[1].Color.ToHex());
+  AssertEquals('#778899ff', I.Style(1).Stops[2].Color.ToHex());
 end;
 
 procedure THvifWriterTests.TestLinePathUsesShortCoordinates;

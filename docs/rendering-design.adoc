@@ -546,8 +546,8 @@ All decoders are written in Blaise, bounds-checked on every read, and fuzzed
   then render sharply at every scale.
 | SVG subset | Done | Converted to HVIF, not drawn directly
   (`bui.graphics.svg`, `SvgToHvif`): paths, basic shapes, transforms,
-  solid fills and strokes, a gradient as its first stop; for icons from
-  common icon sets.  `tools/svg2hvif` converts files on the command line;
+  solid, linear-gradient and radial-gradient fills and strokes; for icons
+  from common icon sets.  `tools/svg2hvif` converts files on the command line;
   applications may convert at run time.
 |===
 

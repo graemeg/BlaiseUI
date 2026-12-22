@@ -8,30 +8,35 @@
 
 { Writing HVIF (the reader and the format notes are in bui.graphics.hvif).
 
-  THvifWriter collects solid styles, paths and shapes and encodes them.
+  THvifWriter collects styles, paths and shapes and encodes them.
   Coordinates use the one-byte form when they are whole numbers in
   -32..95 and the two-byte form (1/102 unit steps, -128..192) otherwise;
   values outside that range are clamped.  A path whose points have no
-  curve handles is written line-only.  Gradients are not written (the SVG
-  converter maps them to their first stop). }
+  curve handles is written line-only.  A gradient is written with its
+  transform, whose numbers keep 17 bits of mantissa. }
 
 unit bui.graphics.hvif.writer;
 
 interface
 
 uses
-  Generics.Collections, bui.core.colour, bui.core.bytes, bui.graphics.hvif;
+  Generics.Collections, bui.core.geometry, bui.core.colour, bui.core.bytes, bui.graphics.hvif;
 
 type
   THvifWriter = class
   private
-    FStyles: TList<TColor>;
+    FStyles: TList<THvifStyle>;
     FPaths: TList<THvifPath>;
     FShapes: TList<THvifShape>;
   public
     constructor Create();
     { The index of a style with AColor (an existing one when equal). }
     function AddSolidStyle(const AColor: TColor): Int;
+    { ATransform maps the gradient's own space to the icon's: a linear one
+      runs along x from -64 to 64, the others from 0 to 64 from the
+      centre.  Stops are in order, their offsets from 0 to 1. }
+    function AddGradientStyle(AType: THvifGradientType; const ATransform: TMatrix2D;
+      const AStops: array of THvifStop): Int;
     function AddPath(const APath: THvifPath): Int;
     function AddFillShape(AStyle: Int; const APaths: array of Int): Int;
     { ACap: 0 butt, 1 square, 2 round; AJoin: 0 miter, 2 round, 3 bevel.
@@ -51,7 +56,7 @@ uses
 
 constructor THvifWriter.Create();
 begin
-  FStyles := TList<TColor>.Create();
+  FStyles := TList<THvifStyle>.Create();
   FPaths := TList<THvifPath>.Create();
   FShapes := TList<THvifShape>.Create();
 end;
@@ -59,11 +64,38 @@ end;
 function THvifWriter.AddSolidStyle(const AColor: TColor): Int;
 var
   I: Int;
+  S: THvifStyle;
 begin
   for I := 0 to FStyles.Count - 1 do
-    if FStyles[I].ToHex() = AColor.ToHex() then
+    if (FStyles[I].Kind = hskSolid) and (FStyles[I].Color = AColor) then
       Exit(I);
-  FStyles.Add(AColor);
+  S.Kind := hskSolid;
+  S.Color := AColor;
+  S.GradientType := hgtLinear;
+  S.GradientTransform := TMatrix2D.Identity();
+  S.HasGradientTransform := False;
+  SetLength(S.Stops, 0);
+  FStyles.Add(S);
+  Result := FStyles.Count - 1;
+end;
+
+function THvifWriter.AddGradientStyle(AType: THvifGradientType; const ATransform: TMatrix2D;
+  const AStops: array of THvifStop): Int;
+var
+  I: Int;
+  S: THvifStyle;
+begin
+  if Length(AStops) > 255 then
+    raise EHvifError.Create('HVIF: a gradient has at most 255 stops');
+  S.Kind := hskGradient;
+  S.Color := TColor.Transparent();
+  S.GradientType := AType;
+  S.GradientTransform := ATransform;
+  S.HasGradientTransform := True;
+  SetLength(S.Stops, Length(AStops));
+  for I := 0 to Length(AStops) - 1 do
+    S.Stops[I] := AStops[I];
+  FStyles.Add(S);
   Result := FStyles.Count - 1;
 end;
 
@@ -154,6 +186,91 @@ begin
   end;
 end;
 
+{ One sign bit, six of exponent (less 32) and seventeen of mantissa. }
+procedure WriteFloat24(B: TByteBuilder; AValue: Float32);
+var
+  F: Float64;
+  Exponent, Mantissa, V: Int;
+begin
+  F := Abs(Float64(AValue));
+  Exponent := 0;
+  if F > 0 then
+  begin
+    while F >= 2 do
+    begin
+      F := F / 2;
+      Exponent := Exponent + 1;
+    end;
+    while F < 1 do
+    begin
+      F := F * 2;
+      Exponent := Exponent - 1;
+    end;
+  end;
+  Mantissa := RoundI((F - 1) * 131072);
+  if Mantissa = 131072 then
+  begin
+    Mantissa := 0;
+    Exponent := Exponent + 1;
+  end;
+  { Too small to hold is nothing; too large is the largest. }
+  if (F = 0) or (Exponent < -32) then
+    V := 0
+  else
+  begin
+    if Exponent > 31 then
+    begin
+      Exponent := 31;
+      Mantissa := $1FFFF;
+    end;
+    V := ((Exponent + 32) shl 17) or Mantissa;
+    if AValue < 0 then
+      V := V or $800000;
+  end;
+  B.AddByte(UInt8((V shr 16) and $FF));
+  B.AddByte(UInt8((V shr 8) and $FF));
+  B.AddByte(UInt8(V and $FF));
+end;
+
+procedure WriteGradient(B: TByteBuilder; const S: THvifStyle);
+const
+  StyleGradient = 2;
+  FlagTransform = 1 shl 1;
+  FlagNoAlpha = 1 shl 2;
+var
+  I, Flags: Int;
+  Opaque: Boolean;
+  C: TColor;
+begin
+  Opaque := True;
+  for I := 0 to Length(S.Stops) - 1 do
+    if S.Stops[I].Color.A <> 255 then
+      Opaque := False;
+  Flags := FlagTransform;
+  if Opaque then
+    Flags := Flags or FlagNoAlpha;
+  B.AddByte(StyleGradient);
+  B.AddByte(UInt8(Ord(S.GradientType)));
+  B.AddByte(UInt8(Flags));
+  B.AddByte(UInt8(Length(S.Stops)));
+  WriteFloat24(B, S.GradientTransform.A);
+  WriteFloat24(B, S.GradientTransform.B);
+  WriteFloat24(B, S.GradientTransform.C);
+  WriteFloat24(B, S.GradientTransform.D);
+  WriteFloat24(B, S.GradientTransform.E);
+  WriteFloat24(B, S.GradientTransform.F);
+  for I := 0 to Length(S.Stops) - 1 do
+  begin
+    B.AddByte(UInt8(RoundI(ClampF(S.Stops[I].Offset, 0, 1) * 255)));
+    C := S.Stops[I].Color;
+    B.AddByte(C.R);
+    B.AddByte(C.G);
+    B.AddByte(C.B);
+    if not Opaque then
+      B.AddByte(C.A);
+  end;
+end;
+
 function HasCurves(const P: THvifPath): Boolean;
 var
   I: Int;
@@ -188,7 +305,12 @@ begin
   B.AddByte(UInt8(FStyles.Count));
   for I := 0 to FStyles.Count - 1 do
   begin
-    C := FStyles[I];
+    if FStyles[I].Kind = hskGradient then
+    begin
+      WriteGradient(B, FStyles[I]);
+      Continue;
+    end;
+    C := FStyles[I].Color;
     if C.A = 255 then
     begin
       B.AddByte(3);

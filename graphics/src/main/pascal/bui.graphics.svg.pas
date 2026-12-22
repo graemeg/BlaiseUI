@@ -15,8 +15,13 @@
   stroke-linejoin, stroke-miterlimit, stroke-opacity and opacity, given as
   attributes or in style=""; transform (matrix, translate, scale, rotate,
   skewX, skewY).  Definitions (defs, clipPath, mask, gradients, symbols)
-  are not drawn; clipping is ignored; a gradient fill uses its first stop,
-  taken through href / xlink:href when the gradient has no stops of its own.
+  are not drawn; clipping is ignored.
+
+  A linear or radial gradient becomes an HVIF one, placed by its
+  coordinates, gradientUnits and gradientTransform; what it leaves out is
+  taken through href / xlink:href.  Not kept: spreadMethod (the ends always
+  hold) and a radial gradient's focus (fx, fy).
+
   Even-odd fills are reoriented for HVIF's non-zero rule
   (bui.graphics.svg.path).  Group opacity multiplies into its children's
   colours. }
@@ -36,16 +41,27 @@ function SvgToHvif(const ASvgText: string): TBytes;
 implementation
 
 uses
-  Generics.Collections, Xml.Types, Xml.Reader, bui.core.geometry, bui.core.colour, bui.core.mathf,
+  Generics.Collections, bui.graphics.path, Xml.Types, Xml.Reader, bui.core.geometry, bui.core.colour, bui.core.mathf,
   bui.graphics.hvif, bui.graphics.hvif.writer, bui.graphics.svg.path;
 
 type
+  TSvgGradient = class
+  public
+    Element: TXMLElement;
+    { The id its href names; '' for none. }
+    Link: string;
+    Stops: array of THvifStop;
+  end;
+
   TSvgStyle = record
     Fill: TColor;
+    { Used instead of Fill when set. }
+    FillGradient: TSvgGradient;
     FillNone: Boolean;
     FillOpacity: Float64;
     EvenOdd: Boolean;
     Stroke: TColor;
+    StrokeGradient: TSvgGradient;
     StrokeNone: Boolean;
     StrokeOpacity: Float64;
     StrokeWidth: Float64;
@@ -57,15 +73,27 @@ type
   TConverter = class
   public
     Writer: THvifWriter;
-    Gradients: TDictionary<string, TColor>;
-    { Gradients without stops of their own: id -> the id their href names. }
-    GradientLinks: TDictionary<string, string>;
-    LinkedIds: TList<string>;
+    Gradients: TDictionary<string, TSvgGradient>;
+    { The viewBox's size, for percentages in user space. }
+    ViewWidth, ViewHeight: Float64;
     procedure CollectGradients(E: TXMLElement);
-    procedure ResolveGradientLinks();
+    function LinkOf(AGradient: TSvgGradient): TSvgGradient;
+    { The gradient in AGradient's chain of links that has the stops; nil
+      when none does. }
+    function StopsOf(AGradient: TSvgGradient): TSvgGradient;
+    { Attribute AName of the first gradient in the chain that has it. }
+    function GradientAttr(AGradient: TSvgGradient; const AName: string): string;
+    { A coordinate: a number, or a percentage of AWhole; ADefault is a
+      fraction of AWhole. }
+    function GradientLength(AGradient: TSvgGradient; const AName: string; ADefault, AWhole: Float64): Float64;
+    { The style for a shape in APaths (already in icon space through
+      AMatrix), painted with AGradient, or AColor when that is nil. }
+    function AddPaint(const AColor: TColor; AGradient: TSvgGradient; AOpacity: Float64;
+      APaths: TList<THvifPath>; const AMatrix: TMatrix2D): Int;
     procedure Walk(E: TXMLElement; const AStyle: TSvgStyle; const AMatrix: TMatrix2D);
     procedure Emit(APaths: TList<THvifPath>; const AStyle: TSvgStyle; const AMatrix: TMatrix2D);
-    function ParsePaint(const AValue: string; out ANone: Boolean; var AColor: TColor): Boolean;
+    function ParsePaint(const AValue: string; out ANone: Boolean; var AColor: TColor;
+      var AGradient: TSvgGradient): Boolean;
   end;
 
 function Trimmed(const S: string): string;
@@ -163,10 +191,11 @@ begin
     Result := False;
 end;
 
-function TConverter.ParsePaint(const AValue: string; out ANone: Boolean; var AColor: TColor): Boolean;
+function TConverter.ParsePaint(const AValue: string; out ANone: Boolean; var AColor: TColor;
+  var AGradient: TSvgGradient): Boolean;
 var
   Id: string;
-  C: TColor;
+  G: TSvgGradient;
   A, B: Int;
 begin
   ANone := False;
@@ -183,9 +212,9 @@ begin
     if (A >= 0) and (B > A) then
     begin
       Id := Copy(AValue, A + 1, B - A - 1);
-      if Gradients.TryGetValue(Id, C) then
+      if Gradients.TryGetValue(Id, G) and (StopsOf(G) <> nil) then
       begin
-        AColor := C;
+        AGradient := G;
         Exit;
       end;
     end;
@@ -193,65 +222,120 @@ begin
     Exit;
   end;
   Result := ParseColor(AValue, AColor);
+  if Result then
+    AGradient := nil;
+end;
+
+function WithAlpha(const AColor: TColor; AAlpha: Float64): TColor;
+var
+  A: Int;
+begin
+  A := Trunc(AColor.A * AAlpha + 0.5);
+  if A < 0 then A := 0;
+  if A > 255 then A := 255;
+  Result := TColor.Create(AColor.R, AColor.G, AColor.B, UInt8(A));
+end;
+
+{ A number, or a percentage as a fraction. }
+function Fraction(const S: string; ADefault: Float64): Float64;
+begin
+  Result := NumberOf(S, ADefault);
+  if Pos('%', S) >= 0 then
+    Result := Result / 100;
 end;
 
 procedure TConverter.CollectGradients(E: TXMLElement);
 var
   I: Int;
   Kids: TList<TXMLElement>;
+  G: TSvgGradient;
   C: TColor;
   Name, Href: string;
+  Offset: Float64;
 begin
   Name := E.Name;
   if ((Name = 'linearGradient') or (Name = 'radialGradient')) and (E.GetAttribute('id') <> '') then
   begin
+    G := TSvgGradient.Create();
+    G.Element := E;
     Kids := E.Elements('stop');
-    if Kids.Count > 0 then
+    SetLength(G.Stops, Kids.Count);
+    Offset := 0;
+    for I := 0 to Kids.Count - 1 do
     begin
-      if ParseColor(Attr(Kids[0], 'stop-color'), C) then
-        Gradients[E.GetAttribute('id')] := C;
-    end
-    else
-    begin
-      { The reader keeps a prefixed name as written. }
-      Href := Trimmed(E.GetAttribute('xlink:href'));
-      if Href = '' then
-        Href := Trimmed(E.GetAttribute('href'));
-      if Pos('#', Href) = 0 then
-      begin
-        GradientLinks[E.GetAttribute('id')] := Copy(Href, 1, Length(Href) - 1);
-        LinkedIds.Add(E.GetAttribute('id'));
-      end;
+      { Black without a colour; an offset never goes back. }
+      if not ParseColor(Attr(Kids[I], 'stop-color'), C) then
+        C := TColor.Black();
+      Offset := MaxF(Offset, ClampF(Fraction(Kids[I].GetAttribute('offset'), 0), 0, 1));
+      G.Stops[I].Offset := Offset;
+      G.Stops[I].Color := WithAlpha(C, Fraction(Attr(Kids[I], 'stop-opacity'), 1));
     end;
+    { The reader keeps a prefixed name as written. }
+    Href := Trimmed(E.GetAttribute('xlink:href'));
+    if Href = '' then
+      Href := Trimmed(E.GetAttribute('href'));
+    if Pos('#', Href) = 0 then
+      G.Link := Copy(Href, 1, Length(Href) - 1);
+    Gradients[E.GetAttribute('id')] := G;
   end;
   Kids := E.Elements();
   for I := 0 to Kids.Count - 1 do
     CollectGradients(Kids[I]);
 end;
 
-{ A gradient that takes its stops from another through href (as Inkscape
-  writes them) gets that one's colour, following chains in any document
-  order; a chain that loops, or ends without stops, gives no colour. }
-procedure TConverter.ResolveGradientLinks();
-var
-  I, Steps: Int;
-  Id, Target: string;
-  C: TColor;
+function TConverter.LinkOf(AGradient: TSvgGradient): TSvgGradient;
 begin
-  for I := 0 to LinkedIds.Count - 1 do
+  if (AGradient.Link = '') or not Gradients.TryGetValue(AGradient.Link, Result) then
+    Result := nil;
+end;
+
+{ Links may go to a gradient written later, and may loop: no chain is
+  longer than the number of gradients. }
+function TConverter.StopsOf(AGradient: TSvgGradient): TSvgGradient;
+var
+  Steps: Int;
+begin
+  Result := AGradient;
+  Steps := 0;
+  while (Result <> nil) and (Length(Result.Stops) = 0) do
   begin
-    Id := LinkedIds[I];
-    Target := GradientLinks[Id];
-    Steps := 0;
-    while (not Gradients.ContainsKey(Target)) and GradientLinks.ContainsKey(Target) and
-      (Steps <= LinkedIds.Count) do
-    begin
-      Target := GradientLinks[Target];
-      Steps := Steps + 1;
-    end;
-    if Gradients.TryGetValue(Target, C) then
-      Gradients[Id] := C;
+    Steps := Steps + 1;
+    if Steps > Gradients.Count then
+      Exit(nil);
+    Result := LinkOf(Result);
   end;
+end;
+
+function TConverter.GradientAttr(AGradient: TSvgGradient; const AName: string): string;
+var
+  G: TSvgGradient;
+  Steps: Int;
+begin
+  Result := '';
+  G := AGradient;
+  Steps := 0;
+  while (G <> nil) and (Steps <= Gradients.Count) do
+  begin
+    Result := Trimmed(G.Element.GetAttribute(AName));
+    if Result <> '' then
+      Exit;
+    G := LinkOf(G);
+    Steps := Steps + 1;
+  end;
+end;
+
+function TConverter.GradientLength(AGradient: TSvgGradient; const AName: string;
+  ADefault, AWhole: Float64): Float64;
+var
+  V: string;
+begin
+  V := GradientAttr(AGradient, AName);
+  if V = '' then
+    Result := ADefault * AWhole
+  else if Pos('%', V) >= 0 then
+    Result := Fraction(V, 0) * AWhole
+  else
+    Result := NumberOf(V, 0);
 end;
 
 { The transform list ATransform; for "A B" points go through B, then A. }
@@ -321,14 +405,130 @@ begin
   end;
 end;
 
-function WithAlpha(const AColor: TColor; AAlpha: Float64): TColor;
+{ The box around APaths, in the space AMatrix brought them from; False when
+  there is none. }
+function UserBox(APaths: TList<THvifPath>; const AMatrix: TMatrix2D; out ABox: TRectF): Boolean;
 var
-  A: Int;
+  Inv: TMatrix2D;
+  P: TPath;
+  Contours: TList<TContour>;
+  I, K: Int;
+  A, Z: THvifPoint;
+  Pt: TPointF;
+  L, T, R, B: Float32;
 begin
-  A := Trunc(AColor.A * AAlpha + 0.5);
-  if A < 0 then A := 0;
-  if A > 255 then A := 255;
-  Result := TColor.Create(AColor.R, AColor.G, AColor.B, UInt8(A));
+  ABox := TRectF.Empty();
+  if not AMatrix.Invert(Inv) then
+    Exit(False);
+  P := TPath.Create();
+  for I := 0 to APaths.Count - 1 do
+  begin
+    if Length(APaths[I].Points) = 0 then
+      Continue;
+    A := APaths[I].Points[0];
+    P.MoveTo(A.X, A.Y);
+    for K := 1 to Length(APaths[I].Points) - 1 do
+    begin
+      Z := APaths[I].Points[K];
+      P.CubicTo(A.OutX, A.OutY, Z.InX, Z.InY, Z.X, Z.Y);
+      A := Z;
+    end;
+    if APaths[I].Closed then
+    begin
+      Z := APaths[I].Points[0];
+      P.CubicTo(A.OutX, A.OutY, Z.InX, Z.InY, Z.X, Z.Y);
+    end;
+  end;
+  { Flattened, since a curve's handles reach outside it. }
+  Contours := P.Flatten(TMatrix2D.Identity(), 0.02);
+  Result := False;
+  for I := 0 to Contours.Count - 1 do
+    for K := 0 to Contours[I].Points.Count - 1 do
+    begin
+      Pt := Inv.TransformPoint(Contours[I].Points[K]);
+      if not Result then
+      begin
+        L := Pt.X;
+        R := Pt.X;
+        T := Pt.Y;
+        B := Pt.Y;
+        Result := True;
+      end;
+      L := MinF(L, Pt.X);
+      R := MaxF(R, Pt.X);
+      T := MinF(T, Pt.Y);
+      B := MaxF(B, Pt.Y);
+    end;
+  if Result then
+    ABox := RectF(L, T, R - L, B - T);
+end;
+
+function TConverter.AddPaint(const AColor: TColor; AGradient: TSvgGradient; AOpacity: Float64;
+  APaths: TList<THvifPath>; const AMatrix: TMatrix2D): Int;
+var
+  Source: TSvgGradient;
+  Stops: array of THvifStop;
+  Kind: THvifGradientType;
+  M, Place: TMatrix2D;
+  Box: TRectF;
+  I: Int;
+  W, H, X1, Y1, X2, Y2, R: Float64;
+begin
+  if AGradient = nil then
+    Exit(Writer.AddSolidStyle(WithAlpha(AColor, AOpacity)));
+  Source := StopsOf(AGradient);
+  SetLength(Stops, Length(Source.Stops));
+  for I := 0 to Length(Stops) - 1 do
+  begin
+    Stops[I].Offset := Source.Stops[I].Offset;
+    Stops[I].Color := WithAlpha(Source.Stops[I].Color, AOpacity);
+  end;
+  if Length(Stops) = 1 then
+    Exit(Writer.AddSolidStyle(Stops[0].Color));
+  { Place maps the gradient's units to the shape's. }
+  W := 1;
+  H := 1;
+  Place := TMatrix2D.Identity();
+  if GradientAttr(AGradient, 'gradientUnits') = 'userSpaceOnUse' then
+  begin
+    W := ViewWidth;
+    H := ViewHeight;
+  end
+  else
+  begin
+    { A shape without an area has no box to spread it over. }
+    if not UserBox(APaths, AMatrix, Box) or (Box.Width <= 0) or (Box.Height <= 0) then
+      Exit(Writer.AddSolidStyle(Stops[0].Color));
+    Place := TMatrix2D.Scaling(Box.Width, Box.Height).Multiply(TMatrix2D.Translation(Box.Left, Box.Top));
+  end;
+  if AGradient.Element.Name = 'radialGradient' then
+  begin
+    Kind := hgtCircular;
+    R := GradientLength(AGradient, 'r', 0.5, Sqrt((W * W + H * H) / 2));
+    M := TMatrix2D.Scaling(R / 64, R / 64).Multiply(TMatrix2D.Translation(
+      GradientLength(AGradient, 'cx', 0.5, W), GradientLength(AGradient, 'cy', 0.5, H)));
+  end
+  else
+  begin
+    Kind := hgtLinear;
+    X1 := GradientLength(AGradient, 'x1', 0, W);
+    Y1 := GradientLength(AGradient, 'y1', 0, H);
+    X2 := GradientLength(AGradient, 'x2', 1, W);
+    Y2 := GradientLength(AGradient, 'y2', 0, H);
+    { HVIF's runs along x from -64 to 64: turn that onto the line. }
+    M.A := (X2 - X1) / 128;
+    M.B := (Y2 - Y1) / 128;
+    M.C := -M.B;
+    M.D := M.A;
+    M.E := (X1 + X2) / 2;
+    M.F := (Y1 + Y2) / 2;
+    R := Abs(X2 - X1) + Abs(Y2 - Y1);
+  end;
+  { Without a length it is all past its end. }
+  if R <= 0 then
+    Exit(Writer.AddSolidStyle(Stops[Length(Stops) - 1].Color));
+  M := M.Multiply(ParseTransform(GradientAttr(AGradient, 'gradientTransform'))).Multiply(Place).Multiply(AMatrix);
+  Result := Writer.AddGradientStyle(Kind, M, Stops);
 end;
 
 procedure TConverter.Emit(APaths: TList<THvifPath>; const AStyle: TSvgStyle; const AMatrix: TMatrix2D);
@@ -350,7 +550,8 @@ begin
     SetLength(Idx, Fill.Count);
     for I := 0 to Fill.Count - 1 do
       Idx[I] := Writer.AddPath(Fill[I]);
-    Writer.AddFillShape(Writer.AddSolidStyle(WithAlpha(AStyle.Fill, AStyle.FillOpacity * AStyle.Opacity)), Idx);
+    Writer.AddFillShape(AddPaint(AStyle.Fill, AStyle.FillGradient, AStyle.FillOpacity * AStyle.Opacity,
+      APaths, AMatrix), Idx);
   end;
   if (not AStyle.StrokeNone) and (AStyle.StrokeWidth > 0) then
   begin
@@ -358,8 +559,8 @@ begin
     for I := 0 to APaths.Count - 1 do
       Idx[I] := Writer.AddPath(APaths[I]);
     Det := Abs(AMatrix.Determinant());
-    Writer.AddStrokeShape(Writer.AddSolidStyle(WithAlpha(AStyle.Stroke, AStyle.StrokeOpacity * AStyle.Opacity)),
-      Idx, AStyle.StrokeWidth * Sqrt(Det), AStyle.Cap, AStyle.Join, AStyle.MiterLimit);
+    Writer.AddStrokeShape(AddPaint(AStyle.Stroke, AStyle.StrokeGradient, AStyle.StrokeOpacity * AStyle.Opacity,
+      APaths, AMatrix), Idx, AStyle.StrokeWidth * Sqrt(Det), AStyle.Cap, AStyle.Join, AStyle.MiterLimit);
   end;
 end;
 
@@ -393,10 +594,10 @@ begin
   if V <> '' then
     M := ParseTransform(V).Multiply(AMatrix);
   V := Attr(E, 'fill');
-  if (V <> '') and ParsePaint(V, None, S.Fill) then
+  if (V <> '') and ParsePaint(V, None, S.Fill, S.FillGradient) then
     S.FillNone := None;
   V := Attr(E, 'stroke');
-  if (V <> '') and ParsePaint(V, None, S.Stroke) then
+  if (V <> '') and ParsePaint(V, None, S.Stroke, S.StrokeGradient) then
     S.StrokeNone := None;
   V := Attr(E, 'fill-rule');
   if V <> '' then
@@ -530,10 +731,12 @@ begin
   M := TMatrix2D.Translation(-X, -Y).Multiply(TMatrix2D.Scaling(Scale, Scale)).Multiply(
     TMatrix2D.Translation((64 - W * Scale) / 2, (64 - H * Scale) / 2));
   S.Fill := TColor.Create(0, 0, 0);
+  S.FillGradient := nil;
   S.FillNone := False;
   S.FillOpacity := 1;
   S.EvenOdd := False;
   S.Stroke := TColor.Create(0, 0, 0);
+  S.StrokeGradient := nil;
   S.StrokeNone := True;
   S.StrokeOpacity := 1;
   S.StrokeWidth := 1;
@@ -543,11 +746,10 @@ begin
   S.Opacity := 1;
   C := TConverter.Create();
   C.Writer := THvifWriter.Create();
-  C.Gradients := TDictionary<string, TColor>.Create();
-  C.GradientLinks := TDictionary<string, string>.Create();
-  C.LinkedIds := TList<string>.Create();
+  C.Gradients := TDictionary<string, TSvgGradient>.Create();
+  C.ViewWidth := W;
+  C.ViewHeight := H;
   C.CollectGradients(Root);
-  C.ResolveGradientLinks();
   C.Walk(Root, S, M);
   try
     Result := C.Writer.ToBytes();
