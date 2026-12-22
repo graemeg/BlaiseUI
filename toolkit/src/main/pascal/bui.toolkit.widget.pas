@@ -202,6 +202,12 @@ type
   protected
     procedure Paint(ACanvas: ICanvas); override;
     procedure PaintShadow(ACanvas: ICanvas); override;
+    { Painted after the popup and its content, and outside its clip, so it
+      may reach beyond the bounds; InkBounds must cover what it paints.  The
+      counterpart of PaintShadow; it takes no part in hit testing. }
+    procedure PaintAbove(ACanvas: ICanvas); virtual;
+    { The popup is in its window, placed and sized. }
+    procedure Shown(); virtual;
     function KeyDown(const E: TKeyEvent): Boolean; override;
   public
     procedure ReleaseHandlers(); override;
@@ -401,6 +407,10 @@ type
     function CurrentDrag(): TDragData;
     function BuildSemantics(): TSemanticNode;
     procedure SetCursorShape(AShape: TCursorShape);
+    { What is being repainted (window coordinates): the frame's damage while
+      painting, otherwise the whole window.  TWidget.PaintArea is this
+      within the widget's bounds. }
+    function PaintArea(): TRectF;
     function Backend(): IPlatform;
     { IPlatformWindowSink }
     procedure Pointer(const E: TPointerEvent);
@@ -1137,6 +1147,14 @@ begin
   Theme().PaintPopupShadow(ACanvas, LocalRect(), Theme().Metric(mtCornerRadius));
 end;
 
+procedure TPopup.PaintAbove(ACanvas: ICanvas);
+begin
+end;
+
+procedure TPopup.Shown();
+begin
+end;
+
 function TPopup.KeyDown(const E: TKeyEvent): Boolean;
 begin
   if E.Key = kcEscape then
@@ -1448,6 +1466,13 @@ begin
     if FPopups[I].FModal then
       C.FillRect(RectF(0, 0, FSize.Width, FSize.Height), PaintSolid(TColor.Create(0, 0, 0, 64)));
     PaintWidget(FPopups[I], C, D);
+    if FPopups[I].Visible and FPopups[I].InkBounds().IntersectsWith(D) then
+    begin
+      C.Save();
+      C.Translate(FPopups[I].FBounds.Left, FPopups[I].FBounds.Top);
+      FPopups[I].PaintAbove(C);
+      C.Restore();
+    end;
   end;
   FPainting := False;
 end;
@@ -2133,6 +2158,14 @@ begin
   FPlatformWindow.SetCursor(FApp.Platform.CreateCursor(AShape));
 end;
 
+function TWindow.PaintArea(): TRectF;
+begin
+  if FPainting then
+    Result := FPaintArea
+  else
+    Result := RectF(0, 0, FSize.Width, FSize.Height);
+end;
+
 function TWindow.BuildSemantics(): TSemanticNode;
 var
   I: Int;
@@ -2227,6 +2260,7 @@ begin
     if L.Count > 0 then
       FocusWidget(L[0], FFocusVisible);
   end;
+  APopup.Shown();
   InvalidateRect(APopup.InkBounds());
   if APopup.FModal then
     InvalidateAll();
