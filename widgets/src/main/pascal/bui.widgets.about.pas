@@ -16,7 +16,13 @@
 
   It follows the shape of KDE's KAboutData / KAboutApplicationDialog and
   libadwaita's AdwAboutDialog: the application gives data, the toolkit
-  gives the layout and its own details. }
+  gives the layout and its own details.
+
+  From 1 December to 6 January the dialog is decorated
+  (bui.widgets.festive), unless the application turns that off
+  (TAboutInfo.Festive) or the system asks for high contrast.  Where the
+  system asks for reduced motion the decorations keep still.  A click on
+  the application's icon stirs up the snow. }
 
 unit bui.widgets.about;
 
@@ -24,10 +30,11 @@ interface
 
 uses
   bui.core.geometry,
-  bui.graphics.hvif,
+  bui.graphics.canvas, bui.graphics.hvif,
   bui.platform,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.theme,
-  bui.widgets.basic, bui.widgets.imageview, bui.widgets.linkbutton, bui.widgets.dialogs;
+  bui.widgets.basic, bui.widgets.imageview, bui.widgets.linkbutton, bui.widgets.dialogs,
+  bui.widgets.festive;
 
 type
   TAboutInfo = record
@@ -45,6 +52,8 @@ type
     IssueUrl: string;
     { One line a person (and what they gave), under "Thanks to". }
     Credits: array of string;
+    { Decorate the dialog over Christmas; AboutInfo sets it. }
+    Festive: Boolean;
   end;
 
   TAboutDialog = class(TDialog)
@@ -54,10 +63,25 @@ type
     FExtra: TVBox;
     FVersionLabel: TLabel;
     FComponentsLabel: TLabel;
+    FIcon: TImageView;
+    { nil outside the season. }
+    FFestive: TFestiveScene;
+    FFestiveNs: Int64;
+    procedure Decorate();
+    procedure ArrangeFestive();
+    procedure RepaintFestive();
+    procedure NextFestiveStep();
+    procedure FestiveStep();
+    procedure IconClicked();
     function HostWindow(): TWindow;
     function SystemLine(): string;
     procedure AddLink(AParent: TWidget; const AText, AUrl: string);
+  protected
+    procedure Shown(); override;
+    procedure PaintShadow(ACanvas: ICanvas); override;
+    procedure PaintAbove(ACanvas: ICanvas); override;
   public
+    function InkBounds(): TRectF; override;
     { AHost: the window the dialog will show in, so it can name the
       windowing backend and the renderer; nil leaves them out until it
       shows. }
@@ -70,6 +94,8 @@ type
     function SystemInformation(): string;
     procedure CopySystemInformation();
     property Info: TAboutInfo read FInfo;
+    { The decorations; nil when there are none. }
+    property Festive: TFestiveScene read FFestive;
     property VersionLabel: TLabel read FVersionLabel;
     property ComponentsLabel: TLabel read FComponentsLabel;
   end;
@@ -90,6 +116,8 @@ uses
 
 const
   DescriptionWidth = 360;
+  { About thirty steps a second. }
+  FestiveStepMs = 33;
 
 function AboutInfo(const AName, AVersion: string): TAboutInfo;
 begin
@@ -102,6 +130,7 @@ begin
   Result.Website := '';
   Result.IssueUrl := '';
   SetLength(Result.Credits, 0);
+  Result.Festive := True;
 end;
 
 function ShowAboutDialog(AWindow: TWindow; const AInfo: TAboutInfo): TAboutDialog;
@@ -147,6 +176,7 @@ begin
     Icon.AccessibleName := AInfo.Name;
     Icon.Layout.MinSize := SizeF(64, 64);
     Icon.Layout.MaxSize := SizeF(64, 64);
+    FIcon := Icon;
   end;
   Title := TLabel.Create(Content(), AInfo.Name);
   Title.TextStyle := tsHeading2;
@@ -263,6 +293,156 @@ begin
   W := HostWindow();
   if W <> nil then
     W.Backend().Clipboard(ckStandard).SetText(SystemInformation());
+  if FFestive <> nil then
+  begin
+    { The first button; ledge 0 is the dialog's top edge. }
+    FFestive.ShakeLedge(1);
+    RepaintFestive();
+  end;
+end;
+
+{ ---- the decorations ---- }
+
+procedure TAboutDialog.Shown();
+begin
+  inherited Shown();
+  Decorate();
+end;
+
+procedure TAboutDialog.Decorate();
+var
+  B: IPlatform;
+  Parts: TFestiveParts;
+begin
+  if (FFestive <> nil) or not FInfo.Festive then
+    Exit;
+  B := Window().Backend();
+  if B.Settings().HighContrast then
+    Exit;
+  Parts := FestivePartsToday(B.Name());
+  if Parts = [] then
+    Exit;
+  FFestive := TFestiveScene.Create(Parts, not B.Settings().ReducedMotion, B.NowNs() div 1000);
+  ArrangeFestive();
+  if not FFestive.Moving then
+    Exit;
+  if FIcon <> nil then
+    FIcon.Clicked.Connect(
+      procedure [Weak Self] ()
+      begin
+        if Self <> nil then
+          Self.IconClicked();
+      end);
+  FFestiveNs := B.NowNs();
+  NextFestiveStep();
+end;
+
+{ Tells the decorations where the dialog and its buttons are now. }
+procedure TAboutDialog.ArrangeFestive();
+var
+  Buttons: array of TRectF;
+  I: Int;
+begin
+  SetLength(Buttons, ButtonRow().ChildCount());
+  for I := 0 to Length(Buttons) - 1 do
+    Buttons[I] := ButtonRow().Child(I).WindowBounds();
+  FFestive.Dark := Theme().Dark;
+  FFestive.Arrange(Window().Size, WindowBounds(), Buttons);
+end;
+
+procedure TAboutDialog.RepaintFestive();
+var
+  W: TWindow;
+  All: TRectF;
+  I: Int;
+begin
+  W := Window();
+  if W = nil then
+    Exit;
+  if FFestive.FlakeCount() = 0 then
+  begin
+    for I := 0 to FFestive.Damage.Count - 1 do
+      W.InvalidateRect(FFestive.Damage[I]);
+    Exit;
+  end;
+  { Flakes are everywhere: kept apart, their rectangles would grow into a
+    few large ones that overlap, and the window would paint the same place
+    several times. }
+  All := TRectF.Empty();
+  for I := 0 to FFestive.Damage.Count - 1 do
+    if I = 0 then
+      All := FFestive.Damage[I]
+    else
+      All := All.Union(FFestive.Damage[I]);
+  W.InvalidateRect(All);
+end;
+
+{ One timer a step: once the dialog has closed or gone, no other follows. }
+procedure TAboutDialog.NextFestiveStep();
+begin
+  Window().Backend().StartTimer(FestiveStepMs,
+    procedure [Weak Self] ()
+    begin
+      if Self <> nil then
+        Self.FestiveStep();
+    end, False);
+end;
+
+procedure TAboutDialog.FestiveStep();
+var
+  Now: Int64;
+begin
+  if not IsOpen() then
+    Exit;
+  Now := Window().Backend().NowNs();
+  ArrangeFestive();
+  { After a stall (the machine slept) carry on, rather than catch up. }
+  FFestive.Step(MinF(0.1, Float32(Float64(Now - FFestiveNs) / 1000000000)));
+  FFestiveNs := Now;
+  RepaintFestive();
+  NextFestiveStep();
+end;
+
+procedure TAboutDialog.IconClicked();
+begin
+  FFestive.StirUp(FIcon.WindowBounds().Center());
+  RepaintFestive();
+end;
+
+function TAboutDialog.InkBounds(): TRectF;
+var
+  W: TWindow;
+begin
+  Result := inherited InkBounds();
+  W := Window();
+  { Snow falls anywhere in the window. }
+  if (FFestive <> nil) and (W <> nil) then
+    Result := Result.Union(RectF(0, 0, W.Size.Width, W.Size.Height));
+end;
+
+{ The scene is in window coordinates, the canvas in the dialog's. }
+procedure TAboutDialog.PaintShadow(ACanvas: ICanvas);
+begin
+  if FFestive <> nil then
+  begin
+    ArrangeFestive();
+    ACanvas.Save();
+    ACanvas.Translate(-Bounds.Left, -Bounds.Top);
+    FFestive.PaintBehind(ACanvas, Window().PaintArea());
+    ACanvas.Restore();
+  end;
+  inherited PaintShadow(ACanvas);
+end;
+
+procedure TAboutDialog.PaintAbove(ACanvas: ICanvas);
+begin
+  inherited PaintAbove(ACanvas);
+  if FFestive = nil then
+    Exit;
+  ACanvas.Save();
+  ACanvas.Translate(-Bounds.Left, -Bounds.Top);
+  FFestive.PaintAbove(ACanvas, Window().PaintArea());
+  ACanvas.Restore();
 end;
 
 end.

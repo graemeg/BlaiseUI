@@ -440,6 +440,21 @@ ShowAboutDialog(Self, Info);
 
 Anything else the box should say goes in its `Extra()` box.
 
+From 1 December to 6 January the dialog is decorated for Christmas, a
+little more as the month goes on: fairy lights, then a Santa hat, snow and
+Santa himself.  It stays plain for people who use high contrast, and keeps
+still where the system reports that they prefer reduced motion.  An
+application that should stay plain says so:
+
+[source,blaise]
+----
+Info.Festive := False;
+----
+
+To see the decorations at another time of the year, start the application
+with the day in the environment: `BUI_FESTIVE=12-25`.  `BUI_FESTIVE=off`
+turns them off.
+
 === Accessibility
 
 Every widget describes itself as a node in a *semantic tree*: its role

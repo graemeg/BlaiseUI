@@ -27,6 +27,7 @@ uses
   bui.widgets.places.tests,
   bui.widgets.dialogs.tests,
   bui.widgets.about.tests,
+  bui.widgets.festive.tests,
   bui.widgets.codeedit.tests,
   bui.widgets.diffview.tests,
   {$IFNDEF WINDOWS}

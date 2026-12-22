@@ -62,6 +62,8 @@ type
     { The widget focused when the dialog shows: the first field, or else
       the default button, so Enter accepts. }
     function InitialFocus(): TWidget; virtual;
+    { The row holding the dialog's buttons. }
+    function ButtonRow(): THBox;
   public
     procedure ReleaseHandlers(); override;
     Finished: TSignal<TDialogResult>;
@@ -381,6 +383,11 @@ end;
 function TDialog.Content(): TVBox;
 begin
   Result := FContent;
+end;
+
+function TDialog.ButtonRow(): THBox;
+begin
+  Result := FButtonRow;
 end;
 
 function TDialog.ButtonAction(AResult: TDialogResult): TProc;
