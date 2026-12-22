@@ -8,6 +8,9 @@ each library module in the
 https://github.com/graemeg/pasbuild-registry[PasBuild registry], so that
 applications can depend on it with no checkout.
 
+The commands for each step, with the checks and the known pitfalls, are in
+`.claude/skills/cut-blaiseui-release/SKILL.md`.
+
 == Before the release
 
 . `pasbuild test` passes on macOS, and on Linux (headless, with a D-Bus
@@ -16,11 +19,18 @@ applications can depend on it with no checkout.
 . `BUI_RENDERER=reference pasbuild test -m bui-widgets` and
   `scripts/check-metal-goldens.sh` pass (the GPU renderer's goldens).
 . The examples run by hand on macOS, Linux (X11 and Wayland) and Windows.
-. `README.adoc` ("Platforms", "Known limitations") and
-  `docs/manual/getting-started/book.adoc` describe this release.
-. The version in the example `project.xml` in
-  `docs/manual/getting-started/book.adoc` ("Using the toolkit in your own
-  project") is the version being released.
+. `README.adoc` ("Platforms", "What is in the box", "Known limitations")
+  and `docs/manual/getting-started/book.adoc` describe this release.
+. The BlaiseUI versions in the examples in `README.adoc` ("Using BlaiseUI")
+  and `docs/manual/getting-started/book.adoc` ("Using the toolkit in your
+  own project") are the version being released.
+. The minimum Blaise version is the same in the root `project.xml`,
+  `README.adoc` and `docs/manual/getting-started/book.adoc`, and the tests
+  pass with that Blaise *release*, not only with a `master` build.
+. The issues in `docs/blaise-patches/README.adoc` are tried again with that
+  release, and the fixed ones removed with their workarounds.
+. `scripts/check-tutorial.py` passes, and `scripts/tutorial-screenshots.sh`
+  gives the committed screenshots.
 . `pasbuild docs-check` passes: the books build cleanly and their
   examples build (the plugins come from Blaise; see Blaise's
   `docs/manual/README.adoc`).
@@ -90,11 +100,12 @@ pasbuild docs
 +
 This writes `target/docs/blaiseui-<version>-<book>.pdf` and `.epub` for
 each book under `docs/manual/`, and `target/docs/html/<book>.html`.  They
-are release downloads only, and are not committed.
+are release downloads only, and are not committed.  The EPUBs' covers are
+in the repository (`scripts/book-covers.sh`) and carry no version.
 . Create the GitHub release for the tag, with release notes (what is new,
   supported platforms, known limitations), and attach the source
-  archives, the books' PDFs and EPUBs, and a `SHA256SUMS` file covering
-  them all.
+  archives, the books as HTML, PDF and EPUB, and a `SHA256SUMS` file
+  covering them all.
 
 == Publishing to the PasBuild registry
 
@@ -138,4 +149,4 @@ release version builds with `pasbuild compile` alone.
   and commit.
 . Move applications that depend on BlaiseUI (Hexagram, Facet) to the
   release version.
-. Announce the release.
+. Announce the release in the repository's Announcements discussions.

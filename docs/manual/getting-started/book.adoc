@@ -6,6 +6,8 @@
 :sectnums:
 :icons: font
 :source-highlighter: rouge
+// The EPUB's cover (scripts/book-covers.sh).
+ifdef::backend-epub3[:front-cover-image: image:images/cover.png[Front cover,1600,2400]]
 // Links to the other books; pasbuild docs points them at the published pages.
 :book-tutorial: ../tutorial/book.adoc
 
@@ -36,7 +38,7 @@ https://github.com/graemeg/blaise[Blaise], an Object Pascal compiler.
 
 You need three things:
 
-. *The Blaise compiler*, release 0.16.0 or later, from
+. *The Blaise compiler*, release 0.17.0 or later, from
   https://github.com/graemeg/blaise/releases[Blaise's releases].  Each
   archive holds the compiler, its RTL and stdlib sources and a
   `blaise.cfg` that finds them, so it works wherever it is unpacked.
@@ -50,8 +52,8 @@ where the compiler is with `--compiler` or `PASBUILD_COMPILER`):
 
 [source,sh]
 ----
-tar xzf blaise-v0.16.0-linux-x86_64.tar.gz
-export PATH="$PWD/blaise-v0.16.0-linux-x86_64:$PATH"
+tar xzf blaise-v0.17.0-linux-x86_64.tar.gz
+export PATH="$PWD/blaise-v0.17.0-linux-x86_64:$PATH"
 ----
 
 Then build and test everything from the repository root:
@@ -120,10 +122,12 @@ tests.  Lower layers never depend on higher ones.
 | Module | Contents
 
 | `core` (`bui.core.*`)
-| Geometry, colours, pixel buffers, signals, Unicode tables, compression.
+| Geometry, colours, pixel buffers, signals, Unicode tables, compression,
+  and the BlaiseUI version (`BlaiseUIVersion`).
 
 | `graphics` (`bui.graphics.*`)
-| The renderer: paths, the rasteriser, paints, images, PNG, display lists.
+| The renderer: paths, the rasteriser, paints, display lists, and picture
+  files (PNG, JPEG, BMP, WebP and HVIF icons).
 
 | `text` (`bui.text.*`)
 | Fonts (TrueType and CFF), shaping, paragraph layout, the embedded Noto
@@ -140,8 +144,8 @@ tests.  Lower layers never depend on higher ones.
 | Picks the right backend for the running desktop.
 
 | `toolkit` (`bui.toolkit.*`)
-| Widgets, windows, layouts, commands, the theme, the semantic tree, the
-  test driver, and the Linux accessibility bridge.
+| Widgets, windows, layouts, commands, the theme, the semantic tree, fibers
+  on the UI thread, the test driver, and the Linux accessibility bridge.
 
 | `widgets` (`bui.widgets.*`)
 | The widget set: labels, buttons, edits, menus, views, dialogs and more.
@@ -180,22 +184,22 @@ dependencies in its `project.xml`:
   <compilers>
     <compiler>
       <name>blaise</name>
-      <minimumVersion>0.16.0</minimumVersion>
+      <minimumVersion>0.17.0</minimumVersion>
     </compiler>
   </compilers>
 
   <dependencies>
     <dependency>
       <name>bui-widgets</name>
-      <version>0.1.0</version>
+      <version>0.2.0</version>
     </dependency>
     <dependency>
       <name>bui-platform-default</name>
-      <version>0.1.0</version>
+      <version>0.2.0</version>
     </dependency>
     <dependency>
       <name>bui-toolkit-cocoa</name>
-      <version>0.1.0</version>
+      <version>0.2.0</version>
     </dependency>
   </dependencies>
 </project>
@@ -236,14 +240,14 @@ pasbuild install
 
 Run it again after updating the toolkit.  Use the version you installed
 in your dependencies: the `<version>` in this repository's `project.xml`,
-which ends in `-SNAPSHOT` on `master` between releases (`0.2.0-SNAPSHOT`,
+which ends in `-SNAPSHOT` on `master` between releases (`0.3.0-SNAPSHOT`,
 say).  Snapshot versions are never in the registry; PasBuild always looks
 in its local repository first.
 
 ==== Compiled units
 
 Installed modules are kept per compiler, target and compiler version (for
-example `blaise-aarch64-darwin-0.16.0`), so after moving to a new compiler
+example `blaise-aarch64-darwin-0.17.0`), so after moving to a new compiler
 version PasBuild needs them again: a release is fetched and built from the
 registry once more, and a checkout must be installed again.
 

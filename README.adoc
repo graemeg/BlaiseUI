@@ -11,7 +11,7 @@ identical pixels on every platform.
   renderer; there is no GTK, Qt or native widget set underneath.
 * *No third-party dependencies.*  The toolkit talks only to the operating
   system.  Fonts (Noto Sans is embedded), text shaping and layout, Unicode
-  segmentation and bidi, PNG and JPEG, inflate and a D-Bus client are all
+  segmentation and bidi, picture decoding, inflate and a D-Bus client are all
   part of it.
 * *Identical pixels.*  The software renderer is deterministic: the golden
   images in the tests are byte-for-byte the same on macOS, Linux and
@@ -61,12 +61,15 @@ each.
 
 == What is in the box
 
-* Widgets: labels, buttons, check boxes, radio buttons, edits, memos, a code
-  editor (folding, gutters, marks), sliders, spin boxes, progress bars,
-  combo boxes, menus and a menu bar, tool bars, tabs, splitters, scroll
-  areas, list, tree, table, icon and card views, tooltips, dialogs, a file
-  dialog with places and drag and drop, and media widgets (video view and
+* Widgets: labels, buttons, check boxes, radio buttons, edits, memos,
+  sliders, spin boxes, progress bars, combo boxes, menus and a menu bar,
+  tool bars, tabs, splitters, scroll areas, list, tree, table, icon and
+  card views, tooltips, dialogs, a file dialog with places and drag and
+  drop, a standard About dialog, and media widgets (video view and
   timeline).
+* For development tools: a code editor with folding, multiple carets,
+  highlights, gutter marks, change marks and annotations, and a
+  side-by-side diff view.
 * Layout: box, grid and stack containers with pixel snapping and
   right-to-left mirroring.
 * Commands and shortcuts that follow each platform's conventions (Cmd on
@@ -74,14 +77,18 @@ each.
 * Themes with light and dark variants, painted through overridable
   painters; a high-contrast theme.
 * Text: TrueType and CFF fonts, kerning and basic GSUB/GPOS, grapheme and
-  line segmentation, bidi (Unicode 15.1, all conformance tests pass), input
-  methods.
+  line segmentation, bidi (Unicode 15.1, all conformance tests pass),
+  fallback fonts for symbols, input methods.
+* Pictures: PNG, JPEG, BMP and WebP decoders, and HVIF vector icons, with a
+  converter from SVG.
+* Fibers on the UI thread: code that waits for a network reply or a sleep
+  without freezing the window.
 * Rendering: an exact, multi-threaded software rasteriser with a glyph
   cache, and a GPU renderer for Metal.
 
 == Known limitations
 
-This is the first release.  The gaps known today:
+The gaps known today:
 
 * *Windows:* no screen-reader support yet (the UI Automation bridge is
   designed, not written), no drag and drop between applications, and
@@ -97,6 +104,7 @@ This is the first release.  The gaps known today:
   Wayland have not been tried on a desktop.
 * *macOS:* VoiceOver works but has rough edges; there is no global menu
   bar yet (menus are in the window).
+* *Reduced motion:* the system's setting is read on macOS only.
 * *Widgets still to come:* a stand-alone scroll bar, toolkit-drawn window
   frames.
 * *GPU rendering:* Metal only; Linux and Windows render in software.
@@ -105,18 +113,34 @@ This is the first release.  The gaps known today:
 The platform documents in link:docs/README.adoc[docs] list each backend's
 gaps in detail.
 
-== Getting started
+== Using BlaiseUI
+
+You don't need this repository to use the toolkit: its releases are in the
+https://github.com/graemeg/pasbuild-registry[PasBuild registry].  Add the
+modules to your `project.xml`, and PasBuild downloads, checks and builds
+them with your compiler:
+
+[source,xml]
+----
+<dependencies>
+  <dependency><name>bui-widgets</name><version>0.2.0</version></dependency>
+  <dependency><name>bui-platform-default</name><version>0.2.0</version></dependency>
+  <dependency><name>bui-toolkit-cocoa</name><version>0.2.0</version></dependency>
+</dependencies>
+----
 
 Read link:docs/manual/getting-started/book.adoc[Getting Started], then build an
 application step by step in the
 link:docs/manual/tutorial/book.adoc[Pocket Ledger tutorial].  The design is in
-link:docs/README.adoc[the design documents].
+link:docs/README.adoc[the design documents].  Each
+https://github.com/graemeg/BlaiseUI/releases[release] has both books as
+HTML, PDF and EPUB.
 
 == Building
 
 You need:
 
-* https://github.com/graemeg/blaise/releases[Blaise] 0.16.0 or later.
+* https://github.com/graemeg/blaise/releases[Blaise] 0.17.0 or later.
   Each release archive holds the compiler with its RTL and stdlib sources;
   unpack it anywhere and put the directory on your `PATH`.
 * https://github.com/graemeg/PasBuild/releases[PasBuild] 1.11.0 or later.
@@ -137,4 +161,5 @@ PasBuild finds the compiler on the `PATH`, or through `--compiler` or
 == Licence
 
 Apache License 2.0 with the Runtime Library Exception, the same as Blaise.
-See `LICENSE` and `NOTICE`.
+See `LICENSE` and `NOTICE`.  The embedded Noto fonts are under the SIL Open
+Font License 1.1 (`text/src/main/pascal/fonts/OFL.txt`).
