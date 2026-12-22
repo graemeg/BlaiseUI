@@ -188,7 +188,7 @@ procedure TSideBar.SetChosenSilently(AIndex: Int);
 begin
   FSelected := AIndex;
   if AIndex < 0 then
-    Self.Selection.Clear()
+    Selection.Clear()
   else
     SelectRow(AIndex);
 end;
