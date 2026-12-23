@@ -798,7 +798,7 @@ begin
   { Component }
   else if AMsg.Member = 'GetExtents' then
   begin
-    if IsRoot then B := RectF(0, 0, 0, 0) else B := O.Node.Bounds;
+    if IsRoot then B := RectF(0, 0, 0, 0) else B := O.Window.ToPlatform(O.Node.Bounds);
     W.BeginStruct();
     W.WriteInt32(Int32(FloorI(B.Left)));
     W.WriteInt32(Int32(FloorI(B.Top)));
@@ -810,7 +810,7 @@ begin
   begin
     X := R.ReadInt32();
     Y := R.ReadInt32();
-    W.WriteBool((O <> nil) and O.Node.Bounds.Contains(PointF(X, Y)));
+    W.WriteBool((O <> nil) and O.Node.Bounds.Contains(O.Window.FromPlatform(PointF(X, Y))));
   end
   else if AMsg.Member = 'GetAccessibleAtPoint' then
   begin
@@ -818,7 +818,7 @@ begin
     Y := R.ReadInt32();
     C := nil;
     for I := 0 to Kids.Count - 1 do
-      if Find(Kids[I]).Node.Bounds.Contains(PointF(X, Y)) then
+      if Find(Kids[I]).Node.Bounds.Contains(Find(Kids[I]).Window.FromPlatform(PointF(X, Y))) then
         C := Find(Kids[I]);
     if C <> nil then WriteRef(W, C.Path) else WriteRef(W, AtspiNullPath);
   end

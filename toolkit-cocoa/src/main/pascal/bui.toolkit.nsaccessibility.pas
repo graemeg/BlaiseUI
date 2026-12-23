@@ -418,7 +418,7 @@ begin
   View := Id(W.PlatformWindow.NativeHandle());
   if View = nil then
     Exit;
-  R := N.Bounds;
+  R := W.ToPlatform(N.Bounds);
   { The view is flipped: convertRect:toView: turns its coordinates into the
     window's (y up), then the window converts to screen coordinates. }
   InWindow := MsgRectRectId(View, Sel('convertRect:toView:'), NSRectMake(R.Left, R.Top, R.Width, R.Height), nil);

@@ -71,7 +71,7 @@ type
   private
     FPlatform: THeadlessPlatform;
     FApp: TApplication;
-    function NewGreeter(AScale: Float32 = 1): TTestDriver;
+    function NewGreeter(AScale: Float32 = 1; AZoom: Float32 = 1): TTestDriver;
     procedure CheckGolden(D: TTestDriver; const AName: string);
   published
     procedure TestSemanticTree;
@@ -124,6 +124,14 @@ type
     procedure TestBandedRenderingMatchesGolden;
     procedure TestGoldenGreeterAt2;
     procedure TestGoldenGreeterDark;
+    { TApplication.Zoom: content drawn larger, not an enlarged picture. }
+    procedure TestZoomDrawsAsAScaleDoes;
+    procedure TestZoomLaysOpenWindowsOutAgain;
+    procedure TestZoomedWindowTakesPlatformInput;
+    procedure TestZoomedTouchpadScrollsAsFarAsTheFinger;
+    procedure TestZoomedCaretIsWhereThePlatformHasIt;
+    procedure TestZoomClosesPopupsAndKeepsModalOnes;
+    procedure TestZoomStaysInItsRange;
   end;
 
 implementation
@@ -169,12 +177,13 @@ begin
   Greeting.Text := S;
 end;
 
-function TWidgetTests.NewGreeter(AScale: Float32 = 1): TTestDriver;
+function TWidgetTests.NewGreeter(AScale: Float32 = 1; AZoom: Float32 = 1): TTestDriver;
 var
   W: TGreeterWindow;
 begin
   FPlatform := THeadlessPlatform.Create(AScale);
   FApp := TApplication.Create(FPlatform);
+  FApp.Zoom := AZoom;
   W := TGreeterWindow.Create(FApp);
   Result := TTestDriver.Create(W, FPlatform);
   Result.Show();
@@ -1288,6 +1297,156 @@ begin
   finally
     CurrentTheme().Dark := False;
   end;
+end;
+
+{ The same pixels as on a screen of scale 2, found and pressed the same
+  way: the greeter's golden at 2. }
+procedure TWidgetTests.TestZoomDrawsAsAScaleDoes;
+var
+  D: TTestDriver;
+begin
+  D := NewGreeter(1, 2);
+  AssertEquals('as wide inside as it was made', Float64(360), Float64(D.Window.Size.Width), 0);
+  AssertEquals('twice that on the screen', Float64(720), Float64(D.Window.PlatformWindow.Size().Width), 0);
+  D.Focus(srTextField, 'Your name');
+  D.TypeText('Ελληνικά');
+  D.Click(srButton, 'Greet');
+  D.RunFrames(1);
+  CheckGolden(D, 'greeter-2x');
+end;
+
+{ An open window keeps its size on the screen; back at 1 it looks as it
+  did. }
+procedure TWidgetTests.TestZoomLaysOpenWindowsOutAgain;
+var
+  D: TTestDriver;
+  G: TGreeterWindow;
+begin
+  D := NewGreeter();
+  G := TGreeterWindow(D.Window);
+  D.PressKey(kcTab, []);
+  D.TypeText('Graeme');
+  D.Click(srButton, 'Greet');
+  D.Click(srCheckBox, 'Shout');
+  D.Focus(srTextField, 'Your name');
+  FApp.Zoom := 1.25;
+  D.RunFrames(1);
+  AssertEquals('the window stays', Float64(360), Float64(D.Window.PlatformWindow.Size().Width), 0);
+  AssertEquals(Float64(288), Float64(D.Window.Size.Width), 0.01);
+  AssertEquals(Float64(288 - 32), Float64(G.NameEdit.Bounds.Width), 0.01);
+  AssertEquals(Float64(1.25), Float64(D.Window.ScaleFactor), 0.001);
+  D.Resize(500, 220);
+  D.RunFrames(1);
+  AssertEquals('resized', Float64(400), Float64(D.Window.Size.Width), 0.01);
+  THeadlessWindow(D.Window.PlatformWindow).InjectScale(2);
+  AssertEquals('on another screen', Float64(2.5), Float64(D.Window.ScaleFactor), 0.001);
+  THeadlessWindow(D.Window.PlatformWindow).InjectScale(1);
+  D.Resize(360, 200);
+  FApp.Zoom := 1;
+  D.RunFrames(1);
+  CheckGolden(D, 'greeter-1x');
+end;
+
+procedure TWidgetTests.TestZoomedWindowTakesPlatformInput;
+var
+  D: TTestDriver;
+  G: TGreeterWindow;
+  C: TPointF;
+  R: TRectF;
+  H: THeadlessWindow;
+begin
+  D := NewGreeter();
+  G := TGreeterWindow(D.Window);
+  FApp.Zoom := 1.5;
+  D.RunFrames(1);
+  R := D.Window.ToPlatform(G.Shout.WindowBounds());
+  AssertEquals(Float64(G.Shout.WindowBounds().Top * 1.5), Float64(R.Top), 0.01);
+  { The box is at the label's left. }
+  C := PointF(R.Left + 12, R.Center().Y);
+  AssertEquals('and back', Float64(C.Y / 1.5), Float64(D.Window.FromPlatform(C).Y), 0.01);
+  H := THeadlessWindow(D.Window.PlatformWindow);
+  H.InjectMouseMove(C);
+  H.InjectMouseDown(C);
+  H.InjectMouseUp(C);
+  AssertTrue('pressed where the platform said', G.Shout.Checked);
+end;
+
+procedure TWidgetTests.TestZoomedTouchpadScrollsAsFarAsTheFinger;
+var
+  P: THeadlessPlatform;
+  App: TApplication;
+  W: TWindow;
+  S: TScrollArea;
+  Col: TVBox;
+  I: Int;
+  D: TTestDriver;
+  E: TWheelEvent;
+begin
+  P := THeadlessPlatform.Create(1);
+  App := TApplication.Create(P);
+  W := TWindow.Create(App, 'Scroll', 200, 100);
+  S := TScrollArea.Create(nil);
+  Col := TVBox.Create(nil);
+  for I := 1 to 40 do
+    TLabel.Create(Col, 'Row ' + IntToStr(I));
+  S.SetContent(Col);
+  W.SetRoot(S);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  App.Zoom := 2;
+  D.RunFrames(1);
+  E.Position := PointF(100, 50);
+  E.Delta := PointF(0, 40);
+  E.Precise := True;
+  E.Phase := wpChanged;
+  E.Modifiers := [];
+  E.TimestampNs := 0;
+  W.Wheel(E);
+  AssertEquals('a touchpad', Float64(20), Float64(S.Offset.Y), 0.01);
+  E.Precise := False;
+  W.Wheel(E);
+  AssertEquals('a notched wheel', Float64(60), Float64(S.Offset.Y), 0.01);
+end;
+
+procedure TWidgetTests.TestZoomedCaretIsWhereThePlatformHasIt;
+var
+  D: TTestDriver;
+  R: TRectF;
+begin
+  D := NewGreeter();
+  D.Focus(srTextField, 'Your name');
+  D.TypeText('Graeme');
+  D.RunFrames(1);
+  R := D.TextInputState().CaretRect;
+  FApp.Zoom := 2;
+  D.RunFrames(1);
+  AssertEquals(Float64(R.Left * 2), Float64(D.TextInputState().CaretRect.Left), 0.5);
+  AssertEquals(Float64(R.Height * 2), Float64(D.TextInputState().CaretRect.Height), 0.5);
+end;
+
+procedure TWidgetTests.TestZoomClosesPopupsAndKeepsModalOnes;
+var
+  D: TTestDriver;
+  M, P: TPopup;
+begin
+  D := NewGreeter();
+  M := TPopup.Create();
+  M.Modal := True;
+  D.Window.ShowPopup(M, RectF(0, 0, 0, 0), plCentre);
+  P := TPopup.Create();
+  D.Window.ShowPopup(P, RectF(10, 10, 0, 0), plAt);
+  FApp.Zoom := 1.25;
+  AssertFalse('its anchor has moved', P.IsOpen());
+  AssertTrue('a dialog stays', M.IsOpen());
+end;
+
+procedure TWidgetTests.TestZoomStaysInItsRange;
+begin
+  NewGreeter();
+  FApp.Zoom := 0;
+  AssertEquals(Float64(MinZoom), Float64(FApp.Zoom), 0);
+  FApp.Zoom := 100;
+  AssertEquals(Float64(MaxZoom), Float64(FApp.Zoom), 0);
 end;
 
 initialization

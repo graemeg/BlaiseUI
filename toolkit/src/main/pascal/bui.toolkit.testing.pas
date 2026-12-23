@@ -38,6 +38,9 @@ type
     FPlatform: THeadlessPlatform;
     [Weak] FWindow: TWindow;
     function Headless(): THeadlessWindow;
+    { A window position where the platform has it (they differ by the
+      application's zoom). }
+    function OnPlatform(const AWindowPoint: TPointF): TPointF;
   public
     constructor Create(AWindow: TWindow; APlatform: THeadlessPlatform);
     { Show the window and run the first frame. }
@@ -76,6 +79,7 @@ type
     { A key press whose platform also sends ATyped as text, between the
       press and the release (macOS: Option+E types an e-acute). }
     procedure PressCharTyping(const AChar: string; AModifiers: TModifiers; const ATyped: string);
+    { The platform window's new size. }
     procedure Resize(AWidth, AHeight: Float32);
     { Advance the virtual clock by about one display refresh per frame. }
     procedure RunFrames(ACount: Int);
@@ -97,6 +101,11 @@ end;
 function TTestDriver.Headless(): THeadlessWindow;
 begin
   Result := THeadlessWindow(FWindow.PlatformWindow);
+end;
+
+function TTestDriver.OnPlatform(const AWindowPoint: TPointF): TPointF;
+begin
+  Result := AWindowPoint.Scaled(FWindow.Zoom);
 end;
 
 procedure TTestDriver.Show();
@@ -138,15 +147,15 @@ var
   I: Int;
   E: TPointerEvent;
 begin
-  Headless().InjectMouseMove(AWindowPoint);
+  Headless().InjectMouseMove(OnPlatform(AWindowPoint));
   for I := 1 to AClicks do
   begin
-    E := PointerEvent(ppDown, AWindowPoint, mbLeft);
+    E := PointerEvent(ppDown, OnPlatform(AWindowPoint), mbLeft);
     E.Buttons := [mbLeft];
     E.ClickCount := Int32(I);
     E.TimestampNs := FPlatform.NowNs();
     Headless().InjectPointer(E);
-    E := PointerEvent(ppUp, AWindowPoint, mbLeft);
+    E := PointerEvent(ppUp, OnPlatform(AWindowPoint), mbLeft);
     E.ClickCount := Int32(I);
     E.TimestampNs := FPlatform.NowNs();
     Headless().InjectPointer(E);
@@ -158,13 +167,13 @@ procedure TTestDriver.RightClickAt(const AWindowPoint: TPointF);
 var
   E: TPointerEvent;
 begin
-  Headless().InjectMouseMove(AWindowPoint);
-  E := PointerEvent(ppDown, AWindowPoint, mbRight);
+  Headless().InjectMouseMove(OnPlatform(AWindowPoint));
+  E := PointerEvent(ppDown, OnPlatform(AWindowPoint), mbRight);
   E.Buttons := [mbRight];
   E.ClickCount := 1;
   E.TimestampNs := FPlatform.NowNs();
   Headless().InjectPointer(E);
-  E := PointerEvent(ppUp, AWindowPoint, mbRight);
+  E := PointerEvent(ppUp, OnPlatform(AWindowPoint), mbRight);
   E.ClickCount := 1;
   E.TimestampNs := FPlatform.NowNs();
   Headless().InjectPointer(E);
@@ -175,14 +184,14 @@ procedure TTestDriver.ClickWith(const AWindowPoint: TPointF; AModifiers: TModifi
 var
   E: TPointerEvent;
 begin
-  Headless().InjectMouseMove(AWindowPoint);
-  E := PointerEvent(ppDown, AWindowPoint, mbLeft);
+  Headless().InjectMouseMove(OnPlatform(AWindowPoint));
+  E := PointerEvent(ppDown, OnPlatform(AWindowPoint), mbLeft);
   E.Buttons := [mbLeft];
   E.ClickCount := 1;
   E.Modifiers := AModifiers;
   E.TimestampNs := FPlatform.NowNs();
   Headless().InjectPointer(E);
-  E := PointerEvent(ppUp, AWindowPoint, mbLeft);
+  E := PointerEvent(ppUp, OnPlatform(AWindowPoint), mbLeft);
   E.ClickCount := 1;
   E.Modifiers := AModifiers;
   E.TimestampNs := FPlatform.NowNs();
@@ -197,7 +206,7 @@ end;
 
 procedure TTestDriver.MoveTo(const AWindowPoint: TPointF);
 begin
-  Headless().InjectMouseMove(AWindowPoint);
+  Headless().InjectMouseMove(OnPlatform(AWindowPoint));
   FPlatform.ProcessPending();
 end;
 
@@ -206,20 +215,20 @@ var
   I: Int;
   P: TPointF;
 begin
-  Headless().InjectMouseMove(AFrom);
-  Headless().InjectMouseDown(AFrom);
+  Headless().InjectMouseMove(OnPlatform(AFrom));
+  Headless().InjectMouseDown(OnPlatform(AFrom));
   for I := 1 to 4 do
   begin
     P := PointF(AFrom.X + (ATo.X - AFrom.X) * I / 4, AFrom.Y + (ATo.Y - AFrom.Y) * I / 4);
-    Headless().InjectMouseMove(P);
+    Headless().InjectMouseMove(OnPlatform(P));
   end;
-  Headless().InjectMouseUp(ATo);
+  Headless().InjectMouseUp(OnPlatform(ATo));
   FPlatform.ProcessPending();
 end;
 
 procedure TTestDriver.Scroll(const AWindowPoint: TPointF; ADY: Float32);
 begin
-  Headless().InjectWheel(AWindowPoint, PointF(0, ADY));
+  Headless().InjectWheel(OnPlatform(AWindowPoint), PointF(0, ADY));
   FPlatform.ProcessPending();
 end;
 

@@ -306,9 +306,16 @@ type
     [Weak] FCapture: TWidget;
     [Weak] FHover: TWidget;
     FFocusVisible: Boolean;
+    { As the platform was told it, in the platform's units. }
     FTextInput: TTextInputState;
+    { The window's size in its own units: the platform's, divided by the
+      zoom. }
     FSize: TSizeF;
+    { Device pixels in one of the window's units: the platform's scale
+      times the zoom. }
     FScale: Float32;
+    { The application's zoom (TApplication.Zoom). }
+    FZoom: Float32;
     FNeedsLayout: Boolean;
     { The next layout repaints everything (the window asked for it: a new
       size or scale), not only the widgets that moved. }
@@ -360,6 +367,7 @@ type
     procedure ShowTooltipNow();
     function InsidePopup(W: TWidget): TPopup;
     procedure SetTitle(const AValue: string);
+    procedure UseZoom(AValue: Float32);
   public
     { Fired after the window closes (the application drops it). }
     Closed: TNotifySignal;
@@ -412,7 +420,13 @@ type
       within the widget's bounds. }
     function PaintArea(): TRectF;
     function Backend(): IPlatform;
-    { IPlatformWindowSink }
+    { A rectangle of the window in the platform window's logical units, and
+      a point of the platform window in the window's: they differ by the
+      zoom.  For platform integrations such as the accessibility bridges. }
+    function ToPlatform(const ARect: TRectF): TRectF;
+    function FromPlatform(const APoint: TPointF): TPointF;
+    { IPlatformWindowSink: positions and sizes are in the platform window's
+      units. }
     procedure Pointer(const E: TPointerEvent);
     procedure Wheel(const E: TWheelEvent);
     procedure Key(const E: TKeyEvent);
@@ -425,7 +439,12 @@ type
     property Root: TWidget read FRoot;
     property Focus: TWidget read FFocus;
     property FocusVisible: Boolean read FFocusVisible;
+    { Device pixels in one of the window's units (the zoom included). }
     property ScaleFactor: Float32 read FScale;
+    { The application's zoom (TApplication.Zoom). }
+    property Zoom: Float32 read FZoom;
+    { In the window's units: zoomed to 2, a window has half the size
+      PlatformWindow has. }
     property Size: TSizeF read FSize;
     property PlatformWindow: IPlatformWindow read FPlatformWindow;
     { The application the window belongs to (and so its other windows). }
@@ -466,6 +485,8 @@ type
       the event that finished them is over. }
     FRetiredWidgets: TList<TWidget>;
     FRetireScheduled: Boolean;
+    FZoom: Float32;
+    procedure SetZoom(AValue: Float32);
     procedure ScheduleRelease();
     procedure ReleaseRetired();
   public
@@ -490,8 +511,22 @@ type
     procedure Run();
     procedure Quit();
     property Platform: IPlatform read FPlatform;
+    { How large every window draws its content: 1.25 makes text, icons,
+      spacing and popups a quarter larger, as sharp as at 1 (they are drawn
+      larger, not enlarged).  Open windows keep their size on the screen
+      and lay their content out again in it, closing their non-modal
+      popups; a window created later is larger by the zoom, so that it
+      holds the content it was sized for.  Kept within MinZoom and
+      MaxZoom; 1 at first. }
+    property Zoom: Float32 read FZoom write SetZoom;
   end;
 
+const
+  { The range of TApplication.Zoom. }
+  MinZoom = 0.25;
+  MaxZoom = 4;
+
+type
   TApplicationHook = reference to procedure(AApp: TApplication);
 
 var
@@ -1231,10 +1266,11 @@ begin
   Closed := TNotifySignal.Create();
   ActiveChanged := TSignal<Boolean>.Create();
   FBackground := crWindow;
-  FPlatformWindow := AApp.Platform.CreateWindow(DefaultWindowOptions(ATitle, AWidth, AHeight));
+  FZoom := AApp.Zoom;
+  FPlatformWindow := AApp.Platform.CreateWindow(DefaultWindowOptions(ATitle, AWidth * FZoom, AHeight * FZoom));
   FPlatformWindow.SetSink(Self);
-  FSize := FPlatformWindow.Size();
-  FScale := FPlatformWindow.ScaleFactor();
+  FSize := FPlatformWindow.Size().Scaled(1 / FZoom);
+  FScale := FPlatformWindow.ScaleFactor() * FZoom;
   FRoot := TWidget.Create(nil);
   FRoot.FHostWindow := Self;
   FNeedsLayout := True;
@@ -1394,6 +1430,32 @@ begin
   FPlatformWindow.RequestFrame();
 end;
 
+procedure TWindow.UseZoom(AValue: Float32);
+begin
+  if AValue = FZoom then
+    Exit;
+  { Their anchors are where the content was. }
+  HideTooltip();
+  CloseTransientPopups();
+  FTooltipRegionValid := False;
+  FPointerPos := FPointerPos.Scaled(FZoom / AValue);
+  FLastDownPos := FLastDownPos.Scaled(FZoom / AValue);
+  FZoom := AValue;
+  FSize := FPlatformWindow.Size().Scaled(1 / FZoom);
+  FScale := FPlatformWindow.ScaleFactor() * FZoom;
+  RequestLayout();
+end;
+
+function TWindow.ToPlatform(const ARect: TRectF): TRectF;
+begin
+  Result := ARect.Scaled(FZoom);
+end;
+
+function TWindow.FromPlatform(const APoint: TPointF): TPointF;
+begin
+  Result := APoint.Scaled(1 / FZoom);
+end;
+
 procedure TWindow.DoLayout();
 var
   I: Int;
@@ -1406,7 +1468,11 @@ begin
   { Each widget repaints what it moved (TWidget.Arrange); a new window
     size or scale repaints everything. }
   if FLayoutAll then
+  begin
     InvalidateAll();
+    { The focused widget's caret may be elsewhere in the window. }
+    UpdateTextInputState();
+  end;
   FLayoutAll := False;
 end;
 
@@ -1489,7 +1555,7 @@ var
   I, Y0, Y1: Int;
 begin
   List := TDisplayList.Create();
-  Rec := TRecordingCanvas.Create(List, Surface.ScaleFactor());
+  Rec := TRecordingCanvas.Create(List, Surface.ScaleFactor() * FZoom);
   PaintFrame(Rec, D);
   Workers := TList<TBandThread>.Create();
   for I := 0 to AThreads - 1 do
@@ -1501,7 +1567,7 @@ begin
     T := TBandThread.Create(True);
     T.List := List;
     T.Target := Surface.Pixels();
-    T.Scale := Surface.ScaleFactor();
+    T.Scale := Surface.ScaleFactor() * FZoom;
     T.Band := RectI(Dev.Left, Int32(Y0), Dev.Width, Int32(Y1 - Y0));
     Workers.Add(T);
     T.Start();
@@ -1537,9 +1603,9 @@ begin
   begin
     { Repaint whole device pixels covering the damage, as below. }
     Bounds := FGpu.Bounds();
-    Dev := D.ToDeviceBounds(FPlatformWindow.ScaleFactor()).Intersect(Bounds);
+    Dev := D.ToDeviceBounds(FPlatformWindow.ScaleFactor() * FZoom).Intersect(Bounds);
     D := RectF(Dev.Left / FScale, Dev.Top / FScale, Dev.Width / FScale, Dev.Height / FScale);
-    Gpu := TGpuCanvas.Create(Bounds.Width, Bounds.Height, FPlatformWindow.ScaleFactor());
+    Gpu := TGpuCanvas.Create(Bounds.Width, Bounds.Height, FPlatformWindow.ScaleFactor() * FZoom);
     Gpu.SetBackendName(RendererDisplayName(FGpu.Name()));
     Gpu.SetDeviceClip(Dev);
     PaintFrame(Gpu, D);
@@ -1556,7 +1622,7 @@ begin
   begin
     { Repaint whole device pixels covering each rectangle.  Rectangles
       that share a device pixel paint it twice, the same way each time. }
-    Dev := Rects[I].ToDeviceBounds(Surface.ScaleFactor()).Intersect(Surface.Pixels().Bounds());
+    Dev := Rects[I].ToDeviceBounds(Surface.ScaleFactor() * FZoom).Intersect(Surface.Pixels().Bounds());
     if Dev.IsEmpty() then
       Continue;
     D := RectF(Dev.Left / FScale, Dev.Top / FScale, Dev.Width / FScale, Dev.Height / FScale);
@@ -1564,7 +1630,7 @@ begin
       RenderBands(Surface, Dev, D, Threads)
     else
     begin
-      Canvas := TSoftwareCanvas.Create(Surface.Pixels(), Surface.ScaleFactor());
+      Canvas := TSoftwareCanvas.Create(Surface.Pixels(), Surface.ScaleFactor() * FZoom);
       Canvas.SetDeviceClip(Dev);
       PaintFrame(Canvas, D);
     end;
@@ -1883,7 +1949,8 @@ var
   Settings: TSystemSettings;
 begin
   Ev := E;
-  FPointerPos := E.Position;
+  Ev.Position := FromPlatform(E.Position);
+  FPointerPos := Ev.Position;
   if FDrag <> nil then
   begin
     DragPointer(Ev);
@@ -1895,12 +1962,12 @@ begin
   begin
     Settings := FApp.Platform.Settings();
     if (FClickCount > 0) and (E.TimestampNs - FLastDownNs <= Int64(Settings.DoubleClickTimeMs) * 1000000)
-      and ((E.Position - FLastDownPos).Length() <= Settings.DoubleClickDistance) then
+      and ((Ev.Position - FLastDownPos).Length() * FZoom <= Settings.DoubleClickDistance) then
       FClickCount := FClickCount + 1
     else
       FClickCount := 1;
     FLastDownNs := E.TimestampNs;
-    FLastDownPos := E.Position;
+    FLastDownPos := Ev.Position;
     if E.ClickCount > FClickCount then
       FClickCount := E.ClickCount;
     Ev.ClickCount := FClickCount;
@@ -1910,24 +1977,24 @@ begin
   if (E.Phase = ppDown) and (FCapture = nil) and (FPopups.Count > 0) then
   begin
     { A press outside the popups closes the transient ones and is consumed. }
-    Target := WidgetAt(E.Position);
+    Target := WidgetAt(Ev.Position);
     if (Target = nil) or (InsidePopup(Target) = nil) then
     begin
       N := FPopups.Count;
       CloseTransientPopups();
       if (N <> FPopups.Count) or (Target = nil) then
       begin
-        UpdateHover(E.Position);
+        UpdateHover(Ev.Position);
         Exit;
       end;
     end;
   end;
   if FCapture = nil then
-    UpdateHover(E.Position);
+    UpdateHover(Ev.Position);
   if FCapture <> nil then
     Target := FCapture
   else
-    Target := WidgetAt(E.Position);
+    Target := WidgetAt(Ev.Position);
   if Target = nil then
     Exit;
   if E.Phase = ppDown then
@@ -1944,7 +2011,7 @@ begin
   if E.Phase = ppUp then
   begin
     FCapture := nil;
-    UpdateHover(E.Position);
+    UpdateHover(Ev.Position);
   end;
 end;
 
@@ -1952,17 +2019,23 @@ procedure TWindow.Wheel(const E: TWheelEvent);
 var
   W: TWidget;
   L: TWheelEvent;
+  Position: TPointF;
 begin
-  W := WidgetAt(E.Position);
+  Position := FromPlatform(E.Position);
+  W := WidgetAt(Position);
   while W <> nil do
   begin
     L := E;
-    L.Position := E.Position - W.WindowOrigin();
+    L.Position := Position - W.WindowOrigin();
+    { A touchpad's distance is the finger's: the content stays under it.  A
+      notch of a wheel is as many rows at any zoom. }
+    if E.Precise then
+      L.Delta := E.Delta.Scaled(1 / FZoom);
     if W.IsEffectivelyEnabled() and W.Wheel(L) then
       Break;
     W := W.FParent;
   end;
-  UpdateHover(E.Position);
+  UpdateHover(Position);
 end;
 
 procedure TWindow.CollectFocusable(W: TWidget; AList: TList<TWidget>);
@@ -2044,7 +2117,7 @@ begin
   begin
     O := FFocus.WindowOrigin();
     S.Enabled := True;
-    S.CaretRect := R.Offset(O.X, O.Y);
+    S.CaretRect := ToPlatform(R.Offset(O.X, O.Y));
   end;
   if (S.Enabled = FTextInput.Enabled) and (S.CaretRect = FTextInput.CaretRect) then
     Exit;
@@ -2129,13 +2202,13 @@ end;
 
 procedure TWindow.Resized(const ASize: TSizeF);
 begin
-  FSize := ASize;
+  FSize := ASize.Scaled(1 / FZoom);
   RequestLayout();
 end;
 
 procedure TWindow.ScaleChanged(AScale: Float32);
 begin
-  FScale := AScale;
+  FScale := AScale * FZoom;
   RequestLayout();
 end;
 
@@ -2333,7 +2406,17 @@ begin
   FRetired := TList<TWindow>.Create();
   FRetiredWidgets := TList<TWidget>.Create();
   SettingsChanged := TSignal<TSystemSettings>.Create();
+  FZoom := 1;
   GApplication := Self;
+end;
+
+procedure TApplication.SetZoom(AValue: Float32);
+var
+  I: Int;
+begin
+  FZoom := ClampF(AValue, MinZoom, MaxZoom);
+  for I := 0 to FWindows.Count - 1 do
+    FWindows[I].UseZoom(FZoom);
 end;
 
 procedure TApplication.Retire(AWindow: TWindow);

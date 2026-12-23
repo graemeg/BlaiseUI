@@ -165,6 +165,26 @@ type
 The toolkit implements the sink interfaces.  Backends know nothing of
 widgets.
 
+=== Zoom
+
+`TApplication.Zoom` draws the content of every window larger or smaller
+(1.25 is 125%), for presentations, recordings and readers who need larger
+text.  It belongs to the toolkit; backends know nothing of it.
+
+*Decision:* a zoomed window has units of its own.  Its scale factor is the
+platform's times the zoom, and its size the platform window's divided by
+it, so text and icons are drawn at the larger size, as sharp as on a
+screen of that scale, and the content is laid out again in the space there
+is.  `TWindow` converts at its boundary: positions from the pointer and the
+wheel, a touchpad's distances, sizes, and the caret rectangle given to the
+input method.  `TWindow.ToPlatform` and `FromPlatform` convert for the
+accessibility bridges and other platform integrations.
+
+*Alternatives rejected:* scaling the theme's fonts, which leaves icons,
+spacing and fixed sizes as they were; a platform window that wraps the real
+one, which hides it from the Metal renderer; enlarging the finished
+picture, which blurs it.
+
 === Input events
 
 * *Pointer events are unified* across mouse, pen and touch: a pointer id,
