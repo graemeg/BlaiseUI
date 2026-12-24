@@ -45,7 +45,7 @@ unit bui.toolkit.tasks;
 interface
 
 uses
-  SysUtils, Classes, bui.core.signals, bui.platform;
+  Generics.Collections, SysUtils, Classes, bui.core.signals, bui.platform;
 
 type
   { One progress report: what the work is doing, and how far it has got;
