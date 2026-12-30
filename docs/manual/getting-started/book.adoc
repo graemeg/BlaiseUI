@@ -200,15 +200,15 @@ dependencies in its `project.xml`:
   <dependencies>
     <dependency>
       <name>bui-widgets</name>
-      <version>0.2.0</version>
+      <version>0.2.1</version>
     </dependency>
     <dependency>
       <name>bui-platform-default</name>
-      <version>0.2.0</version>
+      <version>0.2.1</version>
     </dependency>
     <dependency>
       <name>bui-toolkit-cocoa</name>
-      <version>0.2.0</version>
+      <version>0.2.1</version>
     </dependency>
   </dependencies>
 </project>
