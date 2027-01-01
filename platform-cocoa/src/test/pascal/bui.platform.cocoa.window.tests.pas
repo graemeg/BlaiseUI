@@ -26,8 +26,8 @@ type
     procedure TestAClosedWindowFreesItsNativeWindowAndView;
     procedure TestClosingTheKeyWindowMakesTheNextWindowKey;
     procedure TestPositionIsTopLeftDown;
-    procedure TestAPositionOffEveryScreenCentres;
-    procedure TestZoomedIsMaximised;
+    procedure TestAPositionOffEveryScreenCenters;
+    procedure TestZoomedIsMaximized;
   end;
 
 implementation
@@ -158,7 +158,7 @@ end;
 
 { A position on no screen (one saved on a monitor since unplugged) centres
   the window instead. }
-procedure TCocoaWindowTests.TestAPositionOffEveryScreenCentres;
+procedure TCocoaWindowTests.TestAPositionOffEveryScreenCenters;
 var
   P: TCocoaPlatform;
   W: IPlatformWindow;
@@ -178,7 +178,7 @@ begin
   SendV(Pool, 'drain');
 end;
 
-procedure TCocoaWindowTests.TestZoomedIsMaximised;
+procedure TCocoaWindowTests.TestZoomedIsMaximized;
 var
   P: TCocoaPlatform;
   W: IPlatformWindow;
@@ -190,8 +190,8 @@ begin
   W := P.CreateWindow(DefaultWindowOptions('Zoomed', 300, 200));
   W.Show();
   AssertTrue('normal at first', W.State() = wsNormal);
-  W.SetState(wsMaximised);
-  AssertTrue('zoomed', W.State() = wsMaximised);
+  W.SetState(wsMaximized);
+  AssertTrue('zoomed', W.State() = wsMaximized);
   W.SetState(wsNormal);
   AssertTrue('unzoomed', W.State() = wsNormal);
   W.Close();

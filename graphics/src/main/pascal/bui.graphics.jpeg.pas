@@ -25,7 +25,7 @@ unit bui.graphics.jpeg;
 interface
 
 uses
-  SysUtils, bui.core.bytes, bui.core.mathf, bui.core.pixels, bui.core.colour, bui.graphics.image;
+  SysUtils, bui.core.bytes, bui.core.mathf, bui.core.pixels, bui.core.color, bui.graphics.image;
 
 type
   EJpegError = class(Exception)

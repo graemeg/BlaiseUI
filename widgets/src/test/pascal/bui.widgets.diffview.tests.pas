@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour,
+  bui.core.geometry, bui.core.color,
   bui.graphics.golden,
   bui.platform, bui.platform.events, bui.platform.headless, bui.platform.loop,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing, bui.toolkit.theme,
@@ -96,14 +96,14 @@ begin
   Dark := FView.Theme().Dark;
   AssertEquals('left tints', 2, FView.Left.DecorationCount());
   AssertEquals('changed on the left', 1, FView.Left.Decoration(0).Line);
-  AssertTrue('changed colour', FView.Left.Decoration(0).Background = DiffColour(dbChanged, False, Dark));
+  AssertTrue('changed colour', FView.Left.Decoration(0).Background = DiffColor(dbChanged, False, Dark));
   AssertEquals('deleted on the left', 4, FView.Left.Decoration(1).Line);
-  AssertTrue('deleted colour', FView.Left.Decoration(1).Background = DiffColour(dbDeleted, False, Dark));
+  AssertTrue('deleted colour', FView.Left.Decoration(1).Background = DiffColor(dbDeleted, False, Dark));
   AssertEquals('right tints', 3, FView.Right.DecorationCount());
   AssertEquals('changed on the right', 1, FView.Right.Decoration(0).Line);
   AssertEquals('inserted first', 3, FView.Right.Decoration(1).Line);
   AssertEquals('inserted second', 4, FView.Right.Decoration(2).Line);
-  AssertTrue('inserted colour', FView.Right.Decoration(1).Background = DiffColour(dbInserted, False, Dark));
+  AssertTrue('inserted colour', FView.Right.Decoration(1).Background = DiffColor(dbInserted, False, Dark));
   AssertTrue('read-only sides', FView.Left.ReadOnly and FView.Right.ReadOnly);
 end;
 
@@ -136,7 +136,7 @@ begin
   Dark := FView.Theme().Dark;
   AssertEquals('left words', 1, FView.Left.HighlightCount());
   AssertEquals('right words', 1, FView.Right.HighlightCount());
-  AssertTrue('in the changed colour', FView.Left.Highlight(0).Color = DiffColour(dbChanged, True, Dark));
+  AssertTrue('in the changed colour', FView.Left.Highlight(0).Color = DiffColor(dbChanged, True, Dark));
   FView.SetBlocks(nil);
   AssertEquals('new blocks drop the words', 0, FView.Right.HighlightCount());
 end;

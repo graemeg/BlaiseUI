@@ -18,7 +18,7 @@ unit bui.graphics.scenes;
 interface
 
 uses
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.path, bui.graphics.paint, bui.graphics.stroke, bui.graphics.image,
   bui.graphics.compose, bui.graphics.canvas;
 

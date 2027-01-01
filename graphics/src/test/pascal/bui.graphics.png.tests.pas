@@ -27,14 +27,14 @@ type
   published
     procedure TestRgba8;
     procedure TestRgb8;
-    procedure TestRgb8WithTransparentColour;
+    procedure TestRgb8WithTransparentColor;
     procedure TestRgba8Interlaced;
     procedure TestRgb8Interlaced;
     procedure TestRgb8SplitAcrossIdatChunks;
     procedure TestRgba8StoredBlocks;
     procedure TestRgba8FixedHuffman;
     procedure TestRgba16;
-    procedure TestGreyAlpha8;
+    procedure TestGrayAlpha8;
     procedure TestRgba8MatchesFarBack;
     procedure TestAnOpaquePictureIsOpaqueAtEveryPixel;
     procedure TestADamagedChunkIsRefused;
@@ -83,7 +83,7 @@ begin
   AssertDecodes('rgb8', 37, 23);
 end;
 
-procedure TPngTests.TestRgb8WithTransparentColour;
+procedure TPngTests.TestRgb8WithTransparentColor;
 begin
   AssertDecodes('rgb8-trns', 37, 23);
 end;
@@ -118,9 +118,9 @@ begin
   AssertDecodes('rgba16', 37, 23);
 end;
 
-procedure TPngTests.TestGreyAlpha8;
+procedure TPngTests.TestGrayAlpha8;
 begin
-  AssertDecodes('greyalpha8', 37, 23);
+  AssertDecodes('grayalpha8', 37, 23);
 end;
 
 procedure TPngTests.TestRgba8MatchesFarBack;

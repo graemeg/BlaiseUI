@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.path, bui.graphics.raster, bui.graphics.image, bui.graphics.compose;
 
 type

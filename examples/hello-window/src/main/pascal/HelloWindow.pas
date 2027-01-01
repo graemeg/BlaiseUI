@@ -20,7 +20,7 @@ program HelloWindow;
 
 uses
   SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.mathf,
+  bui.core.geometry, bui.core.color, bui.core.pixels, bui.core.mathf,
   bui.graphics.path, bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas,
   bui.graphics.png,
   bui.text.layout, bui.text.defaultfonts,

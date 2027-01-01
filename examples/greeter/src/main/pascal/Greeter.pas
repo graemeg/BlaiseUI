@@ -23,7 +23,7 @@ program Greeter;
 
 uses
   SysUtils,
-  bui.core.geometry, bui.core.colour,
+  bui.core.geometry, bui.core.color,
   bui.graphics.png,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command, bui.toolkit.widget,

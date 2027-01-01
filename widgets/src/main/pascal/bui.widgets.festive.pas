@@ -27,7 +27,7 @@ interface
 
 uses
   Generics.Collections,
-  bui.core.geometry, bui.core.colour,
+  bui.core.geometry, bui.core.color,
   bui.graphics.canvas, bui.graphics.path;
 
 type
@@ -706,7 +706,7 @@ begin
     ACanvas.StrokePath(Edge, PaintSolid(Hex('#b4cde8')), RoundStroke(1));
 end;
 
-function BulbColour(AIndex: Int): TColor;
+function BulbColor(AIndex: Int): TColor;
 begin
   case AIndex mod 5 of
     0: Result := Hex('#f0383c');
@@ -726,7 +726,7 @@ var
 begin
   if not FArea.IntersectsWith(RectF(AX - 12, AY - 8, 24, 24)) then
     Exit;
-  C := BulbColour(AIndex);
+  C := BulbColor(AIndex);
   { A slow swell, each bulb in its own time; steady when nothing moves. }
   Glow := 0.8;
   if FMoving then

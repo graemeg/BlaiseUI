@@ -21,7 +21,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.signals,
+  bui.core.geometry, bui.core.color, bui.core.signals,
   bui.graphics.paint, bui.graphics.canvas,
   bui.text.layout, bui.text.font,
   bui.platform.events,
@@ -37,8 +37,8 @@ type
     FNames: TList<string>;
     FDetails: TList<string>;
     FChecked: TList<Boolean>;
-    FHasColour: TList<Boolean>;
-    FColours: TList<TColor>;
+    FHasColor: TList<Boolean>;
+    FColors: TList<TColor>;
     FNameWidth: Float32;
     FCanToggle: TToggleCheck;
     FActivateToggles: Boolean;
@@ -67,7 +67,7 @@ type
     { Sets the box without asking CanToggle or emitting Toggled. }
     procedure SetChecked(ARow: Int; AChecked: Boolean);
     { Gives the row's name a colour of its own. }
-    procedure SetColour(ARow: Int; const AColour: TColor);
+    procedure SetColor(ARow: Int; const AColor: TColor);
     { As if the user toggled the row: asks CanToggle, flips, emits Toggled;
       whether it toggled. }
     function Toggle(ARow: Int): Boolean;
@@ -92,8 +92,8 @@ begin
   FNames := TList<string>.Create();
   FDetails := TList<string>.Create();
   FChecked := TList<Boolean>.Create();
-  FHasColour := TList<Boolean>.Create();
-  FColours := TList<TColor>.Create();
+  FHasColor := TList<Boolean>.Create();
+  FColors := TList<TColor>.Create();
   FNameWidth := 200;
   FActivateToggles := True;
   Toggled := TSignal<Int>.Create();
@@ -122,8 +122,8 @@ begin
   FNames.Add(AName);
   FDetails.Add(ADetail);
   FChecked.Add(AChecked);
-  FHasColour.Add(False);
-  FColours.Add(TColor.FromHex('#000000'));
+  FHasColor.Add(False);
+  FColors.Add(TColor.FromHex('#000000'));
   Result := FNames.Count - 1;
   { Appending keeps the selection, which an insertion would clear. }
   C.Kind := mcUpdated;
@@ -140,8 +140,8 @@ begin
   FNames.Clear();
   FDetails.Clear();
   FChecked.Clear();
-  FHasColour.Clear();
-  FColours.Clear();
+  FHasColor.Clear();
+  FColors.Clear();
   C.Kind := mcReset;
   C.First := 0;
   ModelChanged(C);
@@ -170,12 +170,12 @@ begin
   Invalidate();
 end;
 
-procedure TCheckList.SetColour(ARow: Int; const AColour: TColor);
+procedure TCheckList.SetColor(ARow: Int; const AColor: TColor);
 begin
-  if (ARow < 0) or (ARow >= FColours.Count) then
+  if (ARow < 0) or (ARow >= FColors.Count) then
     Exit;
-  FHasColour[ARow] := True;
-  FColours[ARow] := AColour;
+  FHasColor[ARow] := True;
+  FColors[ARow] := AColor;
   Invalidate();
 end;
 
@@ -221,8 +221,8 @@ begin
   T.PaintCheckBox(ACanvas, Box, FChecked[ARow], '', []);
   Ink := T.RowTextColor(ASelected, HasFocus());
   NameInk := Ink;
-  if (not ASelected) and FHasColour[ARow] then
-    NameInk := FColours[ARow];
+  if (not ASelected) and FHasColor[ARow] then
+    NameInk := FColors[ARow];
   if ASelected then
     Soft := Ink
   else

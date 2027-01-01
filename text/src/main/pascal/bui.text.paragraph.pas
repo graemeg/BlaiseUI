@@ -41,7 +41,7 @@ uses
 type
   { Start and End follow the paragraph direction; Left, Centre and Right do
     not. }
-  TTextAlign = (taStart, taEnd, taLeft, taCentre, taRight);
+  TTextAlign = (taStart, taEnd, taLeft, taCenter, taRight);
 
   TPlacedGlyph = record
     Face: TFontFace;
@@ -482,7 +482,7 @@ begin
     end;
     if A = taRight then
       Shift := Avail - L.Width
-    else if A = taCentre then
+    else if A = taCenter then
       Shift := (Avail - L.Width) / 2
     else
       Shift := 0;

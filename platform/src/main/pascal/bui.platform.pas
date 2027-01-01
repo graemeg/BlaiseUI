@@ -20,10 +20,10 @@ unit bui.platform;
 interface
 
 uses
-  bui.core.geometry, bui.core.colour, bui.core.pixels, bui.platform.events;
+  bui.core.geometry, bui.core.color, bui.core.pixels, bui.platform.events;
 
 type
-  TWindowState = (wsNormal, wsMinimised, wsMaximised, wsFullScreen);
+  TWindowState = (wsNormal, wsMinimized, wsMaximized, wsFullScreen);
   TWindowEdge = (weLeft, weTop, weRight, weBottom, weTopLeft, weTopRight,
     weBottomLeft, weBottomRight);
   TWindowKind = (wkNormal, wkDialog, wkPopup, wkTooltip);

@@ -15,7 +15,7 @@ interface
 
 uses
   blaise.testing, SysUtils, strutils, generics.collections,
-  bui.core.geometry, bui.core.colour, bui.graphics.image, bui.graphics.golden,
+  bui.core.geometry, bui.core.color, bui.graphics.image, bui.graphics.golden,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.testing,
   bui.widgets.iconview;
@@ -31,7 +31,7 @@ type
     function Driver(AWidth, AHeight: Float32): TTestDriver;
     function Modded(AIndex: Int): TIconItem;
     function Vanilla(AIndex: Int): TIconItem;
-    function Centre(AItem: TIconItem): TPointF;
+    function Center(AItem: TIconItem): TPointF;
     function CurrentText(): string;
     function SelectedText(): string;
   published
@@ -112,7 +112,7 @@ begin
   Result := FVanilla.Item(AIndex);
 end;
 
-function TIconViewTests.Centre(AItem: TIconItem): TPointF;
+function TIconViewTests.Center(AItem: TIconItem): TPointF;
 var
   R: TRectF;
 begin
@@ -182,9 +182,9 @@ var
   D: TTestDriver;
 begin
   D := Driver(440, 400);
-  D.ClickAt(Centre(Modded(1)));
+  D.ClickAt(Center(Modded(1)));
   AssertEquals('Fabric Optimised', CurrentText());
-  D.ClickAt(Centre(Vanilla(1)), 2);
+  D.ClickAt(Center(Vanilla(1)), 2);
   AssertEquals('Beta 1.7.3', CurrentText());
   AssertTrue(JoinList(FEvents, '|'), FEvents.IndexOf('activated Beta 1.7.3') >= 0);
   { A click on empty space clears the selection. }
@@ -197,7 +197,7 @@ var
   D: TTestDriver;
 begin
   D := Driver(440, 400);
-  D.ClickAt(Centre(Modded(0)));
+  D.ClickAt(Center(Modded(0)));
   D.PressKey(kcLeft, []);
   AssertEquals('nothing before the first', 'All the Mods 10', CurrentText());
   D.PressKey(kcRight, []);
@@ -229,7 +229,7 @@ begin
   D := Driver(440, 400);
   Toggled := '';
   FView.GroupToggled.Connect(procedure(AGroup: TIconGroup) begin Toggled := AGroup.Title; end);
-  D.ClickAt(Centre(Vanilla(0)));
+  D.ClickAt(Center(Vanilla(0)));
   Header := PointF(60, FView.ItemRect(Vanilla(0)).Top - 14);
   FEvents.Clear();
   D.ClickAt(Header);
@@ -238,7 +238,7 @@ begin
   AssertTrue('hidden', FView.ItemRect(Vanilla(0)).IsEmpty());
   AssertEquals('its selection goes', '(none)', CurrentText());
   AssertEquals('changed', JoinList(FEvents, '|'));
-  D.ClickAt(Centre(Modded(5)));
+  D.ClickAt(Center(Modded(5)));
   D.PressKey(kcDown, []);
   AssertEquals('nothing to go to in a collapsed group', ModdedNames[5], CurrentText());
   { Selecting an item in it from the program opens the group. }
@@ -268,7 +268,7 @@ var
   P: TPointF;
 begin
   D := Driver(440, 400);
-  P := Centre(Modded(2));
+  P := Center(Modded(2));
   RightClick(D, FPlatform, P);
   AssertEquals('Create Above and Beyond', CurrentText());
   AssertEquals('changed|menu Create Above and Beyond', JoinList(FEvents, '|'));
@@ -285,7 +285,7 @@ var
 begin
   D := Driver(440, 400);
   AssertTrue('none yet', FView.ContextGroup = nil);
-  RightClick(D, FPlatform, Centre(Vanilla(0)));
+  RightClick(D, FPlatform, Center(Vanilla(0)));
   AssertTrue('on a tile', FView.ContextGroup = FVanilla);
   { On a group's header: no item, but its group. }
   RightClick(D, FPlatform, PointF(200, 10));
@@ -297,7 +297,7 @@ begin
   AssertTrue('below every group', FView.ContextGroup = nil);
   AssertTrue('GroupAt', FView.GroupAt(PointF(5, 10)) = FModded);
   { From the keyboard: the current item's group. }
-  D.ClickAt(Centre(Modded(1)));
+  D.ClickAt(Center(Modded(1)));
   D.PressKey(kcMenu, []);
   AssertTrue('keyboard', FView.ContextGroup = FModded);
 end;
@@ -309,7 +309,7 @@ var
 begin
   D := Driver(440, 200);
   AssertEquals(Float64(0), Float64(FView.ScrollY), 0);
-  D.ClickAt(Centre(Modded(0)));
+  D.ClickAt(Center(Modded(0)));
   D.PressKey(kcEnd, []);
   AssertTrue('scrolled', FView.ScrollY > 0);
   R := FView.ItemRect(Vanilla(1));
@@ -377,9 +377,9 @@ var
   Region: TRectF;
 begin
   D := Driver(440, 400);
-  AssertEquals('Minecraft 1.21.1', FView.TooltipAt(Centre(Vanilla(0)), Region));
+  AssertEquals('Minecraft 1.21.1', FView.TooltipAt(Center(Vanilla(0)), Region));
   AssertEquals(Float64(FView.ItemRect(Vanilla(0)).Left), Float64(Region.Left), 0);
-  AssertEquals('', FView.TooltipAt(Centre(Vanilla(1)), Region));
+  AssertEquals('', FView.TooltipAt(Center(Vanilla(1)), Region));
 end;
 
 procedure TIconViewTests.TestMultiSelectToggleAndRangeWithTheMouse;
@@ -388,24 +388,24 @@ var
 begin
   D := Driver(440, 400);
   FView.MultiSelect := True;
-  D.ClickAt(Centre(Modded(1)));
+  D.ClickAt(Center(Modded(1)));
   AssertEquals('Fabric Optimised', SelectedText());
-  D.ClickWith(Centre(Modded(3)), [mdControl]);
+  D.ClickWith(Center(Modded(3)), [mdControl]);
   AssertEquals('Ctrl adds', 'Fabric Optimised|Sodium test', SelectedText());
-  D.ClickWith(Centre(Modded(1)), [mdSuper]);
+  D.ClickWith(Center(Modded(1)), [mdSuper]);
   AssertEquals('Cmd toggles off', 'Sodium test', SelectedText());
   AssertEquals(1, FView.SelectedCount());
-  D.ClickAt(Centre(Modded(0)));
-  D.ClickWith(Centre(Vanilla(0)), [mdShift]);
+  D.ClickAt(Center(Modded(0)));
+  D.ClickWith(Center(Vanilla(0)), [mdShift]);
   AssertEquals('Shift selects the range across groups',
     'All the Mods 10|Fabric Optimised|Create Above and Beyond|Sodium test|' + ModdedNames[4] + '|Skyblock|1.21.1',
     SelectedText());
   AssertTrue(FView.IsSelected(Modded(2)));
   AssertFalse(FView.IsSelected(Vanilla(1)));
-  D.ClickWith(Centre(Modded(4)), [mdShift]);
+  D.ClickWith(Center(Modded(4)), [mdShift]);
   AssertEquals('the range runs from the item chosen without Shift',
     'All the Mods 10|Fabric Optimised|Create Above and Beyond|Sodium test|' + ModdedNames[4], SelectedText());
-  D.ClickAt(Centre(Modded(2)));
+  D.ClickAt(Center(Modded(2)));
   AssertEquals('a plain click selects one again', 'Create Above and Beyond', SelectedText());
   D.ClickAt(PointF(430, 390));
   AssertEquals('empty space clears', '', SelectedText());
@@ -418,7 +418,7 @@ var
 begin
   D := Driver(440, 400);
   FView.MultiSelect := True;
-  D.ClickAt(Centre(Modded(0)));
+  D.ClickAt(Center(Modded(0)));
   D.Focus(srList, 'Instances');
   D.PressKey(kcRight, [mdShift]);
   D.PressKey(kcRight, [mdShift]);
@@ -442,13 +442,13 @@ var
 begin
   D := Driver(440, 400);
   FView.MultiSelect := True;
-  D.ClickAt(Centre(Modded(0)));
-  D.ClickWith(Centre(Modded(1)), [mdShift]);
+  D.ClickAt(Center(Modded(0)));
+  D.ClickWith(Center(Modded(1)), [mdShift]);
   FEvents.Clear();
-  D.RightClickAt(Centre(Modded(1)));
+  D.RightClickAt(Center(Modded(1)));
   AssertEquals('both stay selected', 'All the Mods 10|Fabric Optimised', SelectedText());
   AssertTrue(JoinList(FEvents, '|'), FEvents.IndexOf('menu Fabric Optimised') >= 0);
-  D.RightClickAt(Centre(Modded(3)));
+  D.RightClickAt(Center(Modded(3)));
   AssertEquals('outside, it selects the item alone', 'Sodium test', SelectedText());
 end;
 
@@ -473,8 +473,8 @@ var
 begin
   D := Driver(440, 400);
   FView.MultiSelect := True;
-  D.ClickAt(Centre(Modded(0)));
-  D.ClickWith(Centre(Vanilla(0)), [mdControl]);
+  D.ClickAt(Center(Modded(0)));
+  D.ClickWith(Center(Vanilla(0)), [mdControl]);
   AssertEquals(2, FView.SelectedCount());
   FView.SetCollapsed(FVanilla, True);
   AssertEquals('All the Mods 10', SelectedText());
@@ -485,8 +485,8 @@ var
   D: TTestDriver;
 begin
   D := Driver(440, 400);
-  D.ClickAt(Centre(Modded(0)));
-  D.ClickWith(Centre(Modded(2)), [mdControl]);
+  D.ClickAt(Center(Modded(0)));
+  D.ClickWith(Center(Modded(2)), [mdControl]);
   AssertEquals('Ctrl does nothing special', 'Create Above and Beyond', SelectedText());
   AssertEquals(1, FView.SelectedCount());
   AssertTrue(FView.IsSelected(Modded(2)));
@@ -519,7 +519,7 @@ var
   Ok: Boolean;
 begin
   D := Driver(440, 330);
-  D.ClickAt(Centre(Modded(4)));
+  D.ClickAt(Center(Modded(4)));
   Ok := D.MatchesGolden(ModuleTestResource('golden'), 'icon-view', Msg);
   AssertTrue(Msg, Ok);
 end;

@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.pixels, bui.core.colour,
+  bui.core.geometry, bui.core.pixels, bui.core.color,
   bui.graphics.canvas, bui.graphics.paint, bui.graphics.golden, bui.graphics.hvif,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.testing,

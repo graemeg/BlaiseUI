@@ -22,7 +22,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.signals,
+  bui.core.geometry, bui.core.color, bui.core.pixels, bui.core.signals,
   bui.graphics.paint, bui.graphics.image, bui.graphics.canvas, bui.graphics.compose,
   bui.text.layout,
   bui.platform.events,

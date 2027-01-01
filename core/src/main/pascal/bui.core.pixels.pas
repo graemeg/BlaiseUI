@@ -20,7 +20,7 @@ unit bui.core.pixels;
 interface
 
 uses
-  bui.core.geometry, bui.core.colour;
+  bui.core.geometry, bui.core.color;
 
 type
   TPixelBuffer = class

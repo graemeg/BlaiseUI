@@ -36,7 +36,7 @@ interface
 {$IFDEF WINDOWS}
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.platform, bui.platform.events, bui.platform.loop;
 
 type
@@ -1126,9 +1126,9 @@ begin
   if FHwnd = nil then
     Result := FClosedState
   else if IsIconic(FHwnd) <> 0 then
-    Result := wsMinimised
+    Result := wsMinimized
   else if IsZoomed(FHwnd) <> 0 then
-    Result := wsMaximised
+    Result := wsMaximized
   else
     Result := wsNormal;
 end;
@@ -1136,8 +1136,8 @@ end;
 procedure TWin32Window.SetState(AState: TWindowState);
 begin
   case AState of
-    wsMaximised, wsFullScreen: ShowWindow(FHwnd, SW_MAXIMIZE);
-    wsMinimised: ShowWindow(FHwnd, SW_MINIMIZE);
+    wsMaximized, wsFullScreen: ShowWindow(FHwnd, SW_MAXIMIZE);
+    wsMinimized: ShowWindow(FHwnd, SW_MINIMIZE);
   else
     ShowWindow(FHwnd, SW_RESTORE);
   end;

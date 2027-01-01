@@ -41,7 +41,7 @@ function SvgToHvif(const ASvgText: string): TBytes;
 implementation
 
 uses
-  Generics.Collections, bui.graphics.path, Xml.Types, Xml.Reader, bui.core.geometry, bui.core.colour, bui.core.mathf,
+  Generics.Collections, bui.graphics.path, Xml.Types, Xml.Reader, bui.core.geometry, bui.core.color, bui.core.mathf,
   bui.graphics.hvif, bui.graphics.hvif.writer, bui.graphics.svg.path;
 
 type

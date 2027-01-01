@@ -36,7 +36,7 @@ type
     function Equals(const C: TSizeConstraints): Boolean;
   end;
 
-  TAlign = (alStart, alCentre, alEnd, alStretch);
+  TAlign = (alStart, alCenter, alEnd, alStretch);
 
   TLayoutParams = record
     Margin: TInsets;

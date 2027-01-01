@@ -24,7 +24,7 @@ program MediaPlayer;
 
 uses
   SysUtils, Math,
-  bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.signals,
+  bui.core.geometry, bui.core.color, bui.core.pixels, bui.core.signals,
   bui.graphics.png,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command, bui.toolkit.widget,

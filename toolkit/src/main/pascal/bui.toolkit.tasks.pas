@@ -71,7 +71,7 @@ type
   TTaskContext = class
   private
     FLock: TCriticalSection;
-    FCancelled: Boolean;
+    FCanceled: Boolean;
     FLatest: TTaskProgress;
     FPending: Boolean;
     FPlatform: IPlatform;
@@ -80,7 +80,7 @@ type
     constructor Create(APlatform: IPlatform);
     { Whether Cancel was called; the work should then stop soon, by
       returning or by raising. }
-    function Cancelled(): Boolean;
+    function Canceled(): Boolean;
     { Reports progress; delivered on the UI thread, merged with any report
       the UI thread has not seen yet. }
     procedure Report(const AText: string; ADone: Int64 = 0; ATotal: Int64 = 0);
@@ -229,11 +229,11 @@ begin
   FPlatform := APlatform;
 end;
 
-function TTaskContext.Cancelled(): Boolean;
+function TTaskContext.Canceled(): Boolean;
 begin
   FLock.Enter();
   try
-    Result := FCancelled;
+    Result := FCanceled;
   finally
     FLock.Leave();
   end;
@@ -243,7 +243,7 @@ procedure TTaskContext.RequestCancel();
 begin
   FLock.Enter();
   try
-    FCancelled := True;
+    FCanceled := True;
   finally
     FLock.Leave();
   end;

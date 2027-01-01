@@ -398,7 +398,7 @@ begin
           if (V = 2) then
             FState := wsFullScreen
           else if (V = 1) and (FState = wsNormal) then
-            FState := wsMaximised;
+            FState := wsMaximized;
           I := I + 4;
         end;
         FPendingSize := SizeF(W, H);
@@ -487,8 +487,8 @@ begin
   if FClosed then
     Exit;
   case AState of
-    wsMinimised: FPlatform.FConn.Send(FToplevel, 13, NoArgs());
-    wsMaximised: FPlatform.FConn.Send(FToplevel, 9, NoArgs());
+    wsMinimized: FPlatform.FConn.Send(FToplevel, 13, NoArgs());
+    wsMaximized: FPlatform.FConn.Send(FToplevel, 9, NoArgs());
     wsFullScreen: FPlatform.FConn.Send(FToplevel, 11, NoArgs().Obj(nil));
   else
     begin

@@ -11,13 +11,13 @@ unit bui.graphics.svg.tests;
 interface
 
 uses
-  SysUtils, blaise.testing, bui.core.geometry, bui.core.colour, bui.core.pixels,
+  SysUtils, blaise.testing, bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.canvas, bui.graphics.hvif, bui.graphics.svg;
 
 type
   TSvgConvertTests = class(TTestCase)
   private
-    procedure AssertGrey(const AWhat: string; AExpected: Int; const AColor: TColor);
+    procedure AssertGray(const AWhat: string; AExpected: Int; const AColor: TColor);
     function Render(const ASvg: string; ASize: Int): TPixelBuffer;
   published
     procedure TestViewBoxScalesToTheIcon;
@@ -26,7 +26,7 @@ type
     procedure TestStrokeOnlyShape;
     procedure TestGroupsInheritFillAndTransform;
     procedure TestCircleEllipseAndPolygon;
-    procedure TestColourForms;
+    procedure TestColorForms;
     procedure TestStyleAttributeWins;
     procedure TestDefinitionsAreNotDrawn;
     { a vertical gradient over the shape's own box, by default }
@@ -43,7 +43,7 @@ type
     procedure TestRadialGradient;
     procedure TestGradientStroke;
     { one stop, or a gradient of no length, is a plain colour }
-    procedure TestGradientThatIsAPlainColour;
+    procedure TestGradientThatIsAPlainColor;
     { stops from the linked gradient, coordinates from its own }
     procedure TestLinkedGradientTakesItsTargetsStops;
     procedure TestLinkedGradientChainInAnyOrder;
@@ -129,7 +129,7 @@ begin
   AssertEquals('triangle', '#000000ff', B.GetColor(16, 28).ToHex());
 end;
 
-procedure TSvgConvertTests.TestColourForms;
+procedure TSvgConvertTests.TestColorForms;
 var
   I: THvifIcon;
 begin
@@ -159,7 +159,7 @@ begin
   AssertEquals('only the visible rectangle', 1, I.ShapeCount());
 end;
 
-procedure TSvgConvertTests.AssertGrey(const AWhat: string; AExpected: Int; const AColor: TColor);
+procedure TSvgConvertTests.AssertGray(const AWhat: string; AExpected: Int; const AColor: TColor);
 begin
   AssertEquals(AWhat + ' ' + AColor.ToHex(), Float64(AExpected), Float64(AColor.R), 6);
   AssertEquals(AWhat + ' is opaque', 255, Int64(AColor.A));
@@ -177,10 +177,10 @@ begin
   AssertTrue('linear', I.Style(0).GradientType = hgtLinear);
   AssertEquals('stops', 2, Int64(Length(I.Style(0).Stops)));
   B := Render(Svg, 64);
-  AssertGrey('top', 2, B.GetColor(32, 0));
-  AssertGrey('middle', 128, B.GetColor(32, 32));
-  AssertGrey('bottom', 253, B.GetColor(32, 63));
-  AssertGrey('the same across', 128, B.GetColor(2, 32));
+  AssertGray('top', 2, B.GetColor(32, 0));
+  AssertGray('middle', 128, B.GetColor(32, 32));
+  AssertGray('bottom', 253, B.GetColor(32, 63));
+  AssertGray('the same across', 128, B.GetColor(2, 32));
 end;
 
 procedure TSvgConvertTests.TestGradientFollowsEachShape;
@@ -190,9 +190,9 @@ begin
   B := Render(Head + '<linearGradient id="g" x2="0" y2="1">' + BlackToWhite + '</linearGradient><g fill="url(#g)"><rect width="16" height="4"/>' +
     '<rect y="8" width="16" height="8"/></g></svg>', 64);
   { 8.5 of 16 pixels down: a pixel is sampled at its centre. }
-  AssertGrey('first, middle', 135, B.GetColor(32, 8));
-  AssertGrey('second, top', 4, B.GetColor(32, 32));
-  AssertGrey('second, middle', 128, B.GetColor(32, 48));
+  AssertGray('first, middle', 135, B.GetColor(32, 8));
+  AssertGray('second, top', 4, B.GetColor(32, 32));
+  AssertGray('second, middle', 128, B.GetColor(32, 48));
 end;
 
 procedure TSvgConvertTests.TestGradientRunsLeftToRightByDefault;
@@ -200,8 +200,8 @@ var
   B: TPixelBuffer;
 begin
   B := Render(Head + '<linearGradient id="g">' + BlackToWhite + '</linearGradient><rect width="16" height="16" fill="url(#g)"/></svg>', 64);
-  AssertGrey('left', 2, B.GetColor(0, 32));
-  AssertGrey('right', 253, B.GetColor(63, 32));
+  AssertGray('left', 2, B.GetColor(0, 32));
+  AssertGray('right', 253, B.GetColor(63, 32));
 end;
 
 procedure TSvgConvertTests.TestGradientStopOffsets;
@@ -211,9 +211,9 @@ begin
   B := Render(Head + '<linearGradient id="g" x2="0" y2="100%"><stop offset="0.25" stop-color="#000"/>' +
     '<stop offset="75%" stop-color="#fff"/></linearGradient>' +
     '<rect width="16" height="16" fill="url(#g)"/></svg>', 64);
-  AssertGrey('before the first', 0, B.GetColor(32, 8));
-  AssertGrey('between', 128, B.GetColor(32, 32));
-  AssertGrey('after the last', 255, B.GetColor(32, 56));
+  AssertGray('before the first', 0, B.GetColor(32, 8));
+  AssertGray('between', 128, B.GetColor(32, 32));
+  AssertGray('after the last', 255, B.GetColor(32, 56));
 end;
 
 procedure TSvgConvertTests.TestGradientInUserSpaceWithTransforms;
@@ -225,8 +225,8 @@ begin
   B := Render(Head + '<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="4" ' +
     'gradientTransform="translate(0 4)">' + BlackToWhite + '</linearGradient>' +
     '<g transform="scale(2)"><rect width="8" height="8" fill="url(#g)"/></g></svg>', 64);
-  AssertGrey('above it', 0, B.GetColor(32, 16));
-  AssertGrey('its middle', 128, B.GetColor(32, 48));
+  AssertGray('above it', 0, B.GetColor(32, 16));
+  AssertGray('its middle', 128, B.GetColor(32, 48));
 end;
 
 procedure TSvgConvertTests.TestGradientTurnsWithTheShape;
@@ -235,8 +235,8 @@ var
 begin
   { A quarter turn clockwise: the shape's top is the picture's right. }
   B := Render(Head + '<linearGradient id="g" x2="0" y2="1">' + BlackToWhite + '</linearGradient><rect width="16" height="16" transform="rotate(90 8 8)" fill="url(#g)"/></svg>', 64);
-  AssertGrey('right', 2, B.GetColor(63, 32));
-  AssertGrey('left', 253, B.GetColor(0, 32));
+  AssertGray('right', 2, B.GetColor(63, 32));
+  AssertGray('left', 253, B.GetColor(0, 32));
 end;
 
 procedure TSvgConvertTests.TestGradientStopOpacity;
@@ -256,9 +256,9 @@ var
 begin
   B := Render(Head + '<radialGradient id="g">' + BlackToWhite + '</radialGradient>' +
     '<rect width="16" height="16" fill="url(#g)"/></svg>', 64);
-  AssertGrey('centre', 4, B.GetColor(32, 32));
-  AssertGrey('halfway', 128, B.GetColor(48, 32));
-  AssertGrey('corner', 255, B.GetColor(1, 1));
+  AssertGray('centre', 4, B.GetColor(32, 32));
+  AssertGray('halfway', 128, B.GetColor(48, 32));
+  AssertGray('corner', 255, B.GetColor(1, 1));
 end;
 
 procedure TSvgConvertTests.TestGradientStroke;
@@ -267,10 +267,10 @@ var
 begin
   B := Render(Head + '<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="16">' +
     BlackToWhite + '</linearGradient><path d="M8 0V16" stroke="url(#g)" stroke-width="4"/></svg>', 64);
-  AssertGrey('middle', 128, B.GetColor(32, 32));
+  AssertGray('middle', 128, B.GetColor(32, 32));
 end;
 
-procedure TSvgConvertTests.TestGradientThatIsAPlainColour;
+procedure TSvgConvertTests.TestGradientThatIsAPlainColor;
 var
   I: THvifIcon;
 begin
@@ -300,8 +300,8 @@ begin
   I := THvifIcon.Parse(SvgToHvif(Svg));
   AssertEquals('one filled rectangle', 1, I.ShapeCount());
   B := Render(Svg, 64);
-  AssertGrey('upwards: top', 253, B.GetColor(32, 0));
-  AssertGrey('bottom', 2, B.GetColor(32, 63));
+  AssertGray('upwards: top', 253, B.GetColor(32, 0));
+  AssertGray('bottom', 2, B.GetColor(32, 63));
 end;
 
 procedure TSvgConvertTests.TestLinkedGradientChainInAnyOrder;

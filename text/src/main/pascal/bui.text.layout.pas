@@ -29,7 +29,7 @@ interface
 
 uses
   Generics.Collections,
-  bui.core.geometry, bui.core.colour,
+  bui.core.geometry, bui.core.color,
   bui.graphics.path, bui.graphics.paint, bui.graphics.canvas,
   bui.text.font, bui.text.shaping, bui.text.utf8;
 

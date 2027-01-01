@@ -18,7 +18,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.bytes, bui.core.colour, bui.core.pixels, bui.graphics.image, bui.graphics.png, bui.graphics.golden,
+  bui.core.bytes, bui.core.color, bui.core.pixels, bui.graphics.image, bui.graphics.png, bui.graphics.golden,
   bui.graphics.webp;
 
 type
@@ -30,7 +30,7 @@ type
     procedure TestIconBMatchesItsPng;
     procedure TestIconCMatchesItsPng;
     procedure TestAMinimalPictureIsDecoded;
-    procedure TestAWebpIsRecognised;
+    procedure TestAWebpIsRecognized;
     procedure TestOtherDataIsNotAWebp;
     procedure TestALossyPictureIsRefused;
     procedure TestAnAnimationIsRefused;
@@ -89,7 +89,7 @@ begin
   AssertEquals(255, Int(C.A));
 end;
 
-procedure TWebpTests.TestAWebpIsRecognised;
+procedure TWebpTests.TestAWebpIsRecognized;
 begin
   AssertTrue(IsWebp(ReadFileBytes(Resource('icon-a.webp'))));
 end;

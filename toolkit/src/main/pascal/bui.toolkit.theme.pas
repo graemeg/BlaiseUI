@@ -21,7 +21,7 @@ interface
 
 uses
   Generics.Collections,
-  bui.core.geometry, bui.core.colour,
+  bui.core.geometry, bui.core.color,
   bui.graphics.path, bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas,
   bui.text.font, bui.text.layout, bui.text.defaultfonts;
 
@@ -160,8 +160,8 @@ type
     procedure PaintRowBackground(ACanvas: ICanvas; const R: TRectF; ASelected, AFocused,
       ACurrentRing: Boolean); virtual;
     function RowTextColor(ASelected, AFocused: Boolean): TColor; virtual;
-    { A tree item's expand/collapse triangle at AX, centred on ACentreY. }
-    procedure PaintDisclosure(ACanvas: ICanvas; AX, ACentreY: Float32; AExpanded: Boolean;
+    { A tree item's expand/collapse triangle at AX, centred on ACenterY. }
+    procedure PaintDisclosure(ACanvas: ICanvas; AX, ACenterY: Float32; AExpanded: Boolean;
       const AColor: TColor); virtual;
     procedure PaintHeaderBackground(ACanvas: ICanvas; const R: TRectF); virtual;
     { One column header from AX, AWidth wide and AHeight high. }
@@ -387,7 +387,7 @@ begin
   ACanvas.StrokePath(P, APaint, AStyle);
 end;
 
-procedure DrawCentred(ACanvas: ICanvas; const R: TRectF; ALabel: TTextLine; const AColor: TColor);
+procedure DrawCentered(ACanvas: ICanvas; const R: TRectF; ALabel: TTextLine; const AColor: TColor);
 begin
   ALabel.DrawAt(ACanvas, PointF(R.Left + (R.Width - ALabel.Width()) / 2, R.Top + (R.Height - ALabel.Height()) / 2),
     PaintSolid(AColor));
@@ -402,11 +402,11 @@ begin
       PaintSolid(ColorFor(crAccent, AStyleClass, AStates)));
     if wsFocusVisible in AStates then
       PaintFocusRing(ACanvas, R, Metric(mtCornerRadius));
-    DrawCentred(ACanvas, R, ALabel, Color(crOnAccent));
+    DrawCentered(ACanvas, R, ALabel, Color(crOnAccent));
     Exit;
   end;
   PaintControlFrame(ACanvas, R, AStyleClass, AStates);
-  DrawCentred(ACanvas, R, ALabel, ColorFor(crText, AStyleClass, AStates));
+  DrawCentered(ACanvas, R, ALabel, ColorFor(crText, AStyleClass, AStates));
 end;
 
 procedure TTheme.PaintToolButton(ACanvas: ICanvas; const R: TRectF; AStates: TWidgetStates;
@@ -424,7 +424,7 @@ begin
     Ink := Color(crTextDisabled)
   else
     Ink := Color(crText);
-  DrawCentred(ACanvas, R, ALabel, Ink);
+  DrawCentered(ACanvas, R, ALabel, Ink);
 end;
 
 procedure TTheme.PaintCheckBox(ACanvas: ICanvas; const ABox: TRectF; AChecked: Boolean;
@@ -785,7 +785,7 @@ begin
     Result := Color(crText);
 end;
 
-procedure TTheme.PaintDisclosure(ACanvas: ICanvas; AX, ACentreY: Float32; AExpanded: Boolean;
+procedure TTheme.PaintDisclosure(ACanvas: ICanvas; AX, ACenterY: Float32; AExpanded: Boolean;
   const AColor: TColor);
 var
   P: TPath;
@@ -793,15 +793,15 @@ begin
   P := TPath.Create();
   if AExpanded then
   begin
-    P.MoveTo(AX + 3, ACentreY - 2);
-    P.LineTo(AX + 11, ACentreY - 2);
-    P.LineTo(AX + 7, ACentreY + 3);
+    P.MoveTo(AX + 3, ACenterY - 2);
+    P.LineTo(AX + 11, ACenterY - 2);
+    P.LineTo(AX + 7, ACenterY + 3);
   end
   else
   begin
-    P.MoveTo(AX + 5, ACentreY - 4);
-    P.LineTo(AX + 10, ACentreY);
-    P.LineTo(AX + 5, ACentreY + 4);
+    P.MoveTo(AX + 5, ACenterY - 4);
+    P.LineTo(AX + 10, ACenterY);
+    P.LineTo(AX + 5, ACenterY + 4);
   end;
   P.Close();
   ACanvas.FillPath(P, PaintSolid(AColor), frNonZero);

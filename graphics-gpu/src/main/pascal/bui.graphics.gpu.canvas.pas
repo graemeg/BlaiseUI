@@ -31,7 +31,7 @@ interface
 
 uses
   Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.path, bui.graphics.raster, bui.graphics.paint, bui.graphics.stroke,
   bui.graphics.image, bui.graphics.compose, bui.graphics.canvas, bui.graphics.gpu.frame;
 

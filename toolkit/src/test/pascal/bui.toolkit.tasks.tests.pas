@@ -34,7 +34,7 @@ type
     procedure TestNothingArrivesBeforeTheEventLoopRuns;
     procedure TestAnEscapedExceptionArrivesAsATaskError;
     procedure TestProgressIsMergedAndTheLastReportComesBeforeTheOutcome;
-    procedure TestCancellingAsksTheWorkToStop;
+    procedure TestCancelingAsksTheWorkToStop;
     procedure TestTheTaskLivesUntilFinishedWithoutTheCallerHoldingIt;
     procedure TestAFinishedTaskHoldsNoHandlers;
     procedure TestAFinishedTaskDoesNotKeepWhatItsWorkCaptured;
@@ -317,7 +317,7 @@ begin
   AssertEquals('succeeded', Order[Order.Count - 1]);
 end;
 
-procedure TBackgroundTaskTests.TestCancellingAsksTheWorkToStop;
+procedure TBackgroundTaskTests.TestCancelingAsksTheWorkToStop;
 var
   Task: TBackgroundTask<Int64>;
   Spins: Int64;
@@ -327,7 +327,7 @@ begin
     begin
       Result := 0;
       { Bounded, so a broken Cancel fails the test instead of hanging it. }
-      while not ACtx.Cancelled() and (Result < 2000000000) do
+      while not ACtx.Canceled() and (Result < 2000000000) do
         Inc(Result);
     end);
   Task.Succeeded.Connect(procedure(AValue: Int64) begin Spins := AValue; end);

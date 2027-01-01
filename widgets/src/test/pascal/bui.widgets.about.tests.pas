@@ -72,7 +72,7 @@ begin
   Result := AboutInfo('Demo', '1.2.3');
   Result.Description := 'A small program that shows what an About box holds.';
   Result.Copyright := 'Copyright (c) 2026 The Demo Authors';
-  Result.Licence := 'Licensed under the Apache-2.0 licence.';
+  Result.License := 'Licensed under the Apache-2.0 licence.';
   Result.Website := 'https://example.org/demo';
   Result.IssueUrl := 'https://example.org/demo/issues';
   SetLength(Result.Credits, 2);

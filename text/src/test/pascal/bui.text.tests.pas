@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.path, bui.graphics.paint, bui.graphics.canvas, bui.graphics.golden,
   bui.text.utf8, bui.text.font, bui.text.shaping, bui.text.otlayout, bui.text.layout, bui.text.defaultfonts;
 
@@ -306,7 +306,7 @@ procedure TTextTests.TestMarkAttachment;
 var
   R: TGlyphRun;
   Ot: TOtLayout;
-  BaseCentre, MarkCentre: Float32;
+  BaseCenter, MarkCenter: Float32;
   Base, Mark: TPath;
 begin
   { x + COMBINING ACUTE ACCENT: no precomposed form, so GPOS places it. }
@@ -318,10 +318,10 @@ begin
   { The accent sits over the x: their horizontal centres are close. }
   Base := DefaultFace().GlyphPath(R.Glyphs[0].Glyph);
   Mark := DefaultFace().GlyphPath(R.Glyphs[1].Glyph);
-  BaseCentre := R.Glyphs[0].X + (Base.Bounds().Left + Base.Bounds().Right()) / 2;
-  MarkCentre := R.Glyphs[1].X + R.Glyphs[1].XOffset + (Mark.Bounds().Left + Mark.Bounds().Right()) / 2;
-  AssertTrue('centred: ' + FloatToStrShort(BaseCentre) + ' vs ' + FloatToStrShort(MarkCentre),
-    Abs(BaseCentre - MarkCentre) < 120);
+  BaseCenter := R.Glyphs[0].X + (Base.Bounds().Left + Base.Bounds().Right()) / 2;
+  MarkCenter := R.Glyphs[1].X + R.Glyphs[1].XOffset + (Mark.Bounds().Left + Mark.Bounds().Right()) / 2;
+  AssertTrue('centred: ' + FloatToStrShort(BaseCenter) + ' vs ' + FloatToStrShort(MarkCenter),
+    Abs(BaseCenter - MarkCenter) < 120);
 end;
 
 procedure TTextTests.TestLayoutCanBeDisabled;

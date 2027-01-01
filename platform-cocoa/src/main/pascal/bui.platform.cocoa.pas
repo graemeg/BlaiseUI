@@ -36,7 +36,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.platform, bui.platform.events, bui.platform.loop, bui.platform.posix, bui.platform.cocoa.objc, bui.platform.cocoa.keys;
 
 type
@@ -698,11 +698,11 @@ const
 function TCocoaWindow.State(): TWindowState;
 begin
   if MsgBool(FWindow, Sel('isMiniaturized')) then
-    Result := wsMinimised
+    Result := wsMinimized
   else if (UInt64(MsgInt(FWindow, Sel('styleMask'))) and NSWindowStyleMaskFullScreen) <> 0 then
     Result := wsFullScreen
   else if MsgBool(FWindow, Sel('isZoomed')) then
-    Result := wsMaximised
+    Result := wsMaximized
   else
     Result := wsNormal;
 end;
@@ -711,8 +711,8 @@ procedure TCocoaWindow.SetState(AState: TWindowState);
 begin
   { zoom: and toggleFullScreen: toggle, so each is sent only for a change. }
   case AState of
-    wsMinimised: SendV1(FWindow, 'miniaturize:', nil);
-    wsMaximised:
+    wsMinimized: SendV1(FWindow, 'miniaturize:', nil);
+    wsMaximized:
       if not MsgBool(FWindow, Sel('isZoomed')) then
         SendV1(FWindow, 'zoom:', nil);
     wsFullScreen:

@@ -31,7 +31,7 @@ interface
 
 uses
   SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.signals, bui.core.bidi,
+  bui.core.geometry, bui.core.color, bui.core.signals, bui.core.bidi,
   bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas,
   bui.text.layout, bui.text.utf8, bui.text.paragraph,
   bui.platform, bui.platform.events,

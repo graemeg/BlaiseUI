@@ -15,7 +15,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.paint, bui.graphics.canvas, bui.graphics.golden, bui.graphics.scenes,
   bui.graphics.gpu.frame, bui.graphics.gpu.canvas, bui.graphics.gpu.reference,
   bui.graphics.metal;

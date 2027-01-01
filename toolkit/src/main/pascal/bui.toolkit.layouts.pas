@@ -271,7 +271,7 @@ begin
       if L.VAlign = alStretch then CrossLen := CrossAvail;
       CrossLen := L.CapHeight(CrossLen);
       case L.VAlign of
-        alCentre: CrossPos := (CrossAvail - CrossLen) / 2;
+        alCenter: CrossPos := (CrossAvail - CrossLen) / 2;
         alEnd: CrossPos := CrossAvail - CrossLen;
       else
         CrossPos := 0;
@@ -285,7 +285,7 @@ begin
       if L.HAlign = alStretch then CrossLen := CrossAvail;
       CrossLen := L.CapWidth(CrossLen);
       case L.HAlign of
-        alCentre: CrossPos := (CrossAvail - CrossLen) / 2;
+        alCenter: CrossPos := (CrossAvail - CrossLen) / 2;
         alEnd: CrossPos := CrossAvail - CrossLen;
       else
         CrossPos := 0;
@@ -464,13 +464,13 @@ begin
     W := L.CapWidth(W);
     H := L.CapHeight(H);
     case L.HAlign of
-      alCentre: CX := Cell.Left + (Cell.Width - W) / 2;
+      alCenter: CX := Cell.Left + (Cell.Width - W) / 2;
       alEnd: CX := Cell.Left + Cell.Width - W;
     else
       CX := Cell.Left;
     end;
     case L.VAlign of
-      alCentre: CY := Cell.Top + (Cell.Height - H) / 2;
+      alCenter: CY := Cell.Top + (Cell.Height - H) / 2;
       alEnd: CY := Cell.Top + Cell.Height - H;
     else
       CY := Cell.Top;

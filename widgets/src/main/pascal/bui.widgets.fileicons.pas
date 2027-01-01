@@ -23,7 +23,7 @@ unit bui.widgets.fileicons;
 interface
 
 uses
-  bui.core.colour, bui.graphics.hvif, bui.graphics.hvif.writer;
+  bui.core.color, bui.graphics.hvif, bui.graphics.hvif.writer;
 
 function FolderIcon(): THvifIcon;
 function FileIcon(): THvifIcon;
@@ -43,7 +43,7 @@ implementation
 const
   FolderBack = '#1d7fc4';
   FolderFront = '#3daee9';
-  PaperColour = '#fcfcfc';
+  PaperColor = '#fcfcfc';
   PaperEdge = '#8c8c8c';
   Ink = '#000000';
 
@@ -56,8 +56,8 @@ type
     function PathOf(AClosed: Boolean; const APoints: array of Float32): Int;
   public
     constructor Create();
-    procedure Fill(const AColour: string; const APoints: array of Float32);
-    procedure Stroke(const AColour: string; AWidth: Float32; AClosed: Boolean; const APoints: array of Float32);
+    procedure Fill(const AColor: string; const APoints: array of Float32);
+    procedure Stroke(const AColor: string; AWidth: Float32; AClosed: Boolean; const APoints: array of Float32);
     function Icon(): THvifIcon;
   end;
 
@@ -87,16 +87,16 @@ begin
   Result := FWriter.AddPath(P);
 end;
 
-procedure TIconBuilder.Fill(const AColour: string; const APoints: array of Float32);
+procedure TIconBuilder.Fill(const AColor: string; const APoints: array of Float32);
 var
   Paths: array of Int;
 begin
   SetLength(Paths, 1);
   Paths[0] := PathOf(True, APoints);
-  FWriter.AddFillShape(FWriter.AddSolidStyle(TColor.FromHex(AColour)), Paths);
+  FWriter.AddFillShape(FWriter.AddSolidStyle(TColor.FromHex(AColor)), Paths);
 end;
 
-procedure TIconBuilder.Stroke(const AColour: string; AWidth: Float32; AClosed: Boolean;
+procedure TIconBuilder.Stroke(const AColor: string; AWidth: Float32; AClosed: Boolean;
   const APoints: array of Float32);
 var
   Paths: array of Int;
@@ -104,7 +104,7 @@ begin
   SetLength(Paths, 1);
   Paths[0] := PathOf(AClosed, APoints);
   { Round caps and joins. }
-  FWriter.AddStrokeShape(FWriter.AddSolidStyle(TColor.FromHex(AColour)), Paths, AWidth, 2, 2, 4);
+  FWriter.AddStrokeShape(FWriter.AddSolidStyle(TColor.FromHex(AColor)), Paths, AWidth, 2, 2, 4);
 end;
 
 function TIconBuilder.Icon(): THvifIcon;
@@ -143,7 +143,7 @@ begin
   if GFile = nil then
   begin
     B := TIconBuilder.Create();
-    B.Fill(PaperColour, [12, 4, 42, 4, 54, 16, 54, 60, 12, 60]);
+    B.Fill(PaperColor, [12, 4, 42, 4, 54, 16, 54, 60, 12, 60]);
     B.Stroke(PaperEdge, 2, True, [12, 4, 42, 4, 54, 16, 54, 60, 12, 60]);
     B.Fill('#d0d0d0', [42, 4, 42, 16, 54, 16]);
     B.Stroke(PaperEdge, 2, False, [42, 4, 42, 16, 54, 16]);

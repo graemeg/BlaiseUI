@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.bytes,
+  bui.core.geometry, bui.core.color, bui.core.pixels, bui.core.bytes,
   bui.graphics.path, bui.graphics.paint, bui.graphics.stroke, bui.graphics.image,
   bui.graphics.compose, bui.graphics.canvas, bui.graphics.png, bui.graphics.displaylist,
   bui.graphics.golden, bui.graphics.scenes;
@@ -27,7 +27,7 @@ type
     procedure TestTransparentOverOpaque;
     procedure TestPixelAlignedClipRect;
     procedure TestPngRoundTrip;
-    procedure TestPngDecodesPaletteAndGrey;
+    procedure TestPngDecodesPaletteAndGray;
     procedure TestDisplayListDump;
     procedure TestDisplayListReplayMatchesDirect;
     procedure TestGoldenShapes;
@@ -126,12 +126,12 @@ begin
   AssertTrue('encoding is deterministic', BytesEqual(Data, EncodePng(B)));
 end;
 
-procedure TCanvasTests.TestPngDecodesPaletteAndGrey;
+procedure TCanvasTests.TestPngDecodesPaletteAndGray;
 const
   { 2x2 palette PNG (red, green / blue, transparent) and a 3x1 16-bit grey
     PNG, made with Python's zlib. }
   PalettePng = '89504e470d0a1a0a0000000d49484452000000020000000208030000004568fd160000000c504c5445ff000000ff000000ff000000fbbe46e40000000474524e53ffffff00402aa9f40000000e4944415478da63606064606206000011000783ca64640000000049454e44ae426082';
-  GreyPng = '89504e470d0a1a0a0000000d49484452000000030000000110000000006e1b972b0000000f4944415478da636060f8ffbf8101000800027fddcc81c90000000049454e44ae426082';
+  GrayPng = '89504e470d0a1a0a0000000d49484452000000030000000110000000006e1b972b0000000f4944415478da636060f8ffbf8101000800027fddcc81c90000000049454e44ae426082';
 var
   Img: TImage;
 begin
@@ -140,7 +140,7 @@ begin
   AssertEquals('#00ff00ff', Img.Pixels.GetColor(1, 0).ToHex());
   AssertEquals('#0000ffff', Img.Pixels.GetColor(0, 1).ToHex());
   AssertEquals('#00000000', Img.Pixels.GetColor(1, 1).ToHex());
-  Img := DecodePng(HexToBytes(GreyPng));
+  Img := DecodePng(HexToBytes(GrayPng));
   AssertEquals('#000000ff', Img.Pixels.GetColor(0, 0).ToHex());
   AssertEquals('#ffffffff', Img.Pixels.GetColor(1, 0).ToHex());
   AssertEquals('#808080ff', Img.Pixels.GetColor(2, 0).ToHex());

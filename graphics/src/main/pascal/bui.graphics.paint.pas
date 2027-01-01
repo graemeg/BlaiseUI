@@ -18,7 +18,7 @@ unit bui.graphics.paint;
 interface
 
 uses
-  Generics.Collections, bui.core.geometry, bui.core.colour, bui.core.pixels;
+  Generics.Collections, bui.core.geometry, bui.core.color, bui.core.pixels;
 
 type
   TPaintKind = (pkSolid, pkLinearGradient, pkRadialGradient);

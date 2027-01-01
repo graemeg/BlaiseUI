@@ -15,7 +15,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.platform, bui.platform.events, bui.platform.posix,
   bui.platform.wayland.wire, bui.platform.wayland;
 
@@ -230,7 +230,7 @@ begin
   StepUntil(P, () -> (A.PresentCount > 0) and (B.PresentCount > 0), 100);
   A.Close();
   A.SetTitle('after close');
-  A.SetState(wsMaximised);
+  A.SetState(wsMaximized);
   A.SetMinMaxSize(SizeF(100, 100), SizeF(800, 600));
   A.SetCursor(P.CreateCursor(csText));
   A.Hide();

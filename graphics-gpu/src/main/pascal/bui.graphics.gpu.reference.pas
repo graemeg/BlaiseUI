@@ -28,7 +28,7 @@ interface
 
 uses
   Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.paint, bui.graphics.gpu.frame;
 
 type
@@ -122,7 +122,7 @@ begin
   Result := MinF32(Result, Clamp01(0.5 - D));
 end;
 
-function Quantise(ACov: Float32): UInt32;
+function Quantize(ACov: Float32): UInt32;
 begin
   Result := UInt32(FloorI(ACov * 255 + 0.5));
 end;
@@ -249,9 +249,9 @@ begin
     ckFull:
       Cov := 255;
     ckRect:
-      Cov := Quantise(RectCoverage(APX, APY, AInst.SL, AInst.ST, AInst.SR, AInst.SB));
+      Cov := Quantize(RectCoverage(APX, APY, AInst.SL, AInst.ST, AInst.SR, AInst.SB));
     ckRoundRect:
-      Cov := Quantise(RoundRectCoverage(APX, APY, AInst));
+      Cov := Quantize(RoundRectCoverage(APX, APY, AInst));
     ckMask:
       Cov := AFrame.CoverageAt(Int(AInst.MaskOffset) + Int(APY - AInst.MaskTop) * Int(AInst.MaskStride)
         + (APX - AInst.MaskLeft));

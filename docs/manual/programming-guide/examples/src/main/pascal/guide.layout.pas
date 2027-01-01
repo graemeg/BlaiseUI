@@ -36,13 +36,13 @@ type
   TAlignWindow = class(TWindow)
   private
     FColumn: TVBox;
-    FFill, FStart, FCentre, FEnd: TButton;
+    FFill, FStart, FCenter, FEnd: TButton;
   public
     constructor Create(AApp: TApplication);
     property Column: TVBox read FColumn;
     property Fill: TButton read FFill;
     property Start: TButton read FStart;
-    property Centre: TButton read FCentre;
+    property Center: TButton read FCenter;
     property Finish: TButton read FEnd;
   end;
 
@@ -147,8 +147,8 @@ begin
   FStart := TButton.Create(FColumn, 'Start');
   FStart.Layout.HAlign := alStart;
 
-  FCentre := TButton.Create(FColumn, 'Centre');
-  FCentre.Layout.HAlign := alCentre;
+  FCenter := TButton.Create(FColumn, 'Centre');
+  FCenter.Layout.HAlign := alCenter;
 
   FEnd := TButton.Create(FColumn, 'End');
   FEnd.Layout.HAlign := alEnd;
@@ -184,8 +184,8 @@ begin
   FGrid.Place(FCityEdit, 1, 1);
   // end::form[]
 
-  FNameLabel.Layout.VAlign := alCentre;
-  FCityLabel.Layout.VAlign := alCentre;
+  FNameLabel.Layout.VAlign := alCenter;
+  FCityLabel.Layout.VAlign := alCenter;
   SetRoot(FGrid);
 end;
 
@@ -198,8 +198,8 @@ begin
   // tag::badge[]
   FStack := TStack.Create(nil);
   FPicture := TLabel.Create(FStack, 'A picture goes here');
-  FPicture.Layout.HAlign := alCentre;
-  FPicture.Layout.VAlign := alCentre;
+  FPicture.Layout.HAlign := alCenter;
+  FPicture.Layout.VAlign := alCenter;
 
   FBadge := TButton.Create(FStack, '3');
   FBadge.Layout.HAlign := alEnd;

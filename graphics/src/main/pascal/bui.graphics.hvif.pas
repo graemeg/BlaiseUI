@@ -42,7 +42,7 @@ unit bui.graphics.hvif;
 interface
 
 uses
-  SysUtils, bui.core.geometry, bui.core.colour, bui.core.bytes,
+  SysUtils, bui.core.geometry, bui.core.color, bui.core.bytes,
   bui.graphics.paint, bui.graphics.path, bui.graphics.stroke, bui.graphics.canvas;
 
 type

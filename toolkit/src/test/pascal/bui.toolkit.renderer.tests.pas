@@ -24,7 +24,7 @@ type
   protected
     procedure SetUp; override;
   published
-    procedure TestADisplayNameIsCapitalised;
+    procedure TestADisplayNameIsCapitalized;
     procedure TestAWindowNamesItsRenderer;
   end;
 
@@ -35,7 +35,7 @@ begin
   FPlatform := THeadlessPlatform.Create();
 end;
 
-procedure TRendererNameTests.TestADisplayNameIsCapitalised;
+procedure TRendererNameTests.TestADisplayNameIsCapitalized;
 begin
   AssertEquals('Metal', RendererDisplayName('metal'));
   AssertEquals('Reference', RendererDisplayName('reference'));

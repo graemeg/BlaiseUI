@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.paths,
+  bui.core.geometry, bui.core.color, bui.core.paths,
   bui.graphics.golden,
   bui.text.font, bui.text.layout, bui.text.defaultfonts,
   bui.platform, bui.platform.events, bui.platform.headless,
@@ -64,10 +64,10 @@ type
     procedure TestAPlaceIsRemovedFromItsMenu;
     procedure TestDraggingAFolderOntoThePlacesAddsIt;
     procedure TestDraggingAPlaceReordersThePlaces;
-    procedure TestColourConversions;
-    procedure TestColourDialog;
+    procedure TestColorConversions;
+    procedure TestColorDialog;
     procedure TestFontDialog;
-    procedure TestGoldenColourDialog;
+    procedure TestGoldenColorDialog;
   end;
 
 implementation
@@ -839,37 +839,37 @@ begin
   F.Done(drCancel);
 end;
 
-procedure TDialogTests.TestColourConversions;
+procedure TDialogTests.TestColorConversions;
 var
   H, S, V: Float64;
   C: TColor;
 begin
-  C := HsvToColour(0, 1, 1);
-  AssertEquals('red', '#FF0000', ColourToHex(C));
-  AssertEquals('green', '#00FF00', ColourToHex(HsvToColour(120, 1, 1)));
-  AssertEquals('grey', '#808080', ColourToHex(HsvToColour(200, 0, 128 / 255)));
-  ColourToHsv(TColor.Create(0, 0, 255, 255), H, S, V);
+  C := HsvToColor(0, 1, 1);
+  AssertEquals('red', '#FF0000', ColorToHex(C));
+  AssertEquals('green', '#00FF00', ColorToHex(HsvToColor(120, 1, 1)));
+  AssertEquals('grey', '#808080', ColorToHex(HsvToColor(200, 0, 128 / 255)));
+  ColorToHsv(TColor.Create(0, 0, 255, 255), H, S, V);
   AssertEquals(Float64(240), H, 0.001);
-  AssertTrue(TryHexToColour('#3366cc', C));
-  AssertEquals('#3366CC', ColourToHex(C));
-  ColourToHsv(C, H, S, V);
-  AssertEquals('round trip', '#3366CC', ColourToHex(HsvToColour(H, S, V)));
-  AssertTrue('bad hex', not TryHexToColour('#12345', C));
+  AssertTrue(TryHexToColor('#3366cc', C));
+  AssertEquals('#3366CC', ColorToHex(C));
+  ColorToHsv(C, H, S, V);
+  AssertEquals('round trip', '#3366CC', ColorToHex(HsvToColor(H, S, V)));
+  AssertTrue('bad hex', not TryHexToColor('#12345', C));
 end;
 
-procedure TDialogTests.TestColourDialog;
+procedure TDialogTests.TestColorDialog;
 var
   D: TTestDriver;
   Ok: Boolean;
   Got: TColor;
-  Dlg: TColourDialog;
+  Dlg: TColorDialog;
 begin
   D := NewDriver();
   Ok := False;
-  Dlg := ShowColourDialog(FWin, TColor.Create(0, 128, 0, 255), procedure (AOk: Boolean; const AColour: TColor)
+  Dlg := ShowColorDialog(FWin, TColor.Create(0, 128, 0, 255), procedure (AOk: Boolean; const AColor: TColor)
     begin
       Ok := AOk;
-      Got := AColour;
+      Got := AColor;
     end);
   D.RunFrames(1);
   AssertEquals('#008000', Dlg.HexEdit.Text);
@@ -883,7 +883,7 @@ begin
   AssertEquals('hex follows the picker', '#F20000', Dlg.HexEdit.Text);
   D.Click(srButton, 'OK');
   AssertTrue(Ok);
-  AssertEquals('#F20000', ColourToHex(Got));
+  AssertEquals('#F20000', ColorToHex(Got));
 end;
 
 procedure TDialogTests.TestFontDialog;
@@ -912,16 +912,16 @@ begin
   AssertEquals(Float64(15), Float64(Got.Size), 0);
 end;
 
-procedure TDialogTests.TestGoldenColourDialog;
+procedure TDialogTests.TestGoldenColorDialog;
 var
   D: TTestDriver;
   Msg: string;
   Ok: Boolean;
 begin
   D := NewDriver();
-  ShowColourDialog(FWin, TColor.FromHex('#3366cc'), nil);
+  ShowColorDialog(FWin, TColor.FromHex('#3366cc'), nil);
   D.RunFrames(1);
-  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'colour-dialog', Msg);
+  Ok := D.MatchesGolden(ModuleTestResource('golden'), 'color-dialog', Msg);
   AssertTrue(Msg, Ok);
 end;
 

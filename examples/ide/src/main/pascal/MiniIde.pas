@@ -23,7 +23,7 @@ program MiniIde;
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.bytes, bui.core.signals,
+  bui.core.geometry, bui.core.color, bui.core.bytes, bui.core.signals,
   bui.graphics.png,
   bui.text.font, bui.text.layout,
   bui.platform, bui.platform.events, bui.platform.headless,
@@ -52,7 +52,7 @@ type
     FModified: TList<Boolean>;
     FNewCount: Int;
     CmdNew, CmdOpen, CmdSave, CmdSaveAs, CmdClose, CmdQuit, CmdUndo, CmdRedo, CmdFind, CmdRun,
-      CmdDark, CmdAbout, CmdFont, CmdColour: TCommand;
+      CmdDark, CmdAbout, CmdFont, CmdColor: TCommand;
     procedure BuildTree(AItem: TTreeItem; const ADir: string; ADepth: Int);
     procedure TreeActivated(ARow: Int);
     procedure TabChanged(AIndex: Int);
@@ -75,7 +75,7 @@ type
     procedure DoDark();
     procedure DoAbout();
     procedure DoFont();
-    procedure DoColour();
+    procedure DoColor();
     procedure SaveTo(AIndex: Int; const APath: string);
     function Cmd(const AText: string; const AShortcut: TShortcut; AHandler: TNotifyMethod): TCommand;
   public
@@ -128,7 +128,7 @@ begin
   CmdDark := Cmd('&Dark Theme', TShortcut.None(), @DoDark);
   CmdAbout := Cmd('&About Mini IDE', TShortcut.None(), @DoAbout);
   CmdFont := Cmd('Editor &Font…', TShortcut.None(), @DoFont);
-  CmdColour := Cmd('Accent &Colour…', TShortcut.None(), @DoColour);
+  CmdColor := Cmd('Accent &Colour…', TShortcut.None(), @DoColor);
   CmdDark.Checked := CurrentTheme().Dark;
 
   Col := TVBox.Create(nil);
@@ -150,7 +150,7 @@ begin
   M := Bar.AddMenu('&View');
   M.AddCommand(CmdDark);
   M.AddSubMenu('Appearance').AddCommand(CmdFont);
-  M.Item(M.Count() - 1).SubMenu.AddCommand(CmdColour);
+  M.Item(M.Count() - 1).SubMenu.AddCommand(CmdColor);
   M := Bar.AddMenu('&Run');
   M.AddCommand(CmdRun);
   M := Bar.AddMenu('&Help');
@@ -558,13 +558,13 @@ begin
     end);
 end;
 
-procedure TIdeWindow.DoColour();
+procedure TIdeWindow.DoColor();
 begin
-  ShowColourDialog(Self, CurrentTheme().Color(crAccent), procedure [Weak Self] (AOk: Boolean; const AColour: TColor)
+  ShowColorDialog(Self, CurrentTheme().Color(crAccent), procedure [Weak Self] (AOk: Boolean; const AColor: TColor)
     begin
       if (Self <> nil) and AOk then
       begin
-        CurrentTheme().SetColor(crAccent, AColour, AColour);
+        CurrentTheme().SetColor(crAccent, AColor, AColor);
         Self.InvalidateAll();
       end;
     end);

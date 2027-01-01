@@ -14,7 +14,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour,
+  bui.core.geometry, bui.core.color,
   bui.core.pixels, bui.graphics.golden, bui.graphics.hvif, bui.graphics.hvif.writer,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.command, bui.toolkit.widget, bui.toolkit.layouts,

@@ -15,7 +15,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.signals,
+  bui.core.geometry, bui.core.color, bui.core.signals,
   bui.graphics.paint, bui.graphics.stroke, bui.graphics.path, bui.graphics.canvas, bui.graphics.hvif,
   bui.text.layout,
   bui.platform, bui.platform.events,
@@ -36,7 +36,7 @@ type
     procedure SetIcon(AValue: THvifIcon);
     procedure DrawIcon(ACanvas: ICanvas; const ABox: TRectF);
     procedure SetDropDown(AValue: Boolean);
-    procedure PaintDropDownArrow(ACanvas: ICanvas; ACentreX, ACentreY: Float32);
+    procedure PaintDropDownArrow(ACanvas: ICanvas; ACenterX, ACenterY: Float32);
     procedure SetIconOnly(AValue: Boolean);
     procedure SetChecked(AValue: Boolean);
   protected
@@ -339,14 +339,14 @@ begin
     end);
 end;
 
-procedure TToolButton.PaintDropDownArrow(ACanvas: ICanvas; ACentreX, ACentreY: Float32);
+procedure TToolButton.PaintDropDownArrow(ACanvas: ICanvas; ACenterX, ACenterY: Float32);
 var
   P: TPath;
 begin
   P := TPath.Create();
-  P.MoveTo(ACentreX - 4, ACentreY - 2);
-  P.LineTo(ACentreX, ACentreY + 2);
-  P.LineTo(ACentreX + 4, ACentreY - 2);
+  P.MoveTo(ACenterX - 4, ACenterY - 2);
+  P.LineTo(ACenterX, ACenterY + 2);
+  P.LineTo(ACenterX + 4, ACenterY - 2);
   ACanvas.StrokePath(P, PaintSolid(Theme().Color(crText)), StrokeStyle(1.5));
 end;
 

@@ -18,7 +18,7 @@ unit bui.graphics.image;
 interface
 
 uses
-  bui.core.geometry, bui.core.colour, bui.core.pixels;
+  bui.core.geometry, bui.core.color, bui.core.pixels;
 
 type
   TImage = class

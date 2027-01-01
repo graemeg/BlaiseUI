@@ -137,7 +137,7 @@ begin
           Count := Count + 1;
         if I mod 500 = 0 then
         begin
-          if ACtx.Cancelled() then
+          if ACtx.Canceled() then
             Break;
           ACtx.Report('Counting primes', I, Limit);
         end;

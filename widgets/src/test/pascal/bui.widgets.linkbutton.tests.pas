@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.testing,
   bui.widgets.basic, bui.widgets.linkbutton;
@@ -31,7 +31,7 @@ type
     procedure TestTheKeyboardPressesIt;
     procedure TestADisabledOneIsNotPressed;
     procedure TestItIsAsWideAsItsText;
-    procedure TestItIsDrawnInTheLinkColour;
+    procedure TestItIsDrawnInTheLinkColor;
   end;
 
 implementation
@@ -100,7 +100,7 @@ begin
   AssertTrue('wider than nothing', FLink.Bounds.Width > 80);
 end;
 
-procedure TLinkButtonTests.TestItIsDrawnInTheLinkColour();
+procedure TLinkButtonTests.TestItIsDrawnInTheLinkColor();
 var
   D: TTestDriver;
   Shot: TPixelBuffer;

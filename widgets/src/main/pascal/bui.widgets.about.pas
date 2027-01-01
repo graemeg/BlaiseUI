@@ -46,7 +46,7 @@ type
     Description: string;
     Copyright: string;
     { One line, such as 'Licensed under the Apache-2.0 licence.' }
-    Licence: string;
+    License: string;
     { Addresses for the Website and Report an Issue links. }
     Website: string;
     IssueUrl: string;
@@ -126,7 +126,7 @@ begin
   Result.Icon := nil;
   Result.Description := '';
   Result.Copyright := '';
-  Result.Licence := '';
+  Result.License := '';
   Result.Website := '';
   Result.IssueUrl := '';
   SetLength(Result.Credits, 0);
@@ -195,9 +195,9 @@ begin
     Line := TLabel.Create(Content(), AInfo.Copyright);
     Gap(Line);
   end;
-  if AInfo.Licence <> '' then
+  if AInfo.License <> '' then
   begin
-    Line := TLabel.Create(Content(), AInfo.Licence);
+    Line := TLabel.Create(Content(), AInfo.License);
     Line.WrapWidth := DescriptionWidth;
     if AInfo.Copyright = '' then
       Gap(Line);

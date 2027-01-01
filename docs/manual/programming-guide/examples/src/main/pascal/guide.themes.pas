@@ -15,7 +15,7 @@ interface
 
 uses
   SysUtils,
-  bui.core.geometry, bui.core.colour,
+  bui.core.geometry, bui.core.color,
   bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas,
   bui.platform,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.toolkit.widget,

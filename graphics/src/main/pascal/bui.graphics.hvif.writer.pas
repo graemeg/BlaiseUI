@@ -20,7 +20,7 @@ unit bui.graphics.hvif.writer;
 interface
 
 uses
-  Generics.Collections, bui.core.geometry, bui.core.colour, bui.core.bytes, bui.graphics.hvif;
+  Generics.Collections, bui.core.geometry, bui.core.color, bui.core.bytes, bui.graphics.hvif;
 
 type
   THvifWriter = class

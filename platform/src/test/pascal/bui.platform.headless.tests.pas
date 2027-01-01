@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.platform, bui.platform.events, bui.platform.headless;
 
 type
@@ -268,8 +268,8 @@ begin
   AssertEquals(40, Round(W.Position().X));
   AssertEquals(30, Round(W.Position().Y));
   AssertTrue(W.State() = wsNormal);
-  W.SetState(wsMaximised);
-  AssertTrue(W.State() = wsMaximised);
+  W.SetState(wsMaximized);
+  AssertTrue(W.State() = wsMaximized);
 end;
 
 initialization

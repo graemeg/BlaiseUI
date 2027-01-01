@@ -18,7 +18,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.bytes,
+  bui.core.geometry, bui.core.color, bui.core.pixels, bui.core.bytes,
   bui.platform, bui.platform.events, bui.platform.posix, bui.platform.dbus, bui.platform.loop,
   bui.platform.ibus, bui.platform.ibus.testing,
   bui.platform.x11.wire, bui.platform.x11.selection, bui.platform.x11;

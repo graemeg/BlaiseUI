@@ -18,7 +18,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.bytes, bui.core.colour, bui.core.pixels,
+  bui.core.bytes, bui.core.color, bui.core.pixels,
   bui.graphics.image, bui.graphics.jpeg;
 
 type
@@ -26,8 +26,8 @@ type
   published
     procedure TestItLooksLikeAJpegByItsFirstBytes;
     procedure TestBaselineWithoutSubsamplingMatchesLibjpeg;
-    procedure TestBaselineWithSubsampledColourIsCloseToLibjpeg;
-    procedure TestGreyMatchesLibjpeg;
+    procedure TestBaselineWithSubsampledColorIsCloseToLibjpeg;
+    procedure TestGrayMatchesLibjpeg;
     procedure TestProgressiveIsTheSameAsBaseline;
     procedure TestProgressiveSubsampledIsTheSameAsBaseline;
     procedure TestRestartMarkersChangeNothing;
@@ -484,7 +484,7 @@ begin
   AssertTrue('mean error in tenths ' + IntToStr(Error), Error < 6);
 end;
 
-procedure TJpegTests.TestBaselineWithSubsampledColourIsCloseToLibjpeg();
+procedure TJpegTests.TestBaselineWithSubsampledColorIsCloseToLibjpeg();
 var
   Image: TImage;
   Error: Int;
@@ -496,7 +496,7 @@ begin
   AssertTrue('mean error in tenths ' + IntToStr(Error), Error < 60);
 end;
 
-procedure TJpegTests.TestGreyMatchesLibjpeg();
+procedure TJpegTests.TestGrayMatchesLibjpeg();
 var
   Image: TImage;
   Error: Int;

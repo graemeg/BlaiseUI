@@ -18,14 +18,14 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.signals,
+  bui.core.geometry, bui.core.color, bui.core.signals,
   bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas,
   bui.text.layout, bui.text.paragraph,
   bui.platform.events,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command, bui.toolkit.widget;
 
 type
-  THorizontalTextAlign = (htLeft, htCentre, htRight);
+  THorizontalTextAlign = (htLeft, htCenter, htRight);
 
   TLabel = class(TWidget)
   private
@@ -135,7 +135,7 @@ begin
   FText := AText;
   FTextStyle := tsBody;
   FColorRole := crText;
-  Layout.VAlign := alCentre;
+  Layout.VAlign := alCenter;
 end;
 
 procedure TLabel.SetText(const AValue: string);
@@ -263,7 +263,7 @@ begin
   for L in Lines() do
   begin
     case FAlign of
-      htCentre: X := (Bounds.Width - L.Width()) / 2;
+      htCenter: X := (Bounds.Width - L.Width()) / 2;
       htRight: X := Bounds.Width - L.Width();
     else
       X := 0;

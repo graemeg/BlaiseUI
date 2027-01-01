@@ -11,7 +11,7 @@
   to premultiplied form internally.  All conversions use integer or plain
   IEEE arithmetic so that results are the same on every platform. }
 
-unit bui.core.colour;
+unit bui.core.color;
 
 interface
 

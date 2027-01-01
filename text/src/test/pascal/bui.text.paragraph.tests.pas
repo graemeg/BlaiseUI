@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.bidi,
+  bui.core.geometry, bui.core.color, bui.core.pixels, bui.core.bidi,
   bui.graphics.paint, bui.graphics.canvas, bui.graphics.golden,
   bui.text.font, bui.text.layout, bui.text.defaultfonts, bui.text.paragraph;
 
@@ -166,7 +166,7 @@ var
   W: Float32;
 begin
   L := TParagraphLayout.Create(Font(), 'abc', 200, taLeft);
-  C := TParagraphLayout.Create(Font(), 'abc', 200, taCentre);
+  C := TParagraphLayout.Create(Font(), 'abc', 200, taCenter);
   R := TParagraphLayout.Create(Font(), 'abc', 200, taRight);
   W := L.Line(0).Width;
   AssertTrue('left', Abs(L.Line(0).Left) < 0.01);
@@ -253,7 +253,7 @@ begin
   C := TSoftwareCanvas.Create(B);
   P := TParagraphLayout.Create(Font(),
     'Paragraphs wrap at word boundaries and keep their alignment.' + #10 + 'Centred.',
-    200, taCentre);
+    200, taCenter);
   R := P.SelectionRects(11, 26);
   for I := 0 to Length(R) - 1 do
     C.FillRect(R[I].Offset(10, 10), PaintSolid(TColor.FromHex('#b4d5fe')));

@@ -15,7 +15,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.hvif, bui.graphics.hvif.writer,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.testing,
@@ -44,7 +44,7 @@ type
     procedure TestItemsDoNotMoveUnlessReorderable;
     procedure TestADroppedPathIsOfferedWithItsPlace;
     procedure TestARightClickDoesNotChooseTheItem;
-    procedure TestUntintedIconsKeepTheirColours;
+    procedure TestUntintedIconsKeepTheirColors;
     procedure TestNothingNeedBeChosen;
   end;
 
@@ -64,7 +64,7 @@ begin
   Result.TimestampNs := 0;
 end;
 
-function SquareIcon(const AColour: string): THvifIcon;
+function SquareIcon(const AColor: string): THvifIcon;
 var
   W: THvifWriter;
   P: THvifPath;
@@ -85,7 +85,7 @@ begin
   W := THvifWriter.Create();
   SetLength(Paths, 1);
   Paths[0] := W.AddPath(P);
-  W.AddFillShape(W.AddSolidStyle(TColor.FromHex(AColour)), Paths);
+  W.AddFillShape(W.AddSolidStyle(TColor.FromHex(AColor)), Paths);
   Result := THvifIcon.Parse(W.ToBytes());
 end;
 
@@ -375,7 +375,7 @@ begin
   AssertEquals('', FChanged);
 end;
 
-procedure TSideBarTests.TestUntintedIconsKeepTheirColours;
+procedure TSideBarTests.TestUntintedIconsKeepTheirColors;
 var
   D: TTestDriver;
   B: TRectF;

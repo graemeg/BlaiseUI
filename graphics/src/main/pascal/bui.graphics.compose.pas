@@ -18,7 +18,7 @@ unit bui.graphics.compose;
 interface
 
 uses
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.raster, bui.graphics.paint, bui.graphics.image;
 
 type

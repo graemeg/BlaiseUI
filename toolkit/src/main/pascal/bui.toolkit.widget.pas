@@ -32,7 +32,7 @@ interface
 
 uses
   SysUtils, Classes, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.pixels, bui.core.signals,
+  bui.core.geometry, bui.core.color, bui.core.pixels, bui.core.signals,
   bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas, bui.graphics.displaylist,
   bui.graphics.gpu.frame, bui.graphics.gpu.canvas,
   bui.platform, bui.platform.events, runtime.thread,
@@ -185,7 +185,7 @@ type
     property Flags: TWidgetFlags read FFlags;
   end;
 
-  TPopupPlacement = (plBelow, plAbove, plRight, plCentre, plAt);
+  TPopupPlacement = (plBelow, plAbove, plRight, plCenter, plAt);
 
   { A widget shown above a window's content: menus, drop-down lists,
     tooltips and dialogs (D28: popups are drawn inside the window).  A
@@ -887,13 +887,13 @@ begin
   W := L.CapWidth(W);
   H := L.CapHeight(H);
   case L.HAlign of
-    alCentre: X := Inner.Left + (Inner.Width - W) / 2;
+    alCenter: X := Inner.Left + (Inner.Width - W) / 2;
     alEnd: X := Inner.Left + Inner.Width - W;
   else
     X := Inner.Left;
   end;
   case L.VAlign of
-    alCentre: Y := Inner.Top + (Inner.Height - H) / 2;
+    alCenter: Y := Inner.Top + (Inner.Height - H) / 2;
     alEnd: Y := Inner.Top + Inner.Height - H;
   else
     Y := Inner.Top;
@@ -2304,7 +2304,7 @@ begin
         if (X + W > FSize.Width) and (A.Left - W >= 0) then
           X := A.Left - W;
       end;
-    plCentre:
+    plCenter:
       begin
         X := (FSize.Width - W) / 2;
         Y := (FSize.Height - H) / 2;

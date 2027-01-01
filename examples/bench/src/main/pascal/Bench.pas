@@ -21,7 +21,7 @@ uses
   bui.core.geometry, bui.core.bytes,
   bui.platform, bui.platform.headless, bui.platform.loop,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.testing,
-  bui.core.pixels, bui.core.colour,
+  bui.core.pixels, bui.core.color,
   bui.widgets.basic, bui.widgets.containers, bui.widgets.views, bui.widgets.codeedit,
   bui.widgets.media;
 

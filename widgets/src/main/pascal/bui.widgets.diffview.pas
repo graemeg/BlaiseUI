@@ -24,7 +24,7 @@ interface
 
 uses
   SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.signals,
+  bui.core.geometry, bui.core.color, bui.core.signals,
   bui.graphics.paint, bui.graphics.stroke, bui.graphics.path, bui.graphics.canvas,
   bui.text.layout,
   bui.platform, bui.platform.events,
@@ -118,10 +118,10 @@ type
 function DiffBlock(ALeftLine, ALeftCount, ARightLine, ARightCount: Int): TDiffBlock;
 { A block's line background, or (AWord) the background of its changed
   words, in the light or dark theme. }
-function DiffColour(AKind: TDiffBlockKind; AWord, ADark: Boolean): TColor;
+function DiffColor(AKind: TDiffBlockKind; AWord, ADark: Boolean): TColor;
 { The edges of a block in the band, and the line marking where an
   insertion or deletion is on the side without its lines. }
-function DiffEdgeColour(AKind: TDiffBlockKind; ADark: Boolean): TColor;
+function DiffEdgeColor(AKind: TDiffBlockKind; ADark: Boolean): TColor;
 
 implementation
 
@@ -137,7 +137,7 @@ begin
   Result.RightCount := ARightCount;
 end;
 
-function DiffColour(AKind: TDiffBlockKind; AWord, ADark: Boolean): TColor;
+function DiffColor(AKind: TDiffBlockKind; AWord, ADark: Boolean): TColor;
 begin
   case AKind of
     dbChanged:
@@ -161,7 +161,7 @@ begin
   end;
 end;
 
-function DiffEdgeColour(AKind: TDiffBlockKind; ADark: Boolean): TColor;
+function DiffEdgeColor(AKind: TDiffBlockKind; ADark: Boolean): TColor;
 begin
   case AKind of
     dbChanged:
@@ -359,7 +359,7 @@ begin
   SetLength(RD, 0);
   for I := 0 to Length(FBlocks) - 1 do
   begin
-    Back := DiffColour(BlockKind(I), False, Dark);
+    Back := DiffColor(BlockKind(I), False, Dark);
     for K := 0 to FBlocks[I].LeftCount - 1 do
     begin
       N := Length(LD);
@@ -382,11 +382,11 @@ end;
 
 procedure TDiffView.SetWordChanges(const ALeft, ARight: TCodeMarks);
 
-  function Colour(ALine: Int; AFromLeft: Boolean): TColor;
+  function Color(ALine: Int; AFromLeft: Boolean): TColor;
   var
     I, First, Count: Int;
   begin
-    Result := DiffColour(dbChanged, True, Theme().Dark);
+    Result := DiffColor(dbChanged, True, Theme().Dark);
     for I := 0 to Length(FBlocks) - 1 do
     begin
       if AFromLeft then
@@ -400,7 +400,7 @@ procedure TDiffView.SetWordChanges(const ALeft, ARight: TCodeMarks);
         Count := FBlocks[I].RightCount;
       end;
       if (ALine >= First) and (ALine < First + Count) then
-        Exit(DiffColour(BlockKind(I), True, Theme().Dark));
+        Exit(DiffColor(BlockKind(I), True, Theme().Dark));
     end;
   end;
 
@@ -410,10 +410,10 @@ var
 begin
   SetLength(LH, Length(ALeft));
   for I := 0 to Length(ALeft) - 1 do
-    LH[I] := CodeHighlight(ALeft[I].Line, ALeft[I].Col, ALeft[I].Length, Colour(ALeft[I].Line, True));
+    LH[I] := CodeHighlight(ALeft[I].Line, ALeft[I].Col, ALeft[I].Length, Color(ALeft[I].Line, True));
   SetLength(RH, Length(ARight));
   for I := 0 to Length(ARight) - 1 do
-    RH[I] := CodeHighlight(ARight[I].Line, ARight[I].Col, ARight[I].Length, Colour(ARight[I].Line, False));
+    RH[I] := CodeHighlight(ARight[I].Line, ARight[I].Col, ARight[I].Length, Color(ARight[I].Line, False));
   FLeft.SetHighlights(LH);
   FRight.SetHighlights(RH);
 end;
@@ -550,13 +550,13 @@ begin
     P.LineTo(X1, RB);
     P.CubicTo(Mid, RB, Mid, LB, X0, LB);
     P.Close();
-    ACanvas.FillPath(P, PaintSolid(DiffColour(Kind, False, T.Dark)), frNonZero);
+    ACanvas.FillPath(P, PaintSolid(DiffColor(Kind, False, T.Dark)), frNonZero);
     P := TPath.Create();
     P.MoveTo(X0, LT + 0.5);
     P.CubicTo(Mid, LT + 0.5, Mid, RT + 0.5, X1, RT + 0.5);
     P.MoveTo(X0, LB - 0.5);
     P.CubicTo(Mid, LB - 0.5, Mid, RB - 0.5, X1, RB - 0.5);
-    ACanvas.StrokePath(P, PaintSolid(DiffEdgeColour(Kind, T.Dark)), StrokeStyle(1));
+    ACanvas.StrokePath(P, PaintSolid(DiffEdgeColor(Kind, T.Dark)), StrokeStyle(1));
   end;
   if FIncludeBoxes then
     for I := 0 to Length(FBlocks) - 1 do
@@ -589,9 +589,9 @@ begin
   Dark := Theme().Dark;
   for I := 0 to Length(FBlocks) - 1 do
     if FBlocks[I].LeftCount = 0 then
-      Rule(FLeft, FBlocks[I].LeftLine, DiffEdgeColour(dbInserted, Dark))
+      Rule(FLeft, FBlocks[I].LeftLine, DiffEdgeColor(dbInserted, Dark))
     else if FBlocks[I].RightCount = 0 then
-      Rule(FRight, FBlocks[I].RightLine, DiffEdgeColour(dbDeleted, Dark));
+      Rule(FRight, FBlocks[I].RightLine, DiffEdgeColor(dbDeleted, Dark));
 end;
 
 function TDiffView.ActiveSide(): TCodeEditor;
@@ -620,7 +620,7 @@ begin
     if BlockStart(I, Ed = FLeft) > Ed.Caret.Line then
     begin
       Ed.SetCaret(BlockStart(I, Ed = FLeft), 0);
-      Ed.CentreCaret();
+      Ed.CenterCaret();
       Exit(True);
     end;
   Result := False;
@@ -636,7 +636,7 @@ begin
     if BlockStart(I, Ed = FLeft) < Ed.Caret.Line then
     begin
       Ed.SetCaret(BlockStart(I, Ed = FLeft), 0);
-      Ed.CentreCaret();
+      Ed.CenterCaret();
       Exit(True);
     end;
   Result := False;

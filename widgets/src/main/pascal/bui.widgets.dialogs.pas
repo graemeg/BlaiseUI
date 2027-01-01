@@ -21,7 +21,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.signals, bui.core.paths,
+  bui.core.geometry, bui.core.color, bui.core.signals, bui.core.paths,
   bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas,
   bui.text.font, bui.text.layout, bui.text.defaultfonts,
   bui.platform, bui.platform.events,
@@ -40,7 +40,7 @@ type
   TDialogResultProc = reference to procedure(AResult: TDialogResult);
   TInputDoneProc = reference to procedure(AOk: Boolean; const AText: string);
   TFileDoneProc = reference to procedure(AOk: Boolean; const APath: string);
-  TColourDoneProc = reference to procedure(AOk: Boolean; const AColour: TColor);
+  TColorDoneProc = reference to procedure(AOk: Boolean; const AColor: TColor);
   TFontDoneProc = reference to procedure(AOk: Boolean; AFont: TFont);
 
   TDialog = class(TPopup)
@@ -282,12 +282,12 @@ type
     procedure ReleaseHandlers(); override;
     Changed: TNotifySignal;
     constructor Create(AParent: TWidget);
-    function Colour(): TColor;
-    procedure SetColour(const C: TColor);
+    function Color(): TColor;
+    procedure SetColor(const C: TColor);
     property Hue: Float64 read FH;
   end;
 
-  TColourDialog = class(TDialog)
+  TColorDialog = class(TDialog)
   private
     FPicker: THsvPicker;
     FHex: TEdit;
@@ -296,7 +296,7 @@ type
     procedure HexChanged(AText: string);
   public
     constructor Create(const ATitle: string; const AInitial: TColor);
-    function Colour(): TColor;
+    function Color(): TColor;
     property Picker: THsvPicker read FPicker;
     property HexEdit: TEdit read FHex;
   end;
@@ -339,15 +339,15 @@ function FormatFileSize(ABytes: Int64): string;
 { A time (milliseconds since the Unix epoch) as 'dd/mm/yyyy hh:nn', AOffset
   seconds east of UTC. }
 function FormatFileTime(AMillis: Int64; AOffsetSeconds: Int): string;
-function ShowColourDialog(AWindow: TWindow; const AInitial: TColor; AOnDone: TColourDoneProc): TColourDialog;
+function ShowColorDialog(AWindow: TWindow; const AInitial: TColor; AOnDone: TColorDoneProc): TColorDialog;
 function ShowFontDialog(AWindow: TWindow; AOnDone: TFontDoneProc): TFontDialog;
 
 { HSV (hue in degrees, saturation and value 0..1) to an opaque colour and
   back; deterministic arithmetic only. }
-function HsvToColour(AHue, ASat, AVal: Float64): TColor;
-procedure ColourToHsv(const C: TColor; out AHue, ASat, AVal: Float64);
-function ColourToHex(const C: TColor): string;
-function TryHexToColour(const S: string; out C: TColor): Boolean;
+function HsvToColor(AHue, ASat, AVal: Float64): TColor;
+procedure ColorToHsv(const C: TColor; out AHue, ASat, AVal: Float64);
+function ColorToHex(const C: TColor): string;
+function TryHexToColor(const S: string; out C: TColor): Boolean;
 
 implementation
 
@@ -476,7 +476,7 @@ begin
   { A window that has gone (a panel keeps its host weakly) shows nothing. }
   if AWindow = nil then
     Exit;
-  AWindow.ShowPopup(Self, RectF(0, 0, 0, 0), plCentre);
+  AWindow.ShowPopup(Self, RectF(0, 0, 0, 0), plCenter);
   F := InitialFocus();
   if F <> nil then
     AWindow.FocusWidget(F, False);
@@ -856,7 +856,7 @@ function FieldLabel(AParent: TWidget; const AText: string): TLabel;
 begin
   Result := TLabel.Create(AParent, AText);
   Result.Layout.MinSize := SizeF(96, 0);
-  Result.Layout.VAlign := alCentre;
+  Result.Layout.VAlign := alCenter;
 end;
 
 constructor TFileDialog.Create(const ATitle: string; AMode: TFileDialogMode; const ADirectory: string;
@@ -1052,7 +1052,7 @@ begin
   Result.Icon := AIcon;
   Result.IconOnly := True;
   Result.TintIcon := True;
-  Result.Layout.VAlign := alCentre;
+  Result.Layout.VAlign := alCenter;
   Result.Clicked.Connect(AAction);
 end;
 
@@ -1827,7 +1827,7 @@ end;
   Colour
   ------------------------------------------------------------------------ }
 
-function HsvToColour(AHue, ASat, AVal: Float64): TColor;
+function HsvToColor(AHue, ASat, AVal: Float64): TColor;
 var
   C, X, M, R, G, B, HP: Float64;
   Sector: Int;
@@ -1853,7 +1853,7 @@ begin
     UInt8(Round((B + M) * 255)), 255);
 end;
 
-procedure ColourToHsv(const C: TColor; out AHue, ASat, AVal: Float64);
+procedure ColorToHsv(const C: TColor; out AHue, ASat, AVal: Float64);
 var
   R, G, B, Mx, Mn, D: Float64;
 begin
@@ -1884,7 +1884,7 @@ end;
 const
   HexDigits = '0123456789ABCDEF';
 
-function ColourToHex(const C: TColor): string;
+function ColorToHex(const C: TColor): string;
   function Byte2(V: UInt8): string;
   begin
     Result := Copy(HexDigits, V shr 4, 1) + Copy(HexDigits, V and 15, 1);
@@ -1893,7 +1893,7 @@ begin
   Result := '#' + Byte2(C.R) + Byte2(C.G) + Byte2(C.B);
 end;
 
-function TryHexToColour(const S: string; out C: TColor): Boolean;
+function TryHexToColor(const S: string; out C: TColor): Boolean;
 var
   I, Start: Int;
   V: UInt32;
@@ -1928,14 +1928,14 @@ begin
   Focusable := True;
 end;
 
-function THsvPicker.Colour(): TColor;
+function THsvPicker.Color(): TColor;
 begin
-  Result := HsvToColour(FH, FS, FV);
+  Result := HsvToColor(FH, FS, FV);
 end;
 
-procedure THsvPicker.SetColour(const C: TColor);
+procedure THsvPicker.SetColor(const C: TColor);
 begin
-  ColourToHsv(C, FH, FS, FV);
+  ColorToHsv(C, FH, FS, FV);
   Invalidate();
 end;
 
@@ -1973,13 +1973,13 @@ begin
     while Y < Sq.Height do
     begin
       ACanvas.FillRect(RectF(Sq.Left + I * W, Sq.Top + Y, W + 0.5, 4.5),
-        PaintSolid(HsvToColour(FH, (I + 0.5) / Steps, 1 - (Y + 2) / Sq.Height)));
+        PaintSolid(HsvToColor(FH, (I + 0.5) / Steps, 1 - (Y + 2) / Sq.Height)));
       Y := Y + 4;
     end;
   end;
   W := Hu.Width / 90;
   for I := 0 to 89 do
-    ACanvas.FillRect(RectF(Hu.Left + I * W, Hu.Top, W + 0.5, Hu.Height), PaintSolid(HsvToColour(I * 4, 1, 1)));
+    ACanvas.FillRect(RectF(Hu.Left + I * W, Hu.Top, W + 0.5, Hu.Height), PaintSolid(HsvToColor(I * 4, 1, 1)));
   { Markers. }
   X := Sq.Left + Float32(FS) * Sq.Width;
   Y := Sq.Top + Float32(1 - FV) * Sq.Height;
@@ -2059,64 +2059,64 @@ procedure THsvPicker.Describe(ANode: TSemanticNode);
 begin
   ANode.Role := srSlider;
   ANode.Name := 'Colour';
-  ANode.Value := ColourToHex(Colour());
+  ANode.Value := ColorToHex(Color());
 end;
 
-constructor TColourDialog.Create(const ATitle: string; const AInitial: TColor);
+constructor TColorDialog.Create(const ATitle: string; const AInitial: TColor);
 begin
   inherited Create(ATitle);
   FPicker := THsvPicker.Create(Content());
-  FHex := TEdit.Create(Content(), ColourToHex(AInitial));
+  FHex := TEdit.Create(Content(), ColorToHex(AInitial));
   FHex.AccessibleName := 'Hex';
-  FPicker.SetColour(AInitial);
+  FPicker.SetColor(AInitial);
   FPicker.Changed.ConnectMethod(Self, @PickerChanged);
   FHex.TextChanged.ConnectMethod(Self, @HexChanged);
   AddButton('Cancel', drCancel);
   AddButton('OK', drOK, True);
 end;
 
-procedure TColourDialog.PickerChanged();
+procedure TColorDialog.PickerChanged();
 begin
   if FUpdating then
     Exit;
   FUpdating := True;
-  FHex.Text := ColourToHex(FPicker.Colour());
+  FHex.Text := ColorToHex(FPicker.Color());
   FUpdating := False;
 end;
 
-procedure TColourDialog.HexChanged(AText: string);
+procedure TColorDialog.HexChanged(AText: string);
 var
   C: TColor;
 begin
   if FUpdating then
     Exit;
-  if TryHexToColour(AText, C) then
+  if TryHexToColor(AText, C) then
   begin
     FUpdating := True;
-    FPicker.SetColour(C);
+    FPicker.SetColor(C);
     FUpdating := False;
   end;
 end;
 
-function TColourDialog.Colour(): TColor;
+function TColorDialog.Color(): TColor;
 var
   C: TColor;
 begin
-  if TryHexToColour(FHex.Text, C) then
+  if TryHexToColor(FHex.Text, C) then
     Result := C
   else
-    Result := FPicker.Colour();
+    Result := FPicker.Color();
 end;
 
-function ShowColourDialog(AWindow: TWindow; const AInitial: TColor; AOnDone: TColourDoneProc): TColourDialog;
+function ShowColorDialog(AWindow: TWindow; const AInitial: TColor; AOnDone: TColorDoneProc): TColorDialog;
 var
-  D: TColourDialog;
+  D: TColorDialog;
 begin
-  D := TColourDialog.Create('Choose a colour', AInitial);
+  D := TColorDialog.Create('Choose a colour', AInitial);
   D.OnResult := procedure (AResult: TDialogResult)
     begin
       if Assigned(AOnDone) then
-        AOnDone(AResult = drOK, D.Colour());
+        AOnDone(AResult = drOK, D.Color());
     end;
   D.ShowIn(AWindow);
   Result := D;

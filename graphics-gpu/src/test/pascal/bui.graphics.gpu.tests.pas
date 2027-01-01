@@ -15,7 +15,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.path, bui.graphics.paint, bui.graphics.image, bui.graphics.canvas, bui.graphics.stroke,
   bui.graphics.displaylist, bui.graphics.golden, bui.graphics.scenes,
   bui.graphics.gpu.frame, bui.graphics.gpu.canvas, bui.graphics.gpu.reference;
@@ -46,12 +46,12 @@ type
     procedure TestLargeStrokeRectNeedsNoMask;
     { and matches the rasteriser, at whole and fractional positions, widths
       and scales }
-    procedure TestStrokeRectMatchesRasteriser;
+    procedure TestStrokeRectMatchesRasterizer;
     { A corner radius of a few pixels (a slider groove's rounded ends,
       drawn twice over each other) stays within the edge tolerance of the
       rasteriser: a single distance sample overestimated such a corner's
       coverage by a fifth. }
-    procedure TestSmallRadiusCornersMatchRasteriser;
+    procedure TestSmallRadiusCornersMatchRasterizer;
     procedure TestShapesScene;
     procedure TestShapesSceneAt125;
     procedure TestShapesSceneAt2;
@@ -249,7 +249,7 @@ begin
   end;
 end;
 
-procedure TGpuCanvasTests.TestSmallRadiusCornersMatchRasteriser;
+procedure TGpuCanvasTests.TestSmallRadiusCornersMatchRasterizer;
 var
   C: TGpuCanvas;
   B, Soft: TPixelBuffer;
@@ -329,7 +329,7 @@ begin
           [AWidth, AScale, X, Y, B.GetColor(X, Y).ToHex(), Soft.GetColor(X, Y).ToHex()]));
 end;
 
-procedure TGpuCanvasTests.TestStrokeRectMatchesRasteriser;
+procedure TGpuCanvasTests.TestStrokeRectMatchesRasterizer;
 const
   Scales: array[0..2] of Float32 = (1, 1.25, 2);
 var

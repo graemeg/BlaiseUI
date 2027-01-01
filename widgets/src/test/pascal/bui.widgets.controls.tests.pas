@@ -14,7 +14,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour,
+  bui.core.geometry, bui.core.color,
   bui.graphics.golden,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.command, bui.toolkit.widget, bui.toolkit.layouts,
@@ -45,7 +45,7 @@ type
     FApp: TApplication;
     FWin: TControlsWindow;
     function NewDriver(): TTestDriver;
-    function CentreOf(W: TWidget): TPointF;
+    function CenterOf(W: TWidget): TPointF;
   published
     procedure TestRadioGroupIsExclusive;
     procedure TestRadioArrowKeysMoveChoice;
@@ -162,7 +162,7 @@ begin
   Result.Show();
 end;
 
-function TControlsTests.CentreOf(W: TWidget): TPointF;
+function TControlsTests.CenterOf(W: TWidget): TPointF;
 begin
   Result := W.WindowBounds().Center();
 end;
@@ -172,7 +172,7 @@ var
   D: TTestDriver;
 begin
   D := NewDriver();
-  D.ClickAt(CentreOf(FWin.Large));
+  D.ClickAt(CenterOf(FWin.Large));
   AssertTrue('large', FWin.Large.Checked);
   AssertTrue('medium cleared', not FWin.Medium.Checked);
   AssertTrue('small cleared', not FWin.Small.Checked);
@@ -261,7 +261,7 @@ var
 begin
   D := NewDriver();
   AssertEquals('Apple', FWin.Fruit.SelectedText());
-  D.ClickAt(CentreOf(FWin.Fruit));
+  D.ClickAt(CenterOf(FWin.Fruit));
   AssertTrue('list open', FWin.Fruit.IsListOpen());
   AssertEquals('one popup', 1, FWin.PopupCount());
   D.PressKey(kcDown, []);
@@ -292,7 +292,7 @@ begin
   D := NewDriver();
   for I := 0 to 3 do
   begin
-    D.ClickAt(CentreOf(FWin.Fruit));
+    D.ClickAt(CenterOf(FWin.Fruit));
     AssertTrue('list open ' + IntToStr(I), FWin.Fruit.IsListOpen());
     D.ClickAt(D.Find(srMenuItem, Picks[I]).Bounds.Center());
     D.RunFrames(1);
@@ -306,12 +306,12 @@ var
   D: TTestDriver;
 begin
   D := NewDriver();
-  D.ClickAt(CentreOf(FWin.Fruit));
+  D.ClickAt(CenterOf(FWin.Fruit));
   AssertEquals(1, FWin.PopupCount());
-  D.ClickAt(CentreOf(FWin.Probe));
+  D.ClickAt(CenterOf(FWin.Probe));
   AssertEquals('closed', 0, FWin.PopupCount());
   AssertEquals('the click did not reach the button', '', FWin.Log);
-  D.ClickAt(CentreOf(FWin.Probe));
+  D.ClickAt(CenterOf(FWin.Probe));
   AssertEquals('next click does', 'probe', FWin.Log);
 end;
 
@@ -463,7 +463,7 @@ var
   D: TTestDriver;
 begin
   D := NewDriver();
-  D.ClickAt(CentreOf(FWin.Fruit));
+  D.ClickAt(CenterOf(FWin.Fruit));
   AssertTrue('list open', FWin.Fruit.IsListOpen());
   AssertEquals('menu-item "Apple" ', FocusedNodeName(D.Semantics()));
   D.PressKey(kcDown, []);
@@ -491,15 +491,15 @@ begin
     begin
       W.Note('ok');
     end);
-  FWin.ShowPopup(P, RectF(0, 0, 0, 0), plCentre);
+  FWin.ShowPopup(P, RectF(0, 0, 0, 0), plCenter);
   D.RunFrames(1);
   AssertTrue('focus moved into the popup', Ok.HasFocus());
-  D.ClickAt(CentreOf(FWin.Probe));
+  D.ClickAt(CenterOf(FWin.Probe));
   AssertEquals('blocked', '', FWin.Log);
   AssertEquals('modal stays open', 1, FWin.PopupCount());
   D.PressKey(kcTab, []);
   AssertTrue('Tab stays inside', Ok.HasFocus());
-  D.ClickAt(CentreOf(Ok));
+  D.ClickAt(CenterOf(Ok));
   AssertEquals('ok', FWin.Log);
   D.PressKey(kcEscape, []);
   AssertEquals('escape closes it', 0, FWin.PopupCount());

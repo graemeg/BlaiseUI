@@ -24,7 +24,7 @@ unit bui.graphics.webp;
 interface
 
 uses
-  SysUtils, bui.core.bytes, bui.core.colour, bui.core.pixels, bui.graphics.image;
+  SysUtils, bui.core.bytes, bui.core.color, bui.core.pixels, bui.graphics.image;
 
 type
   EWebpError = class(Exception)
@@ -358,9 +358,9 @@ begin
   Result := Offset + AReader.Read(Extra) + 1;
 end;
 
-function CacheIndex(AColour: UInt32; ABits: Int): Int;
+function CacheIndex(AColor: UInt32; ABits: Int): Int;
 begin
-  Result := Int(((Int64(AColour) * Int64(506832829)) and Int64(4294967295)) shr (32 - ABits));
+  Result := Int(((Int64(AColor) * Int64(506832829)) and Int64(4294967295)) shr (32 - ABits));
 end;
 
 { An entropy coded image: AWidth x AHeight pixels as ARGB words.  At the top
@@ -490,9 +490,9 @@ begin
     or UInt32((Int64(A and $00FF00FF) + Int64(B and $00FF00FF)) and $00FF00FF);
 end;
 
-function Channel(AColour: UInt32; AShift: Int): Int;
+function Channel(AColor: UInt32; AShift: Int): Int;
 begin
-  Result := Int((AColour shr AShift) and 255);
+  Result := Int((AColor shr AShift) and 255);
 end;
 
 function Average2(A, B: UInt32): UInt32;
@@ -599,12 +599,12 @@ begin
   end;
 end;
 
-function ColourDelta(AFactor, AColour: Int): Int;
+function ColorDelta(AFactor, AColor: Int): Int;
 var
   F, C: Int;
 begin
   F := AFactor;
-  C := AColour;
+  C := AColor;
   if F > 127 then
     F := F - 256;
   if C > 127 then
@@ -618,7 +618,7 @@ begin
 end;
 
 { The cross colour transform, undone in place. }
-procedure UndoCrossColour(var APixels: TWords; AWidth, AHeight, ABits: Int; const ATiles: TWords);
+procedure UndoCrossColor(var APixels: TWords; AWidth, AHeight, ABits: Int; const ATiles: TWords);
 var
   X, Y, BlockWidth, Pos: Int;
   Tile: UInt32;
@@ -636,8 +636,8 @@ begin
       Red := Channel(APixels[Pos], 16);
       Green := Channel(APixels[Pos], 8);
       Blue := Channel(APixels[Pos], 0);
-      Red := (Red + ColourDelta(GreenToRed, Green)) and 255;
-      Blue := (Blue + ColourDelta(GreenToBlue, Green) + ColourDelta(RedToBlue, Red)) and 255;
+      Red := (Red + ColorDelta(GreenToRed, Green)) and 255;
+      Blue := (Blue + ColorDelta(GreenToBlue, Green) + ColorDelta(RedToBlue, Red)) and 255;
       APixels[Pos] := (APixels[Pos] and $FF00FF00) or (UInt32(Red) shl 16) or UInt32(Blue);
     end;
 end;
@@ -656,7 +656,7 @@ begin
 end;
 
 type
-  TTransformKind = (tkPredictor, tkCrossColour, tkSubtractGreen, tkColourIndexing);
+  TTransformKind = (tkPredictor, tkCrossColor, tkSubtractGreen, tkColorIndexing);
 
   TTransform = class
   public
@@ -668,13 +668,13 @@ type
     Width: Int;
   end;
 
-function WidthBitsFor(AColours: Int): Int;
+function WidthBitsFor(AColors: Int): Int;
 begin
-  if AColours <= 2 then
+  if AColors <= 2 then
     Result := 3
-  else if AColours <= 4 then
+  else if AColors <= 4 then
     Result := 2
-  else if AColours <= 16 then
+  else if AColors <= 16 then
     Result := 1
   else
     Result := 0;
@@ -682,7 +682,7 @@ end;
 
 { Colour indexing, undone: the indices (packed several to a pixel, in the
   green channel) become the colours they name. }
-function UndoColourIndexing(const APacked: TWords; AFullWidth, AHeight: Int; ATransform: TTransform): TWords;
+function UndoColorIndexing(const APacked: TWords; AFullWidth, AHeight: Int; ATransform: TTransform): TWords;
 var
   X, Y, PackedWidth, PerPixel, BitsPerIndex, Mask, Index: Int;
   Word_: UInt32;
@@ -724,7 +724,7 @@ end;
 
 function DecodeWebp(const AData: TBytes): TImage;
 var
-  Pos, Size, Start, Width, Height, CurWidth, I, X, Y, Colours, Bits, TileBits, Count: Int;
+  Pos, Size, Start, Width, Height, CurWidth, I, X, Y, Colors, Bits, TileBits, Count: Int;
   Found, HasAlpha: Boolean;
   Reader: TBitReader;
   Transforms: array of TTransform;
@@ -791,7 +791,7 @@ begin
         end;
       1:
         begin
-          T.Kind := tkCrossColour;
+          T.Kind := tkCrossColor;
           T.Bits := Reader.Read(3) + 2;
           T.Data := ReadImage(Reader, DivRoundUp(CurWidth, 1 shl T.Bits), DivRoundUp(Height, 1 shl T.Bits), False);
         end;
@@ -799,13 +799,13 @@ begin
         T.Kind := tkSubtractGreen;
     else
       begin
-        T.Kind := tkColourIndexing;
-        Colours := Reader.Read(8) + 1;
-        T.Data := ReadImage(Reader, Colours, 1, False);
+        T.Kind := tkColorIndexing;
+        Colors := Reader.Read(8) + 1;
+        T.Data := ReadImage(Reader, Colors, 1, False);
         { The table is delta coded. }
-        for I := 1 to Colours - 1 do
+        for I := 1 to Colors - 1 do
           T.Data[I] := AddPixels(T.Data[I], T.Data[I - 1]);
-        T.Bits := WidthBitsFor(Colours);
+        T.Bits := WidthBitsFor(Colors);
         CurWidth := DivRoundUp(CurWidth, 1 shl T.Bits);
       end;
     end;
@@ -821,10 +821,10 @@ begin
     T := Transforms[I];
     case T.Kind of
       tkPredictor: UndoPredictor(Pixels, T.Width, Height, T.Bits, T.Data);
-      tkCrossColour: UndoCrossColour(Pixels, T.Width, Height, T.Bits, T.Data);
+      tkCrossColor: UndoCrossColor(Pixels, T.Width, Height, T.Bits, T.Data);
       tkSubtractGreen: UndoSubtractGreen(Pixels);
     else
-      Pixels := UndoColourIndexing(Pixels, T.Width, Height, T);
+      Pixels := UndoColorIndexing(Pixels, T.Width, Height, T);
     end;
   end;
 

@@ -15,7 +15,7 @@ interface
 
 uses
   blaise.testing, SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.signals, bui.core.pixels, bui.core.colour, bui.graphics.canvas,
+  bui.core.geometry, bui.core.signals, bui.core.pixels, bui.core.color, bui.graphics.canvas,
   bui.graphics.golden,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.theme.highcontrast, bui.toolkit.tasks,
@@ -33,7 +33,7 @@ type
     procedure Relayout(D: TTestDriver);
     procedure AssertNear(const AMessage: string; AExpected, AActual, ATolerance: Float32);
     { The colour on screen at a window point, after the frames have run. }
-    function ColourAt(D: TTestDriver; const APoint: TPointF): TColor;
+    function ColorAt(D: TTestDriver; const APoint: TPointF): TColor;
     { A point on the face of a button, clear of its label. }
     function FaceOf(AButton: TButton): TPointF;
   public
@@ -96,7 +96,7 @@ type
 
   TThemeTests = class(TGuideTestCase)
   published
-    procedure TestStyleClassesPaintTheirOwnColours;
+    procedure TestStyleClassesPaintTheirOwnColors;
     procedure TestReplacingTheThemeRepaintsEveryWidget;
     procedure TestUnknownStyleClassFallsBackToTheRole;
     procedure TestDarkAppearance;
@@ -223,7 +223,7 @@ begin
     + FloatToStrShort(AActual), Abs(AExpected - AActual) <= ATolerance);
 end;
 
-function TGuideTestCase.ColourAt(D: TTestDriver; const APoint: TPointF): TColor;
+function TGuideTestCase.ColorAt(D: TTestDriver; const APoint: TPointF): TColor;
 begin
   D.RunFrames(2);
   Result := D.Screenshot().GetColor(Int32(Trunc(APoint.X)), Int32(Trunc(APoint.Y)));
@@ -518,7 +518,7 @@ begin
   AssertNear('the default fills the width', Inner, W.Fill.Bounds.Width, 1);
   AssertTrue('Start is narrower', W.Start.Bounds.Width < Inner / 2);
   AssertNear('Start is at the left', 8, W.Start.Bounds.Left, 1);
-  AssertNear('Centre is in the middle', 200, W.Centre.Bounds.Left + W.Centre.Bounds.Width / 2, 1);
+  AssertNear('Centre is in the middle', 200, W.Center.Bounds.Left + W.Center.Bounds.Width / 2, 1);
   AssertNear('End is at the right', 400 - 8, W.Finish.Bounds.Right(), 1);
 end;
 
@@ -987,7 +987,7 @@ end;
 
 { TThemeTests }
 
-procedure TThemeTests.TestStyleClassesPaintTheirOwnColours;
+procedure TThemeTests.TestStyleClassesPaintTheirOwnColors;
 var
   W: TThemeWindow;
   D: TTestDriver;
@@ -996,9 +996,9 @@ begin
   W := TThemeWindow.Create(FApp);
   D := Show(W);
   T := CurrentTheme();
-  AssertTrue('plain', ColourAt(D, FaceOf(W.Plain)) = T.Color(crControl));
-  AssertTrue('primary', ColourAt(D, FaceOf(W.Primary)) = T.ColorFor(crControl, 'primary', []));
-  AssertTrue('danger', ColourAt(D, FaceOf(W.Danger)) = T.ColorFor(crControl, 'danger', []));
+  AssertTrue('plain', ColorAt(D, FaceOf(W.Plain)) = T.Color(crControl));
+  AssertTrue('primary', ColorAt(D, FaceOf(W.Primary)) = T.ColorFor(crControl, 'primary', []));
+  AssertTrue('danger', ColorAt(D, FaceOf(W.Danger)) = T.ColorFor(crControl, 'danger', []));
   AssertTrue('primary is not the plain colour', T.ColorFor(crControl, 'primary', []) <> T.Color(crControl));
 end;
 
@@ -1013,13 +1013,13 @@ begin
   D := Show(W);
   B := W.Rating.WindowBounds();
   Star := PointF(B.Left + 12, B.Top + 12);
-  AssertTrue('the default accent', ColourAt(D, Star) = CurrentTheme().Color(crAccent));
+  AssertTrue('the default accent', ColorAt(D, Star) = CurrentTheme().Color(crAccent));
   // tag::apply-test[]
   ApplyTheme(FApp, MakeWarmTheme());
-  AssertTrue('the new accent', ColourAt(D, Star) = TColor.FromHex('#c2410c'));
+  AssertTrue('the new accent', ColorAt(D, Star) = TColor.FromHex('#c2410c'));
   // end::apply-test[]
   AssertTrue('and the careful button took its class colour',
-    ColourAt(D, FaceOf(W.Careful)) = TColor.FromHex('#fde68a'));
+    ColorAt(D, FaceOf(W.Careful)) = TColor.FromHex('#fde68a'));
 end;
 
 procedure TThemeTests.TestUnknownStyleClassFallsBackToTheRole;
@@ -1030,7 +1030,7 @@ begin
   W := TThemeWindow.Create(FApp);
   D := Show(W);
   { The default theme has no 'careful' class, so the button looks plain. }
-  AssertTrue(ColourAt(D, FaceOf(W.Careful)) = CurrentTheme().Color(crControl));
+  AssertTrue(ColorAt(D, FaceOf(W.Careful)) = CurrentTheme().Color(crControl));
 end;
 
 procedure TThemeTests.TestDarkAppearance;
@@ -1041,12 +1041,12 @@ var
 begin
   W := TThemeWindow.Create(FApp);
   D := Show(W);
-  Light := ColourAt(D, PointF(2, 2));
+  Light := ColorAt(D, PointF(2, 2));
   AssertTrue('light window colour', Light = CurrentTheme().Color(crWindow));
   CurrentTheme().Dark := True;
   W.InvalidateAll();
-  AssertTrue('dark window colour', ColourAt(D, PointF(2, 2)) = CurrentTheme().Color(crWindow));
-  AssertTrue('and it is another colour', ColourAt(D, PointF(2, 2)) <> Light);
+  AssertTrue('dark window colour', ColorAt(D, PointF(2, 2)) = CurrentTheme().Color(crWindow));
+  AssertTrue('and it is another colour', ColorAt(D, PointF(2, 2)) <> Light);
 end;
 
 procedure TThemeTests.TestAMetricChangeNeedsALayout;
@@ -1079,8 +1079,8 @@ begin
   CurrentTheme().SetColor(crControl, TColor.FromHex('#112233'), TColor.FromHex('#112233'));
   A.InvalidateAll();
   B.InvalidateAll();
-  AssertTrue('window A', ColourAt(DA, FaceOf(A.Plain)) = TColor.FromHex('#112233'));
-  AssertTrue('window B', ColourAt(DB, FaceOf(B.Plain)) = TColor.FromHex('#112233'));
+  AssertTrue('window A', ColorAt(DA, FaceOf(A.Plain)) = TColor.FromHex('#112233'));
+  AssertTrue('window B', ColorAt(DB, FaceOf(B.Plain)) = TColor.FromHex('#112233'));
 end;
 
 procedure TThemeTests.TestAThemeCanOverrideOnePainter;
@@ -1116,16 +1116,16 @@ begin
   Settings.DarkMode := True;
   FApp.SettingsChanged.Emit(Settings);
   AssertTrue('dark', CurrentTheme().Dark);
-  AssertTrue('the window follows', ColourAt(D, PointF(2, 2)) = TColor.FromHex('#1c1d21'));
+  AssertTrue('the window follows', ColorAt(D, PointF(2, 2)) = TColor.FromHex('#1c1d21'));
   Settings.HighContrast := True;
   FApp.SettingsChanged.Emit(Settings);
-  AssertTrue('high contrast, dark: black', ColourAt(D, PointF(2, 2)) = TColor.FromHex('#000000'));
+  AssertTrue('high contrast, dark: black', ColorAt(D, PointF(2, 2)) = TColor.FromHex('#000000'));
   Settings.DarkMode := False;
   FApp.SettingsChanged.Emit(Settings);
-  AssertTrue('high contrast, light: white', ColourAt(D, PointF(2, 2)) = TColor.FromHex('#ffffff'));
+  AssertTrue('high contrast, light: white', ColorAt(D, PointF(2, 2)) = TColor.FromHex('#ffffff'));
   Settings.HighContrast := False;
   FApp.SettingsChanged.Emit(Settings);
-  AssertTrue('back to the default light', ColourAt(D, PointF(2, 2)) = TTheme.Create().Color(crWindow));
+  AssertTrue('back to the default light', ColorAt(D, PointF(2, 2)) = TTheme.Create().Color(crWindow));
 end;
 
 { TViewTests }
@@ -1603,7 +1603,7 @@ begin
   Task := TBackgroundTask<Int>.Run(FPlatform,
     function (ACtx: TTaskContext): Int
     begin
-      while not ACtx.Cancelled() do
+      while not ACtx.Canceled() do
       begin
         Sleep(1);
         Steps := Steps + 1;

@@ -55,7 +55,7 @@ begin
   AssertEquals(23, I.Height);
   AssertEquals('four 8-bit channels', 32, I.BitsPerPixel);
   AssertEquals('16-bit channels', 64, Info('png', 'rgba16.png').BitsPerPixel);
-  AssertEquals('grey and alpha', 16, Info('png', 'greyalpha8.png').BitsPerPixel);
+  AssertEquals('grey and alpha', 16, Info('png', 'grayalpha8.png').BitsPerPixel);
   AssertEquals(24, Info('png', 'rgb8.png').BitsPerPixel);
 end;
 

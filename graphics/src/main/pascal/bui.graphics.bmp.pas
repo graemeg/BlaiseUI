@@ -31,7 +31,7 @@ unit bui.graphics.bmp;
 interface
 
 uses
-  SysUtils, bui.core.bytes, bui.core.colour, bui.core.pixels, bui.graphics.image;
+  SysUtils, bui.core.bytes, bui.core.color, bui.core.pixels, bui.graphics.image;
 
 type
   EBmpError = class(Exception)
@@ -75,7 +75,7 @@ type
     function U8(AOffset: Int): UInt32;
     function U16(AOffset: Int): UInt32;
     function U32(AOffset: Int): UInt32;
-    function PaletteColour(AIndex: Int): UInt32;
+    function PaletteColor(AIndex: Int): UInt32;
     procedure ReadHeader();
     procedure ReadPalette(AAt, AEntrySize, ACount: Int);
     procedure DecodeRows();
@@ -159,7 +159,7 @@ begin
 end;
 
 { Opaque black for an index past the palette, as browsers show it. }
-function TBmpDecoder.PaletteColour(AIndex: Int): UInt32;
+function TBmpDecoder.PaletteColor(AIndex: Int): UInt32;
 begin
   if AIndex < Length(FPalette) then
     Result := FPalette[AIndex]
@@ -181,7 +181,7 @@ end;
 
 procedure TBmpDecoder.ReadHeader();
 var
-  Size, Colours, MaskAt, PaletteAt, EntrySize: Int;
+  Size, Colors, MaskAt, PaletteAt, EntrySize: Int;
   W, H: Int64;
   Masks: array[0..3] of UInt32;
   HasMasks: Boolean;
@@ -190,7 +190,7 @@ begin
     raise EBmpError.Create('BMP: not a BMP file');
   FPixelsAt := Int(U32(10));
   Size := Int(U32(14));
-  Colours := 0;
+  Colors := 0;
   if Size = 12 then
   begin
     W := U16(18);
@@ -205,7 +205,7 @@ begin
     H := Int32(U32(22));
     FBpp := Int(U16(28));
     FCompression := Int(U32(30));
-    Colours := Int(U32(46));
+    Colors := Int(U32(46));
     EntrySize := 4;
   end
   else
@@ -273,13 +273,13 @@ begin
   FAlpha := ChannelOf(Masks[3]);
   if FBpp <= 8 then
   begin
-    if (Colours <= 0) or (Colours > (1 shl FBpp)) then
-      Colours := 1 shl FBpp;
+    if (Colors <= 0) or (Colors > (1 shl FBpp)) then
+      Colors := 1 shl FBpp;
     { A palette may stop short of what the header says (the pixels
       follow): read what fits before them. }
-    if (FPixelsAt > PaletteAt) and ((FPixelsAt - PaletteAt) div EntrySize < Colours) then
-      Colours := (FPixelsAt - PaletteAt) div EntrySize;
-    ReadPalette(PaletteAt, EntrySize, Colours);
+    if (FPixelsAt > PaletteAt) and ((FPixelsAt - PaletteAt) div EntrySize < Colors) then
+      Colors := (FPixelsAt - PaletteAt) div EntrySize;
+    ReadPalette(PaletteAt, EntrySize, Colors);
   end;
 end;
 
@@ -319,7 +319,7 @@ begin
             Index := FData[At + (X * FBpp) div 8];
             Shift := 8 - FBpp - (X * FBpp) mod 8;
             Index := (Index shr Shift) and ((1 shl FBpp) - 1);
-            Put(X, Row, PaletteColour(Index));
+            Put(X, Row, PaletteColor(Index));
           end;
         16:
           begin
@@ -353,7 +353,7 @@ var
   procedure Emit(AIndex: Int);
   begin
     if (X < FWidth) and (Row < FHeight) then
-      Put(X, Row, PaletteColour(AIndex));
+      Put(X, Row, PaletteColor(AIndex));
     X := X + 1;
   end;
 

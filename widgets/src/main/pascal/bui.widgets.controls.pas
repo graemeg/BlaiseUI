@@ -15,7 +15,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.signals,
+  bui.core.geometry, bui.core.color, bui.core.signals,
   bui.graphics.path, bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas,
   bui.text.layout,
   bui.platform.events,
@@ -76,7 +76,7 @@ type
     FAccessibleName: string;
     procedure SetValue(AValue: Float64);
     function TrackRect(): TRectF;
-    function ThumbCentre(): Float32;
+    function ThumbCenter(): Float32;
     function ValueAt(AX: Float32): Float64;
   protected
     function MeasureContent(const AConstraints: TSizeConstraints): TSizeF; override;
@@ -426,7 +426,7 @@ begin
   Result := RectF(ThumbSize / 2, Bounds.Height / 2 - 2, MaxF(0, Bounds.Width - ThumbSize), 4);
 end;
 
-function TSlider.ThumbCentre(): Float32;
+function TSlider.ThumbCenter(): Float32;
 var
   R: TRectF;
 begin
@@ -462,7 +462,7 @@ begin
   T := Theme();
   St := States();
   R := TrackRect();
-  X := ThumbCentre();
+  X := ThumbCenter();
   Thumb := RectF(X - ThumbSize / 2, Bounds.Height / 2 - ThumbSize / 2, ThumbSize, ThumbSize);
   T.PaintSlider(ACanvas, R, X, Thumb, StyleClass, St);
 end;

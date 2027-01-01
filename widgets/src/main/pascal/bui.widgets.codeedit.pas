@@ -24,7 +24,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.signals, bui.core.segmentation,
+  bui.core.geometry, bui.core.color, bui.core.signals, bui.core.segmentation,
   bui.graphics.paint, bui.graphics.stroke, bui.graphics.path, bui.graphics.canvas,
   bui.text.layout, bui.text.utf8,
   bui.platform, bui.platform.events,
@@ -276,7 +276,7 @@ type
     FAccessibleName: string;
     FGutterDigits: Int;
     FGutterWidth: Float32;
-    FCentrePending: Boolean;
+    FCenterPending: Boolean;
     FMarks: TCodeMarks;
     FHighlights: TCodeHighlights;
     FPairMarks: TCodeMarks;
@@ -417,7 +417,7 @@ type
     procedure SetSelection(const AAnchor, ACaret: TCodePos);
     { Scroll so the caret's line is in the middle of the view; before the
       first layout, as soon as the editor has a size. }
-    procedure CentreCaret();
+    procedure CenterCaret();
     { Line ALine shows whole in the text area (not folded away, nor under
       a scroll bar). }
     function LineVisible(ALine: Int): Boolean;
@@ -584,7 +584,7 @@ function LineAnnotation(ALine: Int; const AText: string; const AColor: TColor): 
 function CodeProblem(ALine, ACol, ALength: Int; const AColor: TColor; const AMessage: string): TCodeProblem;
 function FoldRegion(AStartLine, AEndLine: Int): TFoldRegion;
 function CodeInlay(ALine, ACol: Int; const AText: string): TCodeInlay;
-function TokenColour(AKind: TTokenKind; ADark: Boolean): TColor;
+function TokenColor(AKind: TTokenKind; ADark: Boolean): TColor;
 
 implementation
 
@@ -692,7 +692,7 @@ begin
   Result := (A.Line < B.Line) or ((A.Line = B.Line) and (A.Col < B.Col));
 end;
 
-function TokenColour(AKind: TTokenKind; ADark: Boolean): TColor;
+function TokenColor(AKind: TTokenKind; ADark: Boolean): TColor;
 begin
   if ADark then
     case AKind of
@@ -2176,14 +2176,14 @@ begin
   Result := Lo;
 end;
 
-procedure TCodeEditor.CentreCaret();
+procedure TCodeEditor.CenterCaret();
 begin
   if Bounds.Height <= 0 then
   begin
-    FCentrePending := True;
+    FCenterPending := True;
     Exit;
   end;
-  FCentrePending := False;
+  FCenterPending := False;
   FScroll.Y := RowOfLine(FCaret.Line) * LineHeight() - (ViewHeight() - LineHeight()) / 2;
   ClampScroll();
   Invalidate();
@@ -2733,8 +2733,8 @@ end;
 procedure TCodeEditor.ArrangeContent(const ABounds: TRectF);
 begin
   inherited ArrangeContent(ABounds);
-  if FCentrePending and (Bounds.Height > 0) then
-    CentreCaret()
+  if FCenterPending and (Bounds.Height > 0) then
+    CenterCaret()
   else
     EnsureCaretVisible();
 end;
@@ -3095,7 +3095,7 @@ begin
       Spans := FSpans[I];
       for K := 0 to Length(Spans) - 1 do
         L.DrawRange(ACanvas, PointF(TextLeft(), Base + L.Ascent()), Spans[K].Start,
-          Spans[K].Start + Spans[K].Length, PaintSolid(TokenColour(Spans[K].Kind, Dark)));
+          Spans[K].Start + Spans[K].Length, PaintSolid(TokenColor(Spans[K].Kind, Dark)));
     end;
     { A folded region's placeholder, after its first line's text. }
     if Folded then
@@ -3230,7 +3230,7 @@ begin
   if K >= 0 then
   begin
     MoveCaret(CodePos(FProblems[K].Line, FProblems[K].Col), False);
-    CentreCaret();
+    CenterCaret();
     Exit(True);
   end;
   { A thumb drags from where it was grabbed; a press in its track centres

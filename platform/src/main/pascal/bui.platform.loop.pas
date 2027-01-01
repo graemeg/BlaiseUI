@@ -33,7 +33,7 @@ type
     IntervalNs: Int64;
     Repeating: Boolean;
     Proc: TProc;
-    Cancelled: Boolean;
+    Canceled: Boolean;
   end;
 
   TTimerQueue = class
@@ -46,7 +46,7 @@ type
     procedure SiftDown(I: Int);
     procedure Push(AEntry: TTimerEntry);
     function PopMin(): TTimerEntry;
-    procedure DropCancelledTop();
+    procedure DropCanceledTop();
   public
     constructor Create();
     function Add(ANowNs, ADelayMs: Int64; AProc: TProc; ARepeat: Boolean): TTimerId;
@@ -197,9 +197,9 @@ begin
     SiftDown(0);
 end;
 
-procedure TTimerQueue.DropCancelledTop();
+procedure TTimerQueue.DropCanceledTop();
 begin
-  while (FHeap.Count > 0) and FHeap[0].Cancelled do
+  while (FHeap.Count > 0) and FHeap[0].Canceled do
     PopMin();
 end;
 
@@ -227,14 +227,14 @@ begin
   for I := 0 to FHeap.Count - 1 do
     if FHeap[I].Id = AId then
     begin
-      FHeap[I].Cancelled := True;
+      FHeap[I].Canceled := True;
       FHeap[I].Proc := nil;
     end;
 end;
 
 function TTimerQueue.NextDeadline(): Int64;
 begin
-  DropCancelledTop();
+  DropCanceledTop();
   if FHeap.Count = 0 then
     Exit(-1);
   Result := FHeap[0].Deadline;
@@ -250,18 +250,18 @@ begin
   { Collect first, then run, so that timers added by callbacks wait for the
     next call. }
   Due := TList<TTimerEntry>.Create();
-  DropCancelledTop();
+  DropCanceledTop();
   while (FHeap.Count > 0) and (FHeap[0].Deadline <= ANowNs) do
   begin
     E := PopMin();
-    if not E.Cancelled then
+    if not E.Canceled then
       Due.Add(E);
-    DropCancelledTop();
+    DropCanceledTop();
   end;
   for I := 0 to Due.Count - 1 do
   begin
     E := Due[I];
-    if E.Cancelled then
+    if E.Canceled then
       Continue;
     if E.Repeating then
     begin
@@ -281,7 +281,7 @@ var
 begin
   Result := 0;
   for I := 0 to FHeap.Count - 1 do
-    if not FHeap[I].Cancelled then
+    if not FHeap[I].Canceled then
       Result := Result + 1;
 end;
 

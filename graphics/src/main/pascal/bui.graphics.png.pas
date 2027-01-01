@@ -22,7 +22,7 @@ unit bui.graphics.png;
 interface
 
 uses
-  SysUtils, bui.core.bytes, bui.core.deflate, bui.core.colour, bui.core.pixels,
+  SysUtils, bui.core.bytes, bui.core.deflate, bui.core.color, bui.core.pixels,
   bui.graphics.image;
 
 type

@@ -15,7 +15,7 @@ unit bui.graphics.hvif.tests;
 interface
 
 uses
-  SysUtils, blaise.testing, bui.core.geometry, bui.core.colour, bui.core.bytes,
+  SysUtils, blaise.testing, bui.core.geometry, bui.core.color, bui.core.bytes,
   bui.core.pixels, bui.graphics.canvas, bui.graphics.hvif;
 
 type
@@ -34,7 +34,7 @@ type
     procedure TestRenderFillsTheShape;
     procedure TestRenderScalesToTheDestination;
     procedure TestLodHidesShapesOutsideTheirRange;
-    procedure TestColourMapRecolours;
+    procedure TestColorMapRecolors;
     procedure TestStrokeRenders;
     procedure TestLinearGradientRenders;
     procedure TestAssignTakesTheOthersShapes;
@@ -326,7 +326,7 @@ begin
   AssertEquals('shown when large', '#ff0000ff', Buf.GetColor(32, 32).ToHex());
 end;
 
-procedure THvifTests.TestColourMapRecolours;
+procedure THvifTests.TestColorMapRecolors;
 var
   I: THvifIcon;
   Buf: TPixelBuffer;

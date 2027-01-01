@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.golden,
   bui.platform, bui.platform.events, bui.platform.headless, bui.platform.loop, StrUtils,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.testing, bui.toolkit.theme,
@@ -35,8 +35,8 @@ type
     procedure TestUndoRedo;
     procedure TestLargeFileScrolls;
     procedure TestScrolledSignal;
-    procedure TestCentreCaret;
-    procedure TestCentreCaretBeforeLayout;
+    procedure TestCenterCaret;
+    procedure TestCenterCaretBeforeLayout;
     procedure TestSetSelection;
     procedure TestMarks;
     procedure TestReplaceSelectionUndoes;
@@ -327,7 +327,7 @@ begin
   AssertEquals('the caret at the end', 3, N);
   FEd.SetCaret(250, 0);
   AssertEquals('the caret brought into view', 4, N);
-  FEd.CentreCaret();
+  FEd.CenterCaret();
   AssertEquals('centred', 5, N);
 end;
 
@@ -342,7 +342,7 @@ end;
 
 { Jumping to a search hit or a declaration puts its line in the middle of
   the view, as IntelliJ does. }
-procedure TCodeEditTests.TestCentreCaret;
+procedure TCodeEditTests.TestCenterCaret;
 var
   D: TTestDriver;
   T1, T2, LH, H: Float32;
@@ -350,10 +350,10 @@ begin
   D := NewDriver();
   FEd.Text := Lines(1000);
   FEd.SetCaret(501, 0);
-  FEd.CentreCaret();
+  FEd.CenterCaret();
   T2 := FEd.ScrollOffset.Y;
   FEd.SetCaret(500, 0);
-  FEd.CentreCaret();
+  FEd.CenterCaret();
   T1 := FEd.ScrollOffset.Y;
   LH := T2 - T1;
   H := FEd.Bounds.Height;
@@ -363,7 +363,7 @@ end;
 
 { An editor opened at a line has no size yet; the centring waits for the
   first layout. }
-procedure TCodeEditTests.TestCentreCaretBeforeLayout;
+procedure TCodeEditTests.TestCenterCaretBeforeLayout;
 var
   E: TCodeEditor;
   W: TWindow;
@@ -374,7 +374,7 @@ begin
   E := TCodeEditor.Create(nil);
   E.Text := Lines(1000);
   E.SetCaret(700, 0);
-  E.CentreCaret();
+  E.CenterCaret();
   W.SetRoot(E);
   D := TTestDriver.Create(W, FPlatform);
   D.Show();

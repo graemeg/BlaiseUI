@@ -519,12 +519,12 @@ begin
     if A = Full then
       Exit(wsFullScreen);
     if A = Hidden then
-      Exit(wsMinimised);
+      Exit(wsMinimized);
     if A = Vert then HasVert := True;
     if A = Horz then HasHorz := True;
   end;
   if HasVert and HasHorz then
-    Result := wsMaximised;
+    Result := wsMaximized;
 end;
 
 procedure TX11Window.SendToWindowManager(const AType: string; A0, A1, A2: UInt32);
@@ -560,11 +560,11 @@ begin
   Horz := FPlatform.FConn.InternAtom('_NET_WM_STATE_MAXIMIZED_HORZ');
   Full := FPlatform.FConn.InternAtom('_NET_WM_STATE_FULLSCREEN');
   case AState of
-    wsMaximised:
+    wsMaximized:
       SendToWindowManager('_NET_WM_STATE', 1, Vert, Horz);
     wsFullScreen:
       SendToWindowManager('_NET_WM_STATE', 1, Full, 0);
-    wsMinimised:
+    wsMinimized:
       SendToWindowManager('WM_CHANGE_STATE', 3, 0, 0);
   else
     begin

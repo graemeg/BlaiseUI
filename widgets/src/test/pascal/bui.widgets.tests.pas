@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.golden,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.command, bui.toolkit.widget,
@@ -1534,7 +1534,7 @@ begin
   D := NewGreeter();
   M := TPopup.Create();
   M.Modal := True;
-  D.Window.ShowPopup(M, RectF(0, 0, 0, 0), plCentre);
+  D.Window.ShowPopup(M, RectF(0, 0, 0, 0), plCenter);
   P := TPopup.Create();
   D.Window.ShowPopup(P, RectF(10, 10, 0, 0), plAt);
   FApp.Zoom := 1.25;

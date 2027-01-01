@@ -14,7 +14,7 @@ uses
   blaise.testing,
   blaise.testing.runner.text,
   bui.core.geometry.tests,
-  bui.core.colour.tests,
+  bui.core.color.tests,
   bui.core.signals.tests,
   bui.core.deflate.tests,
   bui.core.segmentation.tests,

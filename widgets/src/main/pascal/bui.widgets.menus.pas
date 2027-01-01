@@ -24,7 +24,7 @@ interface
 
 uses
   SysUtils, Generics.Collections,
-  bui.core.geometry, bui.core.colour, bui.core.signals,
+  bui.core.geometry, bui.core.color, bui.core.signals,
   bui.graphics.path, bui.graphics.paint, bui.graphics.stroke, bui.graphics.canvas,
   bui.text.layout,
   bui.platform, bui.platform.events,

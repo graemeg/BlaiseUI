@@ -12,7 +12,7 @@ interface
 
 uses
   blaise.testing, SysUtils,
-  bui.core.geometry, bui.core.colour, bui.core.pixels,
+  bui.core.geometry, bui.core.color, bui.core.pixels,
   bui.graphics.image, bui.graphics.hvif, bui.graphics.hvif.writer,
   bui.platform, bui.platform.events, bui.platform.headless,
   bui.toolkit.types, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.testing,
@@ -28,7 +28,7 @@ type
     function NewDriver(AWidth, AHeight: Int; AMaxWidth, AMaxHeight: Float32): TTestDriver;
   published
     procedure TestNaturalSizeIsTheImages;
-    procedure TestFitKeepsTheShapeAndCentres;
+    procedure TestFitKeepsTheShapeAndCenters;
     procedure TestStretchFillsTheBox;
     procedure TestSmallPicturesAreEnlargedCrisplyWithoutSmoothing;
     procedure TestClickingEmitsClicked;
@@ -39,7 +39,7 @@ type
 implementation
 
 { Left half red, right half blue. }
-function TwoColours(AWidth, AHeight: Int): TImage;
+function TwoColors(AWidth, AHeight: Int): TImage;
 var
   X, Y: Int;
 begin
@@ -61,7 +61,7 @@ begin
   Root := TVBox.Create(nil);
   FView := TImageView.Create(Root);
   FView.AccessibleName := 'Picture';
-  FView.Image := TwoColours(AWidth, AHeight);
+  FView.Image := TwoColors(AWidth, AHeight);
   if AMaxWidth > 0 then
   begin
     FView.Layout.MinSize := SizeF(AMaxWidth, AMaxHeight);
@@ -84,7 +84,7 @@ begin
   AssertEquals(20, Trunc(FView.Bounds.Height));
 end;
 
-procedure TImageViewTests.TestFitKeepsTheShapeAndCentres;
+procedure TImageViewTests.TestFitKeepsTheShapeAndCenters;
 var
   D: TTestDriver;
   R: TRectF;

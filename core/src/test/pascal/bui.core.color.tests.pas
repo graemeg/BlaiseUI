@@ -6,15 +6,15 @@
   See LICENSE file in the project root for full license terms.
 }
 
-unit bui.core.colour.tests;
+unit bui.core.color.tests;
 
 interface
 
 uses
-  blaise.testing, bui.core.colour;
+  blaise.testing, bui.core.color;
 
 type
-  TColourTests = class(TTestCase)
+  TColorTests = class(TTestCase)
   published
     procedure TestHexForms;
     procedure TestMalformedHex;
@@ -26,7 +26,7 @@ type
 
 implementation
 
-procedure TColourTests.TestHexForms;
+procedure TColorTests.TestHexForms;
 begin
   AssertEquals('#112233ff', TColor.FromHex('#123').ToHex());
   AssertEquals('#11223344', TColor.FromHex('1234').ToHex());
@@ -34,7 +34,7 @@ begin
   AssertEquals('#a0b1c27f', TColor.FromHex('#a0b1c27f').ToHex());
 end;
 
-procedure TColourTests.TestMalformedHex;
+procedure TColorTests.TestMalformedHex;
 var
   C: TColor;
 begin
@@ -43,7 +43,7 @@ begin
   AssertTrue(C = TColor.Transparent());
 end;
 
-procedure TColourTests.TestHSL;
+procedure TColorTests.TestHSL;
 begin
   AssertEquals('red', '#ff0000ff', TColor.FromHSL(0, 1, 0.5).ToHex());
   AssertEquals('green', '#00ff00ff', TColor.FromHSL(120, 1, 0.5).ToHex());
@@ -53,7 +53,7 @@ begin
   AssertEquals('white', '#ffffffff', TColor.FromHSL(10, 0.3, 1).ToHex());
 end;
 
-procedure TColourTests.TestMixAndShade;
+procedure TColorTests.TestMixAndShade;
 var
   C: TColor;
 begin
@@ -64,7 +64,7 @@ begin
   AssertEquals('#33669980', TColor.FromHex('#336699').WithAlpha(128).ToHex());
 end;
 
-procedure TColourTests.TestPacking;
+procedure TColorTests.TestPacking;
 var
   C: TColor;
 begin
@@ -73,7 +73,7 @@ begin
   AssertTrue(TColor.FromARGB($04010203) = C);
 end;
 
-procedure TColourTests.TestMulDiv255;
+procedure TColorTests.TestMulDiv255;
 var
   X, Y: UInt32;
   Bad: Int;
@@ -87,6 +87,6 @@ begin
 end;
 
 initialization
-  RegisterTest(TColourTests);
+  RegisterTest(TColorTests);
 
 end.

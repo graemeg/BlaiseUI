@@ -13,7 +13,7 @@ unit bui.graphics.hvif.writer.tests;
 interface
 
 uses
-  SysUtils, blaise.testing, bui.core.geometry, bui.core.colour, bui.core.bytes,
+  SysUtils, blaise.testing, bui.core.geometry, bui.core.color, bui.core.bytes,
   bui.core.pixels, bui.graphics.canvas, bui.graphics.hvif, bui.graphics.hvif.writer;
 
 type

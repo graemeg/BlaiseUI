@@ -17,7 +17,7 @@ interface
 uses
   SysUtils,
   Numerics.Money,
-  bui.core.geometry, bui.core.colour, bui.core.signals,
+  bui.core.geometry, bui.core.color, bui.core.signals,
   bui.graphics.paint, bui.graphics.canvas,
   bui.text.layout,
   bui.toolkit.types, bui.toolkit.theme, bui.toolkit.widget,
@@ -41,7 +41,7 @@ const
   RowHeight = 36;
   LabelWidth = 84;
   TitleHeight = 32;
-  BarColours: array[0..CategoryCount - 1] of string =
+  BarColors: array[0..CategoryCount - 1] of string =
     ('#f59e0b', '#3b82f6', '#10b981', '#ec4899', '#8b5cf6');
 
 constructor TCategoryChart.Create(AParent: TWidget; ALedger: TLedger);
@@ -102,7 +102,7 @@ begin
         is the one place an amount becomes a floating-point number. }
       W := Float32(BarSpace * Amount.Amount().ToDouble() / Largest.Amount().ToDouble());
       ACanvas.FillRoundRect(RectF(BarLeft, Y + 4, MaxF(W, 8), 24), TCornerRadii.Uniform(4),
-        PaintSolid(TColor.FromHex(BarColours[I])));
+        PaintSolid(TColor.FromHex(BarColors[I])));
     end;
     Text := TTextLine.Create(T.Font(tsCaption), Amount.AmountString());
     Text.DrawAt(ACanvas, PointF(BarLeft + 8, Y + 8), PaintSolid(T.Color(crText)));
