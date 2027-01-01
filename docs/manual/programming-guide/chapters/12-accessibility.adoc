@@ -1,0 +1,291 @@
+[#accessibility]
+== Accessibility
+
+A window that a sighted person can use with a mouse is not yet a window that
+everybody can use.  Some people use a screen reader, which speaks the
+interface; some cannot use a pointer, and work from the keyboard alone; some
+need larger text or stronger contrast.  BlaiseUI draws every pixel itself, so
+the operating system cannot see inside a window the way it can with native
+controls.  The toolkit therefore keeps a second description of each window,
+the *semantic tree*, and hands that to the platform's accessibility service.
+This chapter explains what is in the tree, what the standard widgets already
+put there, and the few things you must supply yourself.
+
+=== What a screen reader needs
+
+Every node in the semantic tree answers the same few questions:
+
+[cols="1,3"]
+|===
+| Field | What it tells the user
+
+| Role
+| What kind of thing it is: a button, a check box, a slider, a text field, a
+  list, a tab.
+
+| Name
+| What it is called: "Save", "Volume", "Home town".
+
+| Value
+| Its current content: the text of an edit, "4 of 5" for a rating.
+
+| States
+| Focusable, focused, checked, selected, expanded, disabled, read-only and the
+  like.
+
+| Actions
+| What can be done to it: press, toggle, increment, decrement, expand, focus.
+
+| Bounds
+| Where it is, in window coordinates.
+|===
+
+A screen reader announces these together: "Volume, slider, 40".  If the name
+is missing it says only "slider", and the user cannot tell which of three
+sliders they are on.  Of the six fields, the name is the one BlaiseUI cannot
+always work out for you, so most of this chapter is about names.
+
+=== What the standard widgets do for you
+
+Each widget describes itself by overriding `Describe`, the method chapter
+<<custom-widgets>> introduced.  For the widgets that carry their own text,
+the name comes for free:
+
+[cols="1,2"]
+|===
+| Widget | Name a screen reader hears
+
+| `TLabel`, `TButton`, `TCheckBox`, `TRadioButton`
+| Their text.
+
+| Menu items, tabs, tree items
+| Their text.
+
+| Rows of a list, table or tree
+| The row's text.  Only the visible rows are described, as only they are
+  painted, and the view itself reports its size as a value, such as
+  "2000 items".
+|===
+
+A button's tooltip becomes its description.  A check box reports whether it is
+checked, a tree item whether it is expanded, a disabled control that it is
+disabled; you do not write any of that.
+
+=== Names you must give
+
+Some widgets have no text of their own.  An edit shows what the user typed,
+and a placeholder disappears as they type; a slider is a bar and a knob; a
+list is a column of rows.  The widget cannot know what it is *for*, and you
+can.  These widgets have an `AccessibleName` property, and you should set it
+on every one you create:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.signals.pas[tag=slider]
+----
+
+The property is on `TEdit`, `TSlider`, `TProgressBar`, the list, table and tree
+views, `TComboBox`, `TImageView`, `TIconView`, `TTabControl`, `TSplitter`, the
+rich-text and code editors, and the media widgets.  Use a short noun that says
+what the control is for, not what it is: "Volume", not "Volume slider" (the
+role is announced separately), and not the text it currently holds.
+
+A label next to an edit does not name the edit.  To a sighted person the two
+belong together; in the semantic tree they are unrelated siblings, because
+relations between nodes are not implemented yet.  Write the name twice, once
+as the visible label and once as `AccessibleName`, as chapter
+<<widgets>> shows.
+
+A picture that carries information needs a name as well.  An image view
+without an `AccessibleName` reaches a screen reader as a nameless image,
+which tells the user nothing.
+
+=== Custom widgets
+
+A widget you draw yourself is invisible to a screen reader until it describes
+itself.  The rating bar of chapter <<custom-widgets>> does so in a few lines:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=rating-describe]
+----
+
+There are three decisions in those lines.
+
+*The role.*  Choose the role whose behaviour is closest to your widget's, not
+the one whose name sounds closest.  A rating bar is adjusted by stepping up
+and down, exactly as a slider is, so it is a `srSlider`; assistive technology
+then already knows that it can be raised and lowered.  A role that promises
+behaviour the widget does not have is worse than a plain one.
+
+*The value.*  Give a value the user can understand without seeing the
+picture: "4 of 5", not `4`.
+
+*The actions.*  List each action the widget supports, and make
+`PerformAction` do it.  A screen reader, a switch device or a test reaches the
+widget through these actions, not through a click at a position, so an action
+that is listed but does nothing is a bug.  The fallthrough to `inherited`
+keeps `saFocus` working.
+
+When you draw the state yourself, the semantic tree must say the same as the
+picture.  If a custom widget looks checked, it must carry `ssChecked` and not
+only paint a tick.
+
+=== Working from the keyboard
+
+The standard widgets can be operated from the keyboard, and your own widgets
+need to keep to the same rules:
+
+* A widget the user can operate has `Focusable` set to `True`.  Tab and
+  Shift-Tab then move between the focusable widgets *in the order of the
+  widget tree*, which is the order in which you created them.  There is no tab
+  order property to set: create the widgets in reading order.
+* The focus ring is shown when focus arrived by the keyboard, and not when it
+  arrived by a click: the widget's states then include `wsFocusVisible`, and
+  a custom theme can change how the ring looks (chapter <<themes>>).
+* Give each action that matters a command with a shortcut, registered on the
+  window, so the keyboard reaches it whether or not a menu is open (chapter
+  <<menus-and-dialogs>>).
+* A custom widget handles its own keys in `KeyDown` and returns `True` only
+  for the keys it used.  A key it returns `False` for, Tab among them, goes on
+  to whoever else handles it; a widget that swallows Tab traps the keyboard
+  user inside it.
+
+The test below walks a window by pressing Tab, and checks that the rating bar
+is reached after the five controls that come before it:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/guide.tests.pas[tag=tab-test]
+----
+
+=== Display settings
+
+People who need larger text or stronger contrast usually set that once in the
+operating system.  BlaiseUI supports this in three ways, with limits that are
+worth knowing.
+
+*Contrast.*  `THighContrastTheme`, in the unit `bui.toolkit.theme.highcontrast`,
+is a theme with light and dark variants that meet the WCAG AAA contrast
+ratio.  The toolkit does not choose it by itself: your application connects to
+the platform's `SettingsChanged` callback, and installs the theme when the
+system asks for high contrast, as chapter <<themes>> shows.  At present only
+the macOS backend reads that setting; the others report the defaults, so on
+Linux and Windows offer the high-contrast theme as a choice in your own
+settings as well.
+
+*Size.*  The toolkit does not apply the operating system's text-size setting.
+Use `TApplication.Zoom` instead, which draws every window's text, icons and
+spacing larger and stays sharp; offer it as a setting, or bind it to a
+shortcut of your own choosing.
+
+*Motion.*  The platform reports a reduced-motion preference, but at present
+only the About dialog's animation honours it.  If you add an animation of
+your own, read `Settings().ReducedMotion` and skip anything that is not
+essential.
+
+*Colour.*  Never let colour be the only carrier of information.  Keep to it in
+your own windows: show an error as text as well as in red.  A cell painted green for _ok_ and red for _failed_ is unreadable to a
+colour-blind user, and says nothing to a screen reader unless the node also
+carries the word.
+
+=== Testing accessibility
+
+Because the semantic tree is ordinary data, most accessibility problems can
+be found by a test, without a screen reader.  The test driver of chapter
+<<testing>> exposes the tree with `Semantics()`.  A few lines walk it and
+list every focusable node that has no name:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/guide.tests.pas[tag=audit]
+----
+
+Running that over the windows of this book's examples found sliders and edits
+with no name in the chapters on signals, layout and custom widgets, and a
+tab strip that had no way to take one; the examples now name their controls,
+and `TTabControl` gained an `AccessibleName` property.  Put the same audit in your own test suite, with one line per
+window, and a new control without a name fails the build, not a user's day.
+
+The same tree lets you check a widget's full description, as the rating bar's
+test does:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/guide.tests.pas[tag=semantics-test]
+----
+
+The test asserts what the screen reader will be told, and then performs the
+actions it will be offered.  `TTestDriver.Perform` goes through
+`PerformAction`, so it exercises the same path as an assistive technology.
+
+=== What the platforms provide
+
+The semantic tree reaches the user through a bridge to the platform's
+accessibility service.  The state of each bridge, at the time of writing:
+
+[cols="1,1,3"]
+|===
+| Platform | Service | Status
+
+| macOS
+| NSAccessibility (VoiceOver)
+| Implemented: role, label, help, value, children, frame, focus and actions.
+  Start VoiceOver with Cmd-F5.  The checklist for trying a window with it
+  is in the Cocoa platform notes.
+
+| Linux and FreeBSD
+| AT-SPI over D-Bus (Orca)
+| Implemented: the Accessible, Component, Action, Value and Text interfaces,
+  with focus, name and value events.  It starts automatically when the
+  desktop's accessibility service is on, or when the environment variable
+  `BUI_ATSPI=1` is set.  The Selection, Table and EditableText interfaces and
+  relations are not there yet.
+
+| Windows
+| UI Automation (Narrator)
+| Not implemented yet.  Windows applications are keyboard operable and follow
+  the display settings above, but a screen reader cannot read them.
+
+| Headless
+| None
+| The test driver reads the tree directly.
+|===
+
+A bridge is part of your program only if the program names its unit.  The
+units install themselves when the application starts, so it is enough to list
+them in the `uses` clause of the main program, as the Pocket Ledger tutorial
+does; a program that lists none has a semantic tree that nobody reads.  The
+repository's examples leave them out on Windows, where neither bridge applies
+and the AT-SPI unit needs Unix functions:
+
+[source,blaise]
+----
+uses
+  bui.platform.native,
+  {$IFNDEF WINDOWS}
+  bui.toolkit.atspi, bui.toolkit.nsaccessibility,
+  {$ENDIF}
+  bui.toolkit.widget;
+----
+
+The bridges are tested against the toolkit's own clients and, on macOS, by
+hand; they have not yet been tried with Orca, and a screen reader is the only
+real judge of how an interface *sounds*.  When accessibility matters to your
+users, try your application with the reader they use, and report what you
+find.  The accessibility design document in the repository
+(`docs/accessibility-design.adoc`) is the place to check what has changed
+since this chapter was written.
+
+=== Summary
+
+* The semantic tree, built by `Describe`, is what screen readers see.  The
+  standard widgets fill it in; you add names.
+* Set `AccessibleName` on every edit, slider, view, combo box and other
+  control that has no text of its own, and name it for its purpose.
+* A custom widget chooses a role, a value and its actions, and backs each
+  action with `PerformAction`.
+* Create widgets in reading order; that is the Tab order.
+* Use `THighContrastTheme` and `TApplication.Zoom` for the display settings;
+  never use colour alone.
+* Test with `Semantics()`: an audit for unnamed controls costs a dozen lines.

@@ -1,0 +1,271 @@
+[#platforms]
+== Running on each platform
+
+A BlaiseUI program draws its own pixels, so a window looks the same on every
+platform.  What differs is everything around the pixels: how the window is
+created and framed, where the clipboard lives, how input methods and
+accessibility services are reached, and what the system says about the user's
+preferences.  This chapter lists those differences, says how a program chooses
+a backend, and shows where the backends are still behind one another.  It
+describes the state of the repository at the time of writing; the
+`docs/platform-*.adoc` files hold the detail and stay the authority.
+
+=== The backends
+
+A *backend* is a module that implements `IPlatform` for one windowing system.
+The toolkit above it does not know which one it is running on.
+
+[cols="1,1,3"]
+|===
+| Module | Used on | Notes
+
+| `platform-cocoa`
+| macOS (Apple silicon)
+| Talks to AppKit through the Objective-C runtime, loaded when the program
+  starts, so building needs no Apple SDK.  Intel Macs are not supported.
+
+| `platform-wayland`
+| Linux, FreeBSD
+| Speaks the Wayland protocol directly over the compositor's socket; it links
+  no `libwayland`.  Shared-memory presentation.
+
+| `platform-x11`
+| Linux, FreeBSD
+| Speaks the X11 protocol directly, with no Xlib or XCB.  It works through
+  XWayland as well as on a true X server.
+
+| `platform-win32`
+| Windows (x86-64)
+| Win32 with per-monitor DPI awareness.  Windows is a cross-build target; see
+  below.
+
+| `bui.platform.headless`
+| Everywhere
+| No window system at all, for tests and scripted checks (chapter
+  <<testing>>).
+|===
+
+None of them needs a third-party library at run time.  A few system libraries
+are loaded on demand when present: the keyboard library `libxkbcommon` on
+Wayland, and IBus on X11.
+
+=== Choosing a backend
+
+The main program asks the `bui.platform.native` unit (module
+`platform-default`) for the platform of the desktop it runs on, as the
+examples in this book do:
+
+[source,blaise,indent=0]
+----
+Platform := TryCreateNativePlatform(Reason);
+if Platform = nil then
+begin
+  WriteLn('needs a display: ', Reason);
+  Halt(1);
+end;
+----
+
+`CreateNativePlatform` does the same and raises `ENoDisplayError` instead of
+returning `nil`.  Use the `Try` form in a program that should say something
+friendly.  The choice is made like this:
+
+* On macOS, Cocoa; on Windows, Win32.
+* On Linux and FreeBSD, the environment variable `BUI_BACKEND` (`wayland` or
+  `x11`) wins when it is set.  Otherwise Wayland is used when
+  `WAYLAND_DISPLAY` is set, and X11 when `DISPLAY` is.
+* `BUI_BACKEND=headless` selects the headless backend on any host, which is
+  handy for running a program in CI.
+
+One exception is worth knowing, because it looks like a bug when you meet it.
+Some Wayland compositors (GNOME is the common one) draw no title bar or border
+for a client, and BlaiseUI does not yet draw its own.  When Wayland was chosen
+only because `WAYLAND_DISPLAY` is set, and the compositor offers no frames,
+and X11 is reachable through XWayland, the program uses X11 and gets a window
+frame from the window manager.  `BUI_BACKEND=wayland` keeps Wayland regardless.
+
+A program that wants a single backend, and not the others' code, depends on that
+backend's module and calls its `Create...Platform` function directly.
+
+=== What the same program does on each platform
+
+[cols="2,1,1,1,1"]
+|===
+| | macOS | Wayland | X11 | Windows
+
+| Window frame and title bar
+| system
+| compositor, when it draws them
+| window manager
+| system
+
+| Window position can be set
+| yes
+| no
+| yes
+| yes
+
+| Primary selection (middle-click paste)
+| no
+| reported, within the program only
+| yes
+| no
+
+| Input methods (IME)
+| yes
+| written, untested
+| through IBus or Fcitx
+| yes (IMM32)
+
+| Screen reader bridge
+| VoiceOver
+| AT-SPI
+| AT-SPI
+| none yet
+
+| System dark mode, contrast and motion settings
+| read
+| not read
+| not read
+| not read
+
+| GPU rendering
+| Metal
+| no
+| no
+| no
+|===
+
+The program can ask rather than guess: `Platform.Capabilities()` returns a set
+with `pcWindowPosition`, `pcServerDecorations`, `pcPrimarySelection`,
+`pcGlobalMenuBar`, `pcFractionalScale` and `pcTextInput`.  Test for a
+capability before you depend on it, and have a sensible fallback.  The window
+position is the usual case: on Wayland a program cannot place its own window,
+so code that restores a saved position must cope with being ignored.
+
+Two consequences follow from the table.
+
+*Do not depend on the system's appearance settings.*  Only macOS reports dark
+mode, high contrast and reduced motion today; the other backends report the
+defaults (a light theme, no contrast request, motion allowed).  A program that
+follows the system, as chapter <<themes>> shows, therefore needs a manual
+choice in its own settings for the rest.
+
+*Do not depend on the clipboard being asynchronous.*  On X11 reading the
+clipboard waits, for up to a second, for the program that owns it to answer.
+Read it when the user asks to paste, not in a paint method or a timer.
+
+=== Scale and zoom
+
+Each window has a *scale factor*, the number of device pixels to a logical unit:
+2 on a Retina display, 1.5 on a Windows display set to 150 %.  Everything in
+BlaiseUI's API is in logical units, so a program does not handle the factor
+itself; the toolkit renders at the window's scale, and text and icons stay
+sharp.
+
+How the factor is found differs.  Cocoa and Win32 ask the system and follow a
+window between displays of different scale.  X11 reads the `Xft.dpi` resource
+and has no per-monitor scale.  Wayland uses the integer scale of the output;
+fractional scale is not yet supported.
+
+The scale factor is the display's.  `TApplication.Zoom`, described in chapter
+<<accessibility>>, is the user's: it multiplies the content of every window on
+top of the display's scale.
+
+=== Rendering
+
+The default renderer is a software one, and it is *deterministic*: the same
+window produces the same pixels on every platform, which is what lets the
+widget tests compare images byte for byte (chapter <<testing>>).
+
+On macOS an application can also render with Metal.  Linking the unit
+`bui.toolkit.metal` (module `toolkit-cocoa`) makes every Cocoa window draw
+through the GPU, and the repository's examples link it.  A window falls back to
+software by itself when no Metal device exists, and `BUI_RENDERER=software`
+forces the software renderer.  The GPU renderer is checked against the same
+golden images as the software one, but "same pixels" is strongest for the
+software renderer; test your application with it.
+
+=== Files and paths
+
+Paths are the one place where a program that works on macOS and Linux can break
+on Windows.  The file dialog shows and returns paths in the platform's own form
+(`C:\Users\sam\notes.txt` on Windows, either separator accepted), and the top of
+its tree, `ComputerPath` (`/`), is the root folder on Unix and a list of
+drives on Windows.
+
+Do not join paths with a literal `'/'`.  The unit `bui.core.paths` has the
+routines to use: `JoinPath`, `ParentPath`, `PathName`, `IsAbsolutePath`,
+`IsValidFileName` and the others.  They take the host's rules by default.
+
+=== Building for a platform
+
+Blaise compiles for the host and cross-compiles for the others.  Each platform
+module builds on every host (the backends for other platforms compile to
+nothing, or to stand-ins that report failure), so one source tree builds
+everywhere.
+
+* *macOS.*  Apple silicon only.
+* *Linux.*  x86-64.  There is no Linux arm64 target yet.
+* *FreeBSD.*  x86-64.
+* *Windows.*  x86-64, by cross-compilation: `blaise --target
+  windows-x86_64`, or `pasbuild compile -p windows` in a project that has the
+  `windows` profile, as BlaiseUI's own `project.xml` does.  The resulting
+  program has been run on Windows 11, in a virtual machine.
+
+A program that uses platform-specific units guards them with `{$IFDEF}`, as
+the bridge example in chapter <<accessibility>> does.  The conditions the
+toolkit's own sources use are `DARWIN` and `WINDOWS`; everything that is
+neither is a Unix.
+
+=== Environment variables
+
+The toolkit reads a few environment variables.  They are for development and
+diagnosis, not something to ship in a start-up script.
+
+[cols="1,3"]
+|===
+| Variable | Effect
+
+| `BUI_BACKEND`
+| `wayland`, `x11` or `headless`: choose the backend.
+
+| `BUI_RENDERER`
+| `software` forces the software renderer; `reference` runs the GPU renderer's
+  reference implementation, for testing.
+
+| `BUI_ATSPI`
+| `1` starts the AT-SPI bridge even when the desktop does not say that
+  accessibility is on.
+
+| `BUI_IBUS`
+| `0` turns off input methods through IBus on X11.
+
+| `BUI_COCOA_IME`
+| `0` uses the simpler keyboard path on macOS, without input methods, if
+  typing misbehaves.
+
+| `BUI_UPDATE_GOLDEN`
+| `1` makes the headless test driver rewrite golden images instead of
+  comparing with them (chapter <<testing>>).
+|===
+
+=== Known gaps
+
+The backends are at different stages, and a screen reader, an input method or
+a second monitor are where the gaps show.  Those found so far, most likely to
+matter first:
+
+* *Windows*: no screen reader bridge; scaling other than 100 %, several
+  monitors and input methods have been tried less than on the other platforms,
+  and it has run only in a virtual machine.
+* *Wayland*: no frame on compositors that draw none; no system clipboard (the
+  program has its own, within the process); keyboard and pointer input have been
+  tried on a headless compositor only, which has no seat.
+* *X11*: the clipboard is lost when the program exits, unless a clipboard
+  manager already took a copy; no drag and drop between programs.
+* *macOS*: no application menu (Quit, Hide) from the toolkit's menu model yet,
+  and input methods that reconvert existing text cannot work.
+* *Everywhere*: drag and drop between programs is not written.
+
+If you hit a difference that is not listed here, that is worth reporting: the
+platform status documents are kept current from exactly such reports.

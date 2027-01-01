@@ -1,0 +1,269 @@
+[#how-an-application-fits-together]
+== How an application fits together
+
+A BlaiseUI program is small at the top.  It asks the operating system for a
+connection, makes an application around it, makes a window, shows it, and
+runs the event loop.  Everything else, the buttons, the layout, the
+painting, is the window's business.  This chapter shows that skeleton, then
+the conventions that make the rest of the toolkit predictable, and where to
+look when you cannot find something.
+
+=== The skeleton
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/GuideExamples.pas[tag=start]
+----
+
+`TryCreateNativePlatform` returns the platform for the desktop the program
+is running on: Cocoa on macOS, Wayland or X11 on Linux and FreeBSD, Win32 on
+Windows.  It returns `nil`, and says why in `Reason`, when there is no
+display, so a program started over SSH can tell the user instead of
+crashing.  `TApplication` owns the event loop and the list of windows.  It
+takes the platform as an argument and does not create one for itself, which
+is what lets a test give it the headless platform instead (see
+<<platforms-and-tests>>).
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/GuideExamples.pas[tag=run]
+----
+
+`Show` makes the window visible.  `Run` handles input, timers and drawing
+until the last window closes, then returns.  Your window class, which the
+skeleton here picks by name so that one program can run every example in
+this book, is a descendant of `TWindow`; the next chapter is about it.
+
+[#platforms-and-tests]
+=== One program, several platforms
+
+The skeleton contains nothing specific to an operating system.  The
+platform is a `IPlatform`, an interface with one implementation for each
+system, and everything above it (the toolkit, the widgets, your code) uses
+only the interface.  You choose a backend by what you put in the `uses`
+clause:
+
+[cols="2,3"]
+|===
+| Unit | Gives you
+
+| `bui.platform`
+| The `IPlatform` interface, input events, timers and `InvokeLater`.
+
+| `bui.platform.native`
+| `TryCreateNativePlatform`: the backend for the running desktop.
+
+| `bui.platform.headless`
+| `THeadlessPlatform`: windows that exist only in memory, with a virtual
+  clock.  It is what tests use.
+
+| `bui.toolkit.atspi`, `bui.toolkit.nsaccessibility`
+| The screen reader bridges for Linux and macOS.  Naming one in a `uses`
+  clause is enough to switch it on; there is nothing to call.
+
+| `bui.toolkit.metal`
+| The GPU renderer for macOS.  It is used when it is present and can
+  start, unless `BUI_RENDERER` is `software`.
+|===
+
+On a desktop with more than one choice you can override the backend with
+the `BUI_BACKEND` environment variable: `wayland`, `x11` or `headless`.
+Getting Started lists the rules.
+
+=== The layers
+
+The toolkit is a stack of modules, and each one only knows the ones below
+it.  You will mostly meet the top two.
+
+[cols="1,3"]
+|===
+| Module | What is in it
+
+| `widgets`
+| The widget set: labels, buttons, edits, menus, views, dialogs.
+
+| `toolkit`
+| `TWidget`, `TWindow`, `TApplication`; layout containers; commands;
+  the theme; the semantic tree; the test driver.
+
+| `text`, `graphics`
+| Fonts, text layout, the canvas and the renderers.
+
+| `platform`, `platform-*`
+| The operating system.
+
+| `core`
+| Geometry, colour, pixels, signals, Unicode tables.
+|===
+
+A widget is a `TWidget` (`bui.toolkit.widget`).  You seldom need the
+units below `toolkit`, with three exceptions: `bui.core.geometry` for
+`TInsets`, `SizeF` and friends, `bui.core.signals` when you declare signals
+of your own, and `bui.core.colour` when you name a colour.
+
+=== Which unit is that in?
+
+BlaiseUI has no single `Controls` unit to put in every `uses` clause.  A
+unit holds widgets that belong together, and the compiler tells you, with an
+"undeclared identifier", when you have not named the right one.  This is
+the table to look in:
+
+[cols="2,3"]
+|===
+| Unit | Classes
+
+| `bui.toolkit.widget`
+| `TWidget`, `TWindow`, `TApplication`, `TPopup`.
+
+| `bui.toolkit.layouts`
+| `THBox`, `TVBox`, `TGrid`, `TStack`; `TTrackKind`; `Track`.
+
+| `bui.toolkit.types`
+| `TAlign` and `TLayoutParams` (the `Layout` of every widget);
+  `TSemanticRole`; `Unbounded`.
+
+| `bui.toolkit.theme`
+| `CurrentTheme`, `TColorRole`, `TTextStyle`.
+
+| `bui.toolkit.command`
+| `TCommand`, `TShortcut`.
+
+| `bui.widgets.basic`
+| `TLabel`, `TButton`, `TCheckBox`.
+
+| `bui.widgets.edit`
+| `TEdit`, `TMemo`.
+
+| `bui.widgets.controls`
+| `TRadioButton`, `TToggleButton`, `TSlider`, `TProgressBar`, `TSpinEdit`,
+  `TGroupBox`, `TSeparator`, `TStatusBar`.
+
+| `bui.widgets.containers`
+| `TToolBar`, `TToolButton`, `TTabControl`, `TSplitter`.
+
+| `bui.widgets.scrollarea`
+| `TScrollArea`.
+
+| `bui.widgets.menus`
+| `TMenuBar`, `TMenu`, `TMenuItem`, `TComboBox`.
+
+| `bui.widgets.views`
+| `TListView`, `TTreeView`, `TTableView` and their models.
+
+| `bui.widgets.dialogs`
+| `ShowMessage`, `InputQuery`, `ShowFileDialog`, `TDialog` and the
+  standard dialogs.
+
+| `bui.widgets.about`
+| `TAboutDialog`.
+
+| `bui.widgets.codeedit`, `bui.widgets.richtext`, `bui.widgets.diffview`
+| The code editor, formatted text and a diff viewer.
+
+| `bui.widgets.iconview`, `bui.widgets.sidebar`, `bui.widgets.imageview`
+| Icon grids, a navigation list, pictures.
+|===
+
+=== Conventions
+
+The toolkit follows a few rules everywhere, so that a guess is usually
+right.
+
+Names::
+Classes start with `T`, interfaces with `I`, fields with `F`, parameters
+with `A`.  Units are lower-case and dotted, with the prefix `bui`.  Spelling
+is British, in code as in text: the alignment is `alCentre`, not
+`alCenter`, and the colour types are `TColor` and `bui.core.colour`.
+
+Constructors take the parent first::
+`TLabel.Create(Parent, 'text')`.  Creating a widget with a parent puts it in
+that parent.  Every widget takes its parent as the first argument, and the
+arguments that make it what it is (its text, a range) follow.
+
+Enumerations carry a prefix::
+Every value of an enumerated type starts with a short prefix naming the
+type, so that values of different types cannot clash and a value's type is
+clear where it is used.  The prefixes you will meet:
++
+[cols="1,2,3",options="header"]
+|===
+| Prefix
+| Type
+| Values
+
+| `al`
+| `TAlign`
+| `alStart`, `alCentre`, `alEnd`, `alStretch`
+
+| `or`
+| `TOrientation`
+| `orHorizontal`, `orVertical`
+
+| `tk`
+| `TTrackKind`
+| `tkAuto`, `tkFixed`, `tkStar`
+
+| `ts`
+| `TTextStyle`
+| `tsBody`, `tsBodyStrong`, `tsCaption`, `tsHeading1` to `tsHeading3`, `tsMonospace`
+
+| `cr`
+| `TColorRole`
+| `crText`, `crTextSecondary`, `crAccent`, `crError`, `crSurface` ...
+
+| `sr`
+| `TSemanticRole`
+| `srButton`, `srTextField`, `srLabel`, `srRow` ...
+
+| `db`, `dr`
+| `TDialogButton`, `TDialogResult`
+| `dbYes`, `dbNo`, `dbOK`, `dbCancel`; `drYes`, `drNo`, `drOK`, `drCancel`
+
+| `kc`, `md`
+| `TKeyCode`, `TModifier`
+| `kcEnter`, `kcEscape`, `kcF5`, `kcLeft` ...; `mdShift`, `mdControl`, `mdAlt`
+
+| `mb`
+| `TMouseButton`
+| `mbLeft`, `mbRight`, `mbMiddle`
+
+| `wf`, `ws`
+| `TWidgetFlag`, `TWidgetState`
+| `wfVisible`, `wfFocusable`; `wsHover`, `wsPressed`, `wsFocused`
+|===
+
+Methods that do something have `()`::
+Blaise wants the parentheses on every call, even with no arguments:
+`Window.Show()`, `Button.Click()`.  Properties do not take them.
+
+Signals are fields, not properties::
+Each signal is a public field named for what happened, in the past tense:
+`Clicked`, `Toggled`, `ValueChanged`, `TextChanged`, `Closed`.  The fifth
+chapter is about them.
+
+Sizes are logical units::
+All sizes and positions are `Float32` logical units, not device pixels.  A
+window 820 units wide is 820 pixels on an ordinary screen and 1640 on a
+screen with a scale factor of 2.  You never convert.
+
+Text is 0-based UTF-8::
+A string is UTF-8, and positions in text, the caret in an edit for
+example, are 0-based byte offsets.
+
+=== Finding your way
+
+Three things help more than any reference.
+
+* *The widget tests.*  `widgets/src/test/pascal` uses every widget, and the
+  `examples/` directory and the tutorial steps show whole programs.
+* *The source.*  The toolkit is ordinary, readable Blaise, and the
+  declarations of its classes are commented where the name alone does not
+  say enough.  Hexagram, the Blaise IDE, lists a class's members and opens the source of
+  the units your project depends on, so reading the declaration of a widget
+  is one click away.  When you wonder which signals a widget has, its
+  declaration is the answer: look for the public fields of type `TSignal`
+  and `TNotifySignal`.
+* *The headless test driver.*  When a widget does not do what you expect, put
+  it in a window on the headless platform and look at what the semantic tree
+  says about it, or at its bounds.  The same technique checks every claim
+  in this book.

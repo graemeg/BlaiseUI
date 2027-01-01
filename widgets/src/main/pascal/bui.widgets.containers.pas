@@ -86,6 +86,7 @@ type
     FColors: TList<TColor>;
     FClosable: Boolean;
     FTabsVisible: Boolean;
+    FAccessibleName: string;
     FHoverClose: Int;
     { How far the tab strip is scrolled (tabs that do not all fit). }
     FScroll: Float32;
@@ -154,6 +155,8 @@ type
       between (a side bar): the page takes the row's place, and the tabs
       neither take clicks nor keys, nor are they described. }
     property TabsVisible: Boolean read FTabsVisible write SetTabsVisible;
+    { The name a screen reader gives the tab strip, such as Document tabs. }
+    property AccessibleName: string read FAccessibleName write FAccessibleName;
   end;
 
   { Two panes side by side (horizontal) or stacked (vertical) with a
@@ -912,6 +915,7 @@ var
   O: TPointF;
 begin
   ANode.Role := srTabList;
+  ANode.Name := FAccessibleName;
   if not FTabsVisible then
     Exit;
   O := WindowOrigin();

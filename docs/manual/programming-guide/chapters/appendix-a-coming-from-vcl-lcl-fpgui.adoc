@@ -1,0 +1,421 @@
+[appendix#coming-from]
+== Coming from the VCL, the LCL and fpGUI
+
+If you have written programs with the VCL, the LCL or fpGUI, most of what
+you know about how a user interface is *organised* still holds, and most of
+the *names* do not.  This appendix maps one to the other.  It is a lookup
+table, not a tutorial: the chapters of this book explain the BlaiseUI side.
+
+=== What is different, in brief
+
+No form designer; forms are code::
+A window is a class that builds its widgets in its constructor.  There is
+no `.dfm`, `.lfm` or designer to keep in step with the code.  A window's
+layout is written as a tree of boxes and grids, which in practice is shorter
+than the property lists of a form file, and which the window adapts to its
+size.
+
+Widgets are not placed, they are arranged::
+There is no `Left`, `Top`, `Width` or `Height` to set, no `Align`, and no
+`Anchors`.  A widget is put in a box or a grid, with alignment and a share of
+spare room.  See chapter 4.
+
+Events are signals, and there can be many::
+There is no `OnClick` property to assign.  A widget has a `Clicked` signal
+you connect to, and you can connect several handlers.  See chapter 5.
+
+Nothing waits::
+There is no `ShowModal`, no `MessageDlg` that returns an answer, and no
+`Application.ProcessMessages`.  A dialog is a widget over the window, and
+reports through a procedure you give it.  The event loop is never entered a
+second time.
+
+You do not free anything::
+No `Free`, no `Owner`, no `FreeAndNil`.  Objects are reference counted.  A
+parent holds its children.  Where you can make a cycle, with a closure, you
+make the reference weak.  See chapters 3 and 5.
+
+Widgets are drawn by the toolkit, not by the system::
+There is no `Handle`, no `HWND`, no native control underneath.  A window
+looks and behaves the same on every platform, down to the pixel, and it can
+be tested without a display.
+
+Logical units::
+Sizes are `Float32` logical units, and the scale of the screen is applied
+for you.  You do not multiply by `PixelsPerInch`, or by `Monitor.PixelsPerInch`.
+
+Appearance comes from the theme::
+A widget has no `Color` or `Font`.  It takes its colours and fonts from the
+theme, by role (`crText`, `crAccent`), and a label takes a `TextStyle`
+(`tsHeading1`).  A `StyleClass` lets the theme draw one widget differently.
+
+Strings are UTF-8 and 0-based::
+There is one string type.  Indexes start at 0, and `Pos` returns -1 when it
+finds nothing.  There is no `Char`.
+
+Every call has parentheses::
+`Window.Show()`, `Button.Click()`, `Ledger.Count()`.
+
+=== Windows and the application
+
+[cols="2,3,4",options="header"]
+|===
+| VCL, LCL | fpGUI | BlaiseUI
+
+| `TForm`
+| `TfpgForm`
+| A descendant of `TWindow`.  Its constructor takes `(AApp, Title, Width, Height)`
+  and builds the contents.  The contents are one root widget, given to
+  `SetRoot`.
+
+| `Application.Initialize`, `Application.CreateForm`
+| `fpgApplication.Initialize`, `fpgApplication.Run`
+| `TryCreateNativePlatform`, then `TApplication.Create(Platform)` and
+  `TMyWindow.Create(App)`.
+
+| `Application.Run`
+| `fpgApplication.Run`
+| `App.Run()`.  It returns when the last window has closed.
+
+| `Application.Terminate`
+| `fpgApplication.Terminate`
+| `App.Quit()`.
+
+| `Form.Show`
+| `Form.Show`
+| `Window.Show()`
+
+| `Form.Close`
+| `Form.Close`
+| `Window.Close()`; it does not ask.  The title bar's close button asks `CloseQuery`.
+
+| `Form.ShowModal`
+| `Form.ShowModal`
+| A dialog shown with `ShowIn(Window)`, or `ShowMessage(...)`, which tells
+  you its result through a procedure.
+
+| `Form.Caption`
+| `Form.WindowTitle`
+| `Window.Title`
+
+| `OnCreate`
+| `OnCreate`
+| The constructor.
+
+| `OnCloseQuery`
+| `OnCloseQuery`
+| `CloseQuery`, a function that answers at once.  To ask the user, answer
+  `False` and close from the dialog's procedure.
+
+| `OnClose`, `OnDestroy`
+| `OnClose`, `OnDestroy`
+| `Window.Closed`, a signal.
+
+| `OnShow`
+| `OnShow`
+| Nothing: do the work in the constructor, which runs before the window is
+  shown, or when `Show()` is called.
+
+| `OnResize`
+| `OnResize`
+| Nothing: the layout does the work.  Arrange things with boxes and grids
+  and not in a resize handler.
+
+| `Screen`, `Monitor`
+| `fpgApplication`'s screen functions
+| `Application.Platform.ScreenCount()`, `Screen(I)`.
+
+| `TTimer`
+| `TfpgTimer`
+| `Platform.StartTimer(Ms, Proc)`, and `StopTimer`.  A closure runs on the UI
+  thread.
+
+| `TThread.Synchronize`, `Queue`
+| Messages posted to the application
+| `Platform.InvokeLater(Proc)`, from any thread.
+
+| `Application.ProcessMessages`
+| `fpgApplication.ProcessMessages`
+| Do not.  Nothing blocks the loop that would need it.
+|===
+
+=== Widgets
+
+[cols="2,3,4",options="header"]
+|===
+| VCL, LCL | fpGUI | BlaiseUI
+
+| `TLabel`
+| `TfpgLabel`
+| `TLabel`.  The text is `Text`, not `Caption`.
+
+| `TButton`
+| `TfpgButton`
+| `TButton`.  `Text`, and the signal `Clicked`.
+
+| `TEdit`
+| `TfpgEdit`
+| `TEdit`.  `Text`, `Placeholder` (the VCL's `TextHint`), `ReadOnly`, and the signal
+  `TextChanged`.  Enter is the signal `Submitted`.
+
+| `TMemo`
+| `TfpgMemo`
+| `TMemo`.  It has no `Lines`: `Text` holds it all, with line breaks.
+
+| `TCheckBox`
+| `TfpgCheckBox`
+| `TCheckBox`.  `Checked`, and the signal `Toggled`.
+
+| `TRadioButton`, `TRadioGroup`
+| `TfpgRadioButton`
+| `TRadioButton`, with the same parent and `GroupName`; in a `TGroupBox` with a
+  box for the frame and the layout.
+
+| `TComboBox`
+| `TfpgComboBox`
+| `TComboBox`.  `AddItem`, `ItemIndex`, `SelectedText()`, and the signal
+  `SelectionChanged`.
+
+| `TListBox`
+| `TfpgListBox`
+| `TListView` with a `TStringListModel`.
+
+| `TStringGrid`, `TListView` (report)
+| `TfpgStringGrid`
+| `TTableView` with a `TStringTableModel`, or your own `ITableModel`.
+
+| `TTreeView`
+| `TfpgTreeView`
+| `TTreeView`.  Items are `TTreeItem`, made with `AddRoot` and `Add`.
+
+| `TPageControl`, `TTabSheet`
+| `TfpgPageControl`, `TfpgTabSheet`
+| `TTabControl`.  A page is any widget, given to `AddTab`.
+
+| `TPanel`
+| `TfpgPanel`, `TfpgBevel`
+| `TVBox`, `THBox`, `TStack` or `TGrid`.  Nothing is drawn by a box: for a
+  titled frame use `TGroupBox`.
+
+| `TGroupBox`
+| `TfpgGroupBox`
+| `TGroupBox`: holds one widget, a box.
+
+| `TScrollBox`
+| `TfpgScrollFrame`
+| `TScrollArea`, with `SetContent`.
+
+| `TSplitter`
+| `TfpgSplitter`
+| `TSplitter`: its first two children are the panes.
+
+| `TTrackBar`
+| `TfpgTrackBar`
+| `TSlider`.  `ValueChanged`.
+
+| `TProgressBar`
+| `TfpgProgressBar`
+| `TProgressBar`.  `Value` is a fraction from 0 to 1.
+
+| `TSpinEdit`
+| `TfpgSpinEdit`
+| `TSpinEdit`.  `Value`, `Minimum`, `Maximum`, `ValueChanged`.
+
+| `TStatusBar`
+| a panel of labels
+| `TStatusBar`, with `SetField`.
+
+| `TToolBar`
+| a panel of buttons
+| `TToolBar`, with `AddCommand` and `AddButton`.
+
+| `TMainMenu`
+| `TfpgMenuBar`
+| `TMenuBar`, with `AddMenu`, and for each menu `Add` or `AddCommand`.
+
+| `TPopupMenu`
+| `TfpgPopupMenu`
+| A `TMenu`, shown with `ShowContextMenu(Widget, Menu, Point)` on the signal
+  `ContextRequested`.
+
+| `TImage`
+| an image on a widget's canvas
+| `TImageView`.
+
+| `TActionList`, `TAction`
+| commands
+| `TCommand`, given to the window with `AddCommand`, and to buttons, menu
+  items and tool buttons.
+
+| `TOpenDialog`, `TSaveDialog`
+| `TfpgFileDialog`
+| `ShowFileDialog(Window, fdOpen, ...)`, with a procedure that gets the path.
+
+| `ShowMessage`, `MessageDlg`
+| `ShowMessage`, `TfpgMessageBox`
+| `ShowMessage(Window, Title, Text, [dbYes, dbNo], Proc)`.  `InputQuery` is
+  the same, with a procedure.
+|===
+
+=== Properties of every widget
+
+fpGUI's properties follow the same names in most cases (`Hint`, `ShowHint`, `TabOrder`, `Anchors`), so this table is for all three.
+
+[cols="2,5",options="header"]
+|===
+| VCL, LCL
+| BlaiseUI
+
+| `Parent`, `Owner`
+| `Parent`, given when the widget is made: `TLabel.Create(Parent, ...)`.  There
+  is no owner.
+
+| `Left`, `Top`, `Width`, `Height`
+| `Bounds`, read-only; set by the layout.  `Layout.MinSize` and `Layout.MaxSize`
+  ask for a size.
+
+| `Align`
+| The container: `TVBox`, `THBox`, `TGrid`.  `Layout.Stretch` for a widget that
+  takes what is left, as `alClient` does.
+
+| `Anchors`
+| `Layout.HAlign` and `Layout.VAlign`, or a spacer with `Stretch` to push a
+  widget to an edge.
+
+| `Constraints`
+| `Layout.MinSize`, `Layout.MaxSize`.
+
+| `BorderSpacing`, `Margins`
+| `Layout.Margin`; a container's `Padding` and `Spacing`.
+
+| `Visible`, `Enabled`
+| `Visible`, `Enabled`.  A hidden widget takes no room.
+
+| `TabOrder`, `TabStop`
+| `Focusable`.  The order is the order of creation, as the tree has it.
+
+| `Hint`, `ShowHint`
+| `Tooltip`.
+
+| `Color`, `Font`
+| No property: the theme, and for text, `TextStyle` and `ColorRole` of a
+  `TLabel`.  `StyleClass` picks a different look.
+
+| `Cursor`
+| `Window.SetCursorShape`.
+
+| `Tag`
+| None.  A descendant class of your own holds what you need, or the widget's
+  `Name`, which the toolkit does not use.
+
+| `Name`
+| `Name`, which is free text.
+
+| `SetFocus`, `Focused`
+| `SetFocus()`, `HasFocus()`.
+
+| `Invalidate`, `Repaint`, `Refresh`
+| `Invalidate()`.  `RequestLayout()` for a size change.
+
+| `Free`, `Destroy`
+| Nothing to call.  `RemoveChild` takes a widget out of its parent.
+|===
+
+=== Events
+
+fpGUI names its events as the VCL and the LCL do (`OnClick`, `OnChange`, `OnCloseQuery`), so the first column covers all three.
+
+[cols="2,3,4",options="header"]
+|===
+| VCL, LCL, fpGUI | BlaiseUI | Notes
+
+| `OnClick` of a button
+| `Clicked`
+| `Button.Clicked.ConnectMethod(Self, @Save)`.
+
+| `OnClick` of a check box or radio button
+| `Toggled`
+| Receives the new state.  It runs when your code changes `Checked`, too.
+
+| `OnChange` of an edit
+| `TextChanged`
+| Receives the new text.  Runs when `Text := ` is assigned, too.
+
+| `OnChange` of a track bar, spin edit
+| `ValueChanged`
+| Receives the new value.
+
+| `OnSelect`, `OnChange` of a combo box
+| `SelectionChanged`
+| Receives the index.
+
+| `OnChange` of a page control
+| `CurrentChanged`
+| Receives the index.
+
+| `OnDblClick` of a list or grid
+| `Activated`
+| Receives the row.  Enter on a row fires it too.
+
+| `OnSelectionChange` of a list
+| `Selection.Changed`
+| The view's `Selection`, a `TSelectionModel`.
+
+| `OnKeyDown`, `OnKeyPress`
+| A `TCommand` with a shortcut; `Window.KeyPreview`; or, in a widget of your
+  own, an override of `KeyDown`
+| Chapter 5.
+
+| `OnMouseDown`, `OnMouseMove`, `OnMouseUp`
+| Overrides of `PointerDown`, `PointerMove`, `PointerUp` in a widget of your own
+| A widget that is not made by you does not offer them.
+
+| `OnPaint`
+| An override of `Paint(ACanvas)` in a widget of your own
+| A later chapter.
+
+| `OnEnter`, `OnExit`
+| An override of `FocusChanged`
+| In a widget of your own.
+
+| `OnResize` of a widget
+| Nothing
+| See the layout chapter.
+|===
+
+A signal is emitted when the value changes, whoever changed it.  If you have
+code that relies on a handler running only for the user's own actions,
+wrap your assignment in `Blocked` (chapter 5), or keep a flag.
+
+=== A form, the VCL way and the BlaiseUI way
+
+In the VCL, an edit, a button that is enabled only when the edit has text,
+and a check box that shows a hidden panel are components in the form's file,
+with their positions as numbers, and two event handlers in its unit.  In
+BlaiseUI it is this, in the window's constructor, and the positions are
+whatever fits:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.widgets.pas[tag=state]
+----
+
+=== From fpGUI in particular
+
+Much of BlaiseUI will be familiar if you know fpGUI.  It is not a port, but
+it keeps what fpGUI did well: custom-drawn widgets that look the same on
+every platform, a clean split between the windowing layer and the widget
+layer, and commands (`TCommand`) that a menu, a tool button and a
+shortcut share.  What is different:
+
+* Coordinates are floating-point logical units, and the scale is the
+  toolkit's business, so fractional scaling such as 125% and 150% works.
+* Layout is done by container objects, and there is one protocol (measure and
+  arrange) for all of them, in place of `Align` and `Anchors`.
+* Menus, combo-box lists, tooltips and dialogs are drawn inside the window
+  over its content, and no nested event loop is started.  Popups do not
+  have windows of their own.
+* An event has a list of handlers, not one slot.
+* Objects are reference counted.
+* The toolkit has its own font engine, text layout (with bidirectional
+  text and input methods) and accessibility tree.

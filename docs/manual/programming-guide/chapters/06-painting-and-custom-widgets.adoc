@@ -1,0 +1,362 @@
+[#custom-widgets]
+== Painting and custom widgets
+
+BlaiseUI draws every widget itself, on every platform, with the same code.
+There is no native button underneath, so a widget of your own is not a
+second-class citizen: it is built from the same parts as `TButton` and
+`TSlider`, and is drawn, focused, themed and described to a screen reader in
+the same way.  This chapter builds one, a row of stars that the user can
+click to rate something, and uses it to explain how painting works, how a
+widget hears the pointer and the keyboard, and what it owes to the themes
+and to assistive technology.
+
+=== What a widget is made of
+
+A widget does four jobs, and each is a virtual method you override:
+
+[cols="2,5"]
+|===
+| Job | Methods
+
+| Say how big it would like to be
+| `MeasureContent`
+
+| Draw itself
+| `Paint`, and for the rare widget `PaintOverlay` and `PaintShadow`
+
+| Answer the user
+| `PointerDown`, `PointerMove`, `PointerUp`, `PointerEnter`, `PointerLeave`,
+  `Wheel`, `KeyDown`, `KeyUp`, `TextInput`, `FocusChanged`
+
+| Describe itself to assistive technology
+| `Describe` and `PerformAction`
+|===
+
+Almost every widget overrides three or four of them.  The rating bar
+overrides `MeasureContent`, `Paint`, the pointer methods, `KeyDown` and
+`Describe`:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=rating-class]
+----
+
+Three things in the declaration follow conventions that every widget in the
+toolkit keeps:
+
+* The constructor takes the parent, `AParent`, and passes it to `inherited
+  Create`.  That is how `TLabel.Create(Column, 'text')` adds the new widget
+  to `Column`, as chapter <<widgets>> describes.
+* State the outside world cares about is a property with a setter, and a
+  signal, here `Changed`, says when it changes.  The signal is a public field,
+  as it is on `TSlider`.
+* The overridden methods are `protected`.  They are called by the window,
+  never by you.  You ask for a repaint with `Invalidate`; you never call
+  `Paint`.
+
+The constructor makes the signal, and says that the widget can take the
+keyboard focus.  A widget is not focusable until it says so:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=rating-create]
+----
+
+=== Saying how big: `MeasureContent`
+
+Chapter <<layout>> described the measure pass: a parent asks each child how
+big it would like to be, given the room on offer.  `MeasureContent` is your
+half of that conversation.  It returns the widget's natural size, inside its
+margin, which the parent then adds to its own arithmetic:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=rating-measure]
+----
+
+This widget does not depend on the room it is offered, so it ignores the
+constraints.  A widget that does, such as a label that wraps its text, reads
+`AConstraints.MaxWidth` and answers with the height that width leads to.
+`Unbounded`, a very large number, means "no limit".
+
+You do not need to apply `Layout.MinSize` or `Layout.MaxSize` yourself;
+`Measure`, which calls `MeasureContent`, applies them to your answer.
+Results are cached until something calls `RequestLayout`, so the method
+must depend only on what the widget holds and on the constraints.  If the
+widget's natural size changes, say because it now shows more text, call
+`RequestLayout()`; calling `Invalidate()` alone would repaint it at the old
+size.
+
+=== Drawing: `Paint`
+
+`Paint` receives an `ICanvas` whose origin is the top-left corner of the
+widget.  Coordinates are in *logical units*, as everywhere in BlaiseUI, and
+the canvas scales them for the display, so a widget never asks for the
+scale factor and never multiplies by it.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=rating-paint]
+----
+
+The listing shows the habits worth forming.
+
+Colours and sizes come from the theme.:: `Theme()` is the application's
+theme, and `T.Color(crAccent)` is its accent colour in the current light or
+dark appearance.  The rating bar never writes `#f59e0b`, so it follows a
+change of theme, dark mode and the high-contrast themes without a line of
+code.  Chapter <<themes>> lists the roles and metrics.
+The state is read, not stored.:: `States()` returns the set of
+`TWidgetState`: `wsHover`, `wsPressed`, `wsFocused`, `wsFocusVisible`,
+`wsDisabled`, `wsChecked`, `wsSelected`, `wsInvalid`.  The widget does not
+keep a "disabled" flag of its own; it asks.
+The focus ring is the theme's.:: `PaintFocusRing` draws it, and only when
+`wsFocusVisible` is set, which means the focus arrived by the keyboard.  A
+click does not show a ring, a Tab does, and the theme decides how it looks.
+Nothing is left to clean up.:: The canvas has a state stack (`Save` and
+`Restore`) for transforms and clips; if you use it, restore what you saved.
+
+The canvas draws shapes, paths, text, images and effects:
+
+[cols="2,5"]
+|===
+| Group | Members of `ICanvas`
+
+| State
+| `Save`, `Restore`, `Translate`, `Scale`, `Transform`, `ClipRect`,
+  `ClipRoundRect`, `ClipPath`
+
+| Shapes
+| `FillRect`, `FillRoundRect`, `FillEllipse`, `StrokeRect`, `StrokeRoundRect`,
+  `DrawLine`, `FillPath`, `StrokePath`
+
+| Effects
+| `DrawBoxShadow`, `PushLayer` and `PopLayer` (draw a group with one opacity)
+
+| Images
+| `DrawImage(Image, Source, Destination, Sampling)`
+|===
+
+A fill or a stroke takes a `TPaint`, made with `PaintSolid(Colour)` or one
+of the gradient constructors in `bui.graphics.paint`, and a stroke also
+takes a `TStrokeStyle`.  A `TPath` (`bui.graphics.path`) has `MoveTo`,
+`LineTo`, `QuadTo`, `CubicTo`, `Close`, and shortcuts such as `AddRect`,
+`AddCircle`, `AddArc` and `AddPolygon`, as the star uses.  Text is drawn with
+a `TTextLine` (`bui.text.layout`): create it from a font and a string, then
+`DrawAt(Canvas, TopLeft, Paint)`.  The fonts come from the theme too:
+`Theme().Font(tsBody)`.
+
+TIP: The same drawing code runs on the reference software renderer, and is
+recorded and replayed by the GPU renderers, so a custom widget looks the
+same in both.  Paint is deterministic: nothing in `Paint` should depend on
+the time, on random numbers, or on anything that is not the widget's state,
+or its test cannot compare pixels.
+
+==== What is painted, and in what order
+
+The window paints a widget in this order:
+
+. `PaintShadow`, before any clip, so it may reach outside the bounds.
+. `Paint`, the widget's own content.
+. The children, each the same way.
+. `PaintOverlay`, over the children.
+
+So a container paints its background in `Paint`, its children follow, and
+anything that must sit on top of the children, a drop indicator perhaps,
+goes in `PaintOverlay`.
+
+By default a widget's painting is *not* clipped to its bounds.  Keep to your
+bounds anyway: the window repaints only the part of the screen that changed,
+and it works out that part from the widget's `InkBounds`, the bounds plus the
+focus ring's reach.  If a widget really draws farther out, as a popup's drop
+shadow does, override `InkBounds` to say how far, or it leaves marks behind
+when it moves.
+
+==== Asking for a repaint
+
+`Invalidate()` records that the widget's area is damaged.  Nothing is drawn
+at once; the window repaints the damaged regions in its next frame, and a
+frame paints only the widgets that touch the damage.  You can call
+`Invalidate()` as often as you like in one event handler, and the widget is
+drawn once.
+
+Call it from setters, as `SetValue` does:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=rating-value]
+----
+
+Three details of that method recur in most widgets.  It clamps the value into
+its range.  It leaves early when nothing changed, so setting the same value
+is free and does not wake anyone.  And it emits the signal _after_ the state
+and the display are up to date, so a handler that reads the widget sees the
+new value.
+
+Two variations exist.  `InvalidateArea(Rect)` repaints only a rectangle in
+local coordinates, for a widget with an expensive `Paint` and a small
+change.  Such a widget can also ask `PaintArea()` inside `Paint` for the
+part being repainted, and draw only that.  `RequestLayout()` is the heavier
+call, for a change of size, and it repaints what moves.
+
+=== Listening: pointer, wheel and keyboard
+
+The window gives a pointer event to the widget under the pointer, and if
+that widget returns `False` the event *bubbles* to its parent, and so on up
+the tree, until a widget returns `True`.  Two rules make this easy to live
+with:
+
+* Pressing a button gives *capture* to the widget that was under the pointer:
+  the move and release events that follow go to it wherever the pointer goes,
+  until the button is released.  A slider needs no code to keep tracking a
+  drag that leaves its bounds.
+* A press also focuses the nearest focusable, enabled widget at or above the
+  target, without showing the focus ring.
+
+The position in the event is in the widget's own coordinates, so the
+rating bar can work with its own geometry:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=rating-pointer]
+----
+
+`PointerDown` handles only the left button, and only when the press is on a
+star; it returns `True` to say it used the event.  A right click returns
+`False`, so it bubbles up to a parent that might show a context menu.
+`PointerMove` tracks the star under the pointer for a hover preview and
+returns `False`, since looking at a move does not consume it, and
+`PointerLeave` ends the preview.
+
+A disabled widget is skipped by the pointer, and so is one that is not
+visible, so `PointerDown` and the others need not check `Enabled` or
+`Visible`.
+
+For a shape that is not a rectangle, override `HitTest(Point)` to say which
+points count as the widget; the default is its bounds.  A tooltip popup
+overrides it to return `False`, so that the pointer goes straight through.
+
+The keyboard goes to the focused widget, and bubbles up the same way:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=rating-keys]
+----
+
+Return `True` only for keys you used, so that Tab moves on and Escape
+still reaches the dialog that holds the widget.  Printable text arrives
+through `TextInput` rather than `KeyDown`, because it may come from an
+input method; a widget that takes typing overrides `TextInput`, and a
+text-editing one also `TextInputCaret` so the input method can place its
+window.  Application shortcuts are tried *before* the widget (chapter
+<<signals-and-events>>); a widget such as an editor that needs a key
+like Ctrl+A for itself claims it by overriding `ClaimsShortcut`.
+
+`Wheel` works as the pointer does, and takes the scroll distance in the
+event.
+
+=== Describing the widget: `Describe`
+
+A screen reader cannot read pixels.  Each widget fills in a `TSemanticNode`
+that says what it is (`Role`), what it is called (`Name`), its `Value`,
+its `States` and what can be done to it (`Actions`):
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=rating-describe]
+----
+
+There is no "rating" role, so the widget uses `srSlider`, the closest: a
+value the user can increase and decrease.  Choose the role for what the
+user can _do_, because that is what assistive technology tells them.  The
+`Value` is text, so it can say "3 of 5" rather than a bare number.  The
+actions the node lists are those `PerformAction` handles, because an
+assistive technology, or the test driver, calls it.
+
+`Name` is what the control is called.  The rating bar has no visible text of
+its own, so it is given an `AccessibleName` by whoever uses it.  Chapter
+<<accessibility>> goes into this in full.
+
+The test driver finds widgets through these nodes, so a widget that describes
+itself properly is also a widget that can be tested, as the last section
+shows.
+
+=== Letting go
+
+A widget's signals hold handlers, and a handler often holds the window that
+owns the widget, which holds the widget: a cycle that reference counting
+cannot free on its own.  When a window closes, the toolkit lets go of every
+widget in it and calls `ReleaseHandlers` on each, so a widget that has a
+signal overrides it to clear the signal:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=rating-release]
+----
+
+Call `inherited`, and check the signal for `nil`, as the standard widgets
+do.
+
+=== Using the widget
+
+A custom widget is used like any other:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=rating-use]
+----
+
+Run it with `guide-examples rating`.  The widget is aligned to the start so
+that it keeps its natural width instead of stretching across the window,
+which would leave the stars at the left of a wide empty rectangle.
+
+=== Building a widget out of other widgets
+
+Not every custom widget draws.  A *composite* widget derives from a
+container, usually `TVBox`, `THBox` or `TGrid`, and creates its parts in its
+constructor:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=search-class]
+----
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=search-create]
+----
+
+The parts are its children, created with the composite as their parent; it
+lays them out as a box does, and ownership follows the tree.  A composite
+forwards what the outside world cares about, here through its own `Search`
+signal, which the constructor connects to the parts.  Prefer a composite whenever the parts already exist: it takes
+no painting, no input and no `Describe`, because each part brings its own.
+
+=== Testing a custom widget
+
+Every behaviour above has a test in the examples, on the headless backend,
+with no display.  The test driver clicks where the star is, presses keys and
+performs semantic actions, and can take a screenshot and read a pixel:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/guide.tests.pas[tag=rating-test]
+----
+
+That test asserts on colour the way a user would see it: star four is
+unlit, the pointer moves over it, it is lit, the pointer leaves, and it is
+unlit again.  Note that it reads the expected colours from the theme rather
+than repeating hex codes.  Chapter <<testing>> covers the driver.
+
+=== Summary
+
+* A widget measures itself, paints itself, answers input and describes
+  itself; each is an overridden method, and the window calls them.
+* `Paint` draws in logical units, from the theme's colours and metrics, and
+  from the widget's state.
+* `Invalidate()` asks for a repaint; `RequestLayout()` asks for a new
+  layout.
+* Input bubbles up the tree until someone returns `True`; a press gives the
+  widget under it capture until release.
+* Describe the widget, and release its handlers.
+* Prefer a composite of existing widgets to a new painted one.

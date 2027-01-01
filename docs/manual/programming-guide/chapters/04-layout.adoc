@@ -1,0 +1,326 @@
+[#layout]
+== Layout
+
+A BlaiseUI program never says where a widget goes.  It says which container
+the widget is in, in what order, and what the widget wants from the space
+around it, and the containers work out the rest.  This is how the window
+stays right when the user resizes it, when the text becomes longer in
+another language, and when the screen has a different scale.  It also
+means that layout is the part of the toolkit that a newcomer is most
+likely to find surprising, so this chapter goes slowly.
+
+=== The two passes
+
+Every widget takes part in two passes, and the window runs them, once per
+frame, when something has asked for it.
+
+. *Measure.*  The parent asks the widget how big it would like to be, and
+  says how much room there is.  A label answers with the size of its text, a
+  button with its text and padding, a box with the sizes of its children
+  added up.
+. *Arrange.*  The parent decides the widget's final rectangle, using the
+  sizes it measured and the space it has, and tells the widget.  A
+  container then arranges its own children inside that rectangle.
+
+So a widget's size is a negotiation.  The widget says how big it wants to
+be (its *natural size*), the container says what it can give, and the
+container's rules decide who gets the difference.  You influence the
+negotiation through the widget's `Layout` field, and the container's own
+properties.
+
+=== The Layout field
+
+Every widget has a `Layout` record, of type `TLayoutParams`, which its
+parent reads.
+
+[cols="2,5"]
+|===
+| Field | Meaning
+
+| `Margin`
+| Space kept clear outside the widget (`TInsets`).
+
+| `HAlign`, `VAlign`
+| Where the widget sits in the space it is given, across that space: `alStart`,
+  `alCentre`, `alEnd` or `alStretch`.  The default is `alStretch`, in both
+  directions.
+
+| `Stretch`
+| A share of the spare room along the box's main axis.  The default, 0, means
+  the widget takes only its natural size.
+
+| `MinSize`, `MaxSize`
+| Limits on the widget's size (`TSizeF`), natural or stretched.  By default 0
+  and `Unbounded`.
+
+| `Row`, `Column`, `RowSpan`, `ColumnSpan`
+| The cell in a grid.  `TGrid.Place` sets them for you.
+|===
+
+`Layout` is a field, so you set a part of it directly:
+
+[source,blaise]
+----
+Heading.Layout.HAlign := alStart;
+Table.Layout.Stretch := 1;
+Button.Layout.Margin := TInsets.Uniform(8);
+----
+
+The names are British: `alCentre`.  A misspelling is a compile-time error,
+not a silent default.
+
+`TInsets` says how much room on each side.  `TInsets.Uniform(8)` is 8 on all
+four, `TInsets.Symmetric(16, 8)` is 16 to the left and right and 8 above
+and below, and `TInsets.Create(L, T, R, B)` names all four.
+
+If you change a widget's `Layout` after the window has been shown, the window
+does not know, because `Layout` is a plain field.  Tell it:
+
+[source,blaise]
+----
+Button.Layout.Stretch := 3;
+Button.Parent.RequestLayout();
+----
+
+Properties of widgets and containers that affect the layout, such as `Text`,
+`Spacing` and `Padding`, do this themselves.  Changing `Layout` in the
+constructor, before the first layout, needs nothing.
+
+=== Boxes
+
+`THBox` arranges its children in a row, left to right, and `TVBox` in a
+column, top to bottom.  They are the containers you will use most, and
+most windows are boxes inside boxes.  A box has two properties:
+
+`Padding`:: Space between the box's edge and its children (a `TInsets`).  The
+default is none.
+`Spacing`:: Space between neighbouring children, in logical units.  The default is 8.
+
+The direction the box lays its children along is its *main axis*:
+horizontal for a `THBox`, vertical for a `TVBox`.  The other direction is
+the *cross axis*.  The two axes behave differently, and nearly every box
+puzzle comes from mixing them up.
+
+==== The cross axis: alignment
+
+Across the box, each child is given the whole width (in a column) or the
+whole height (in a row), and `HAlign` (column) or `VAlign` (row) says what
+it does with it.  The default is `alStretch`: *the child fills it*.  That
+is why a button in a `TVBox` is as wide as the window: it was stretched
+across.  To keep a button at its natural width, align it:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.layout.pas[tag=align]
+----
+
+The four buttons in this column are the whole width, then at the start,
+in the centre and at the end of the column.  `alStart` is the left edge of
+a column.
+
+Alignment works on the cross axis only.  In a column, `VAlign` has no effect,
+because a column's vertical direction is its main axis, which is governed
+by `Stretch`.
+
+==== The main axis: natural sizes and Stretch
+
+Along the box, each child is first given its natural size, and the children
+and the spacing between them are added up.  If the box is larger than that
+total, there is *spare room*.  If no child has a `Stretch`, the spare room is
+left over at the end of the box.  A child with a `Stretch` greater than 0
+takes a share of it, in proportion to its `Stretch`, *in addition to* its natural
+size.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.layout.pas[tag=stretch]
+----
+
+`Fixed` keeps its natural width.  The spare room is divided one to three
+between `A` and `B`, and each gets its share on top of its natural width.
+So the value of `Stretch` means something only *relative to the other
+stretching children of the same box*:
+
+* One stretching child takes all the spare room, whether its `Stretch` is 1,
+  20 or 100.  That is why changing the value of a lone child changes nothing.
+* Two children with `Stretch` 1 and 1 share it equally, and so do two with 20
+  and 20, and with 100 and 100.
+* Two children with 1 and 3 share it one to three.
+
+It is a weight, as in other toolkits' "weight" or "flex" properties.  A
+simple way to see it is to look at what the box does first: add up the
+natural sizes, take that from the room, and split what is left by the
+weights.
+
+It follows that `Stretch` does not make children proportional in
+*total* size, only in the *extra* size.  `A` and `B` above have different
+natural widths, so they do not end up three to one.  If you need widths in
+proportion, use a grid with star tracks, below.
+
+===== Pushing something to the edge
+
+There is no "align right" for a widget in a row, because the row hands out
+its room by `Stretch`.  What you use instead is a spacer: an empty widget
+that wants nothing and is given all the spare room.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.layout.pas[tag=spacer]
+----
+
+The title is at the left, the button at the right, and the spacer takes what is
+between them.  This is the replacement for an anchor to the right edge, and
+for a right-aligned `TPanel`.
+
+==== When there is not enough room
+
+If the children's natural sizes add up to more than the box has, and none of
+them stretches, the box shrinks them in proportion to their sizes, so that
+they fit.
+
+=== Grids
+
+A `TGrid` is for things that line up in columns: a form of labels and
+edits, a table of controls.  You declare the columns and rows, each with a
+*kind*, and place each child in a cell.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.layout.pas[tag=form]
+----
+
+A track (a row or a column) has one of three kinds:
+
+[cols="1,5"]
+|===
+| Kind | Size
+
+| `tkAuto`
+| As large as the largest widget in it (ignoring those that span several
+  tracks).  The label column above is as wide as `Home town`, the longest label.
+
+| `tkFixed`
+| The number of logical units you give: `AddColumn(tkFixed, 120)`.
+
+| `tkStar`
+| A share of what the fixed and auto tracks leave, in proportion to the
+  value: `AddColumn(tkStar, 3)`.  With one star column, as above, it is all of it.
+|===
+
+In a grid, a star track's value *is* a proportion of the whole.  This is what
+to use when things have to be in proportion:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.layout.pas[tag=proportions]
+----
+
+`Place(Child, Row, Column)` puts a child in a cell, and
+`Place(Child, Row, Column, RowSpan, ColumnSpan)` lets it cover several.  A
+child is aligned inside its cell by its own `HAlign` and `VAlign`, which
+default to filling it.  In the form the labels have `VAlign := alCentre`,
+so that a label sits against the middle of an edit, and not at the top of
+its row.
+
+`RowSpacing` and `ColumnSpacing` (8 by default) and `Padding` work as in a
+box.
+
+WARNING: `Place` sets the child's `Row`, `Column` and spans, and does not add it.
+The child must be created with the grid as its parent, or added with
+`AddChild`.  A child that is in a cell that does not exist (row 5 in a grid
+with two rows) is skipped and never arranged.
+
+=== Stacks
+
+A `TStack` puts all its children in the same area, one over the other.  Each
+child is aligned within the whole of it by `HAlign` and `VAlign`, and kept
+off the edges by `Margin`.  It is the tool for a badge on a picture, a
+message over a view, or a translucent layer.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.layout.pas[tag=badge]
+----
+
+The plain `TWidget` behaves as a stack too, which is why the root of a new
+window is one.  Later children are painted over earlier ones.
+
+=== Size limits
+
+`MinSize` and `MaxSize` limit the size of a widget.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.layout.pas[tag=limits]
+----
+
+`Wide` asks for at least 300 units, and gets them.  `Narrow` would like to be
+as wide as its text, and is held to 100 at the most.  `Fixed` has a minimum and
+a maximum that are the same, and so is exactly that size.
+
+`MaxSize` also holds when the layout stretches the widget.  Make `Narrow`
+fill its column, with `HAlign := alStretch`, and it still stops at 100 units
+and sits at the start of the space; in a row, a child with a `Stretch` stops
+growing at its `MaxSize`, and the children that can still grow share what it
+could not take.  `MinSize` only ever makes a widget larger than it would
+be, so where the two disagree the minimum wins.  To give a widget a fixed
+size, set `MinSize` and `MaxSize` to it, as `Fixed` does.
+
+=== Margin, padding and spacing
+
+Three different gaps, and it helps to keep them apart:
+
+* *Padding* belongs to a container, and is the space inside it, round the
+  outside of its children.
+* *Spacing* belongs to a container, and is the space between its children.
+* *Margin* belongs to a child, and is the space kept clear round it.  A box
+  or a grid adds it to the child's size when it lays it out, and a stack
+  keeps the child that far from the edge.
+
+A uniform margin is nearly always better given to the container as
+`Padding` and `Spacing`, so that the children need not carry it.
+
+=== Pixels
+
+Layout works in logical units, and then snaps each widget's edges to device
+pixels, so that at 125% or 150% two neighbours still share the same edge, and
+lines are sharp.  It can make a rectangle a pixel larger or smaller than a
+calculation by hand predicts.  This is why the tests for this chapter
+compare bounds with a tolerance of a pixel or so.  The result is
+deterministic: it is the same on every platform.
+
+=== Recipes
+
+A form::
+A `TGrid` with a `tkAuto` column for the labels and a `tkStar` column for the
+fields, as above.
+A button row at the bottom of a window::
+A `THBox` with a spacer (`Stretch := 1`) in front of the buttons, in a `TVBox`
+whose main content has `Stretch := 1`.
+A toolbar over a content area over a status bar::
+A `TVBox` of three children: the toolbar, the content with `Stretch := 1`,
+and the status bar.
+Two panes::
+A `TSplitter`, when the user should move the divider; a grid with star
+columns when they should not.
+Something centred in the window::
+A `TStack` or the plain root, with the child's `HAlign` and `VAlign` both
+`alCentre`.
+Rows that line up like a table, with different content::
+A `TGrid` with `tkAuto` columns.  The widest cell of each column decides.
+
+=== When the layout is not what you expected
+
+Look at the bounds.  `Widget.Bounds` and `Widget.WindowBounds()` say what the
+layout decided.  They are only right after the window has been laid out, so
+the easy way to see them is a test that shows the window on the headless
+platform and prints them, as the tests behind this chapter do.  Then ask:
+
+* Is the widget in the container you think it is?  `Widget.Parent` says.
+* Is it the main axis or the cross axis?  `Stretch` works along one,
+  `HAlign` and `VAlign` across the other.
+* Is another widget at `Stretch := 1` taking the room?  The only widget
+  with a stretch takes all the spare room.
+* Is a widget `Visible := False`?  It takes no room.
+* Did you change `Layout` after showing the window, without
+  `RequestLayout()`?

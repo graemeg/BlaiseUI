@@ -1,0 +1,280 @@
+[#menus-and-dialogs]
+== Menus, toolbars and dialogs
+
+A typical desktop program is a window with a menu bar across the top, a tool
+bar below it, a working area, a status bar along the bottom, and dialogs that
+appear when the program needs to ask something.  This chapter builds that
+shape, and explains the two ideas that make it smaller than it sounds: an
+action is a *command* that menus, buttons and shortcuts share, and a dialog
+is not a loop, it is a *popup* that calls you back.
+
+=== One action, many ways to reach it
+
+Chapter <<signals-and-events>> introduced `TCommand`: a named action with a
+shortcut, a state and a `Triggered` signal.  A menu item, a tool button and a
+keyboard shortcut for the same action should be one command, shown three
+ways, so that they cannot disagree:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.dialogs.pas[tag=shell-commands]
+----
+
+Text with an ampersand marks a *mnemonic* letter: in `&New...` it is the N, and
+`&&` is a literal ampersand.  The marker is not part of the text shown, nor of the name
+a screen reader or a test uses for the item: `'New...'`.
+
+`AddCommand` gives the command to the window, which is what makes its shortcut
+work wherever the focus is.  Menus and tool buttons bound to a command show
+its text, its shortcut, and its state: set `Rename.Enabled := False` and the
+menu item and the tool button both grey out, and the shortcut stops working.
+
+In the example, the enabled state follows the selection:
+
+[source,blaise]
+----
+procedure TShellWindow.SelectionChanged();
+begin
+  FRename.Enabled := FList.CurrentRow() >= 0;
+  FDelete.Enabled := FList.CurrentRow() >= 0;
+end;
+----
+
+You can also give a command an `OnUpdate` closure, which is run just before a
+menu that holds the command opens, for state that is cheaper to work out at
+that moment than to keep up to date.
+
+=== The menu bar
+
+A `TMenuBar` is a widget, placed like any other, at the top of a vertical
+box.  It is drawn in the window on every platform; BlaiseUI does not yet use
+the macOS global menu bar.  You ask the bar for each menu with `AddMenu`, and
+fill the menu:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.dialogs.pas[tag=shell-menus]
+----
+
+A `TMenu` has:
+
+[cols="2,5"]
+|===
+| Member | Use
+
+| `AddCommand(Command)`
+| An item that shows the command and runs it.  Use this for anything that also
+  has a shortcut or a button.
+
+| `Add(Text, Action)`
+| An item with a closure as its action, for one that belongs only here.
+
+| `AddSeparator()`
+| A line between groups.
+
+| `AddSubMenu(Text)`
+| An item that opens another menu, which it returns.
+|===
+
+`Add` and `AddSubMenu` return the item or the menu, so that you can set `Enabled`,
+or `Checkable` and `Checked` for an item that is a switch.  The keyboard works
+as users expect: Up and Down move, Enter or Space chooses, Right opens a submenu,
+Left closes it, and Escape closes the menu.
+
+NOTE: The *Quit* item's closure captures `Self` weakly, as chapter
+<<signals-and-events>> recommends for a closure held by something the window
+owns.
+
+=== The tool bar and the status bar
+
+`TToolBar` is a horizontal box of flat buttons.  `AddCommand` adds a button
+that follows a command, with its shortcut in the tooltip; `AddButton(Text)`
+adds one you connect yourself, and `AddSeparator` a gap.  A `TToolButton` may
+carry an `Icon`, and with `IconOnly` its text becomes the tooltip and the
+accessible name.  `Checked` latches it down, and `DropDown` gives it an arrow and
+says that it shows a menu.
+
+`TStatusBar` is a strip of text fields, the first of which stretches:
+`TStatusBar.Create(Parent, FieldCount)` and `SetField(Index, Text)`.
+
+Both are widgets like the rest, so the window of this chapter is built as a
+vertical box with the menu bar, the tool bar, the list that stretches, and the
+status bar, in that order.  Run `guide-examples shell` to see it.
+
+=== Context menus
+
+A context menu is a menu shown at a point.  Lists emit `ContextRequested` for a right
+click and for the Menu key (chapter <<lists-trees-and-tables>>); other
+widgets override `PointerDown` and look for the right button.  `ShowContextMenu`
+does the rest:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.dialogs.pas[tag=shell-context]
+----
+
+The point is in the widget's own coordinates, which a list supplies in
+`ContextPoint`.  The menu closes when an item is chosen or when the user clicks
+elsewhere.  `ShowDropDownMenu(Widget, Menu)` shows a menu below a widget
+instead, for a tool button with `DropDown`.
+
+Use the same commands the menu bar uses, as here.  Then the context menu
+disables "Delete" when the menu bar does, for the same reason.
+
+=== Dialogs are popups that call back
+
+In the VCL and the LCL a modal dialog is `ShowModal`: the call does not
+return until the user has answered, because it runs a nested event loop.
+BlaiseUI does not do that.  The loop has one level, and a dialog is a
+*modal popup*, a widget drawn over its window, which blocks the window behind
+it and *calls you back* when the user answers.  The call that shows it returns at once:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.dialogs.pas[tag=shell-delete]
+----
+
+Read that from the top: the function asks, and returns.  Whatever must happen
+_after the answer_ is in the closure, which runs later, in the event handler
+for the button the user clicked.  Anything the code needs then must be captured
+by the closure, as `Row` and `Name` are.
+
+This has consequences worth getting used to:
+
+* Code after the call to `ShowMessage` runs *before* the user has answered.
+  A line such as `Deleted := True` after it is a bug.
+* The window behind is blocked, so what the closure captured is nearly always
+  still valid.  It is not certain, because a timer or another thread's
+  message can change things; check what you must.
+* There is no way to get the answer as a return value, and no `ModalResult`
+  to read after the call.  If a function must return an answer, take a
+  completion callback as its own parameter.
+* A test can drive the dialog without a nested loop: find its button, click it,
+  and look at what the closure did.
+
+==== The standard dialogs
+
+[cols="2,5"]
+|===
+| Call | Asks
+
+| `ShowMessage(Window, Title, Text, Buttons, OnResult)`
+| A message with the buttons in a set of `dbOK`, `dbCancel`, `dbYes` and
+  `dbNo`; the closure gets a `TDialogResult` (`drOK`, `drCancel`, `drYes`,
+  `drNo`).
+
+| `InputQuery(Window, Title, Prompt, Default, OnDone)`
+| A line of text; the closure gets `(Ok, Text)`.
+
+| `ShowFileDialog(Window, Mode, Title, Directory, Filter, OnDone)`
+| A file or folder (`fdOpen`, `fdSave`, `fdFolder`); the closure gets `(Ok, Path)`.
+
+| `ShowColourDialog(Window, Initial, OnDone)`
+| A colour; the closure gets `(Ok, Colour)`.
+
+| `ShowFontDialog(Window, OnDone)`
+| A font; the closure gets `(Ok, Font)`.
+|===
+
+`ShowMessage` with `[dbYes, dbNo]` makes Yes the default button, and with
+`[dbOK]` or no buttons at all makes OK the default.  The default answers to Enter, and
+Escape always answers `drCancel`, so a dialog you open is already usable from
+the keyboard.  Here is a rename:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.dialogs.pas[tag=shell-rename]
+----
+
+The input field starts with its text selected, so the user can type at once.  `Ok` is false when the
+user cancelled; always check it.
+
+The file dialog is drawn by the toolkit, so it looks and behaves the same on every
+platform, with places (shortcuts) that the user can rearrange, a details or icons view, and
+a "Files of type" list.  The filter is one or more choices separated by `|`, each a
+text with patterns in brackets, or bare patterns:
+`'Ledgers (*.ledger)|All files (*)'`, `'*.png;*.jpg'` or `'*'`.
+
+=== A dialog of your own
+
+To ask for something the standard dialogs do not, derive from `TDialog`.  Put
+the widgets in `Content()`, a vertical box, the buttons in the row below it
+with `AddButton(Text, Result, IsDefault)`, and override `Accept` to refuse an
+answer:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.dialogs.pas[tag=name-dialog]
+----
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.dialogs.pas[tag=name-dialog-impl]
+----
+
+`Accept` is asked when the user answers `drOK` or `drYes`, by button, by Enter
+or by a screen reader, and returning `False` keeps the dialog open.  That is the
+place for validation: say what is wrong, and let the user correct it.  `drCancel`
+and `drNo` are never asked.
+
+Show it the same way as the others, with a result closure:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.dialogs.pas[tag=shell-new]
+----
+
+`Dialog.ShowIn(Window)` shows it centred over the window, and focuses its first
+focusable widget (the text field here), or else the default button.  Besides
+`OnResult`, the dialog has a `Finished` signal, for a second listener.
+
+A button that does something without closing the dialog, "Copy" or "Details",
+is `AddActionButton(Text, Action)`.  An "Apply" button, `drApply`, reports
+to the closure without closing.
+
+NOTE: A dialog is finished with once it closes: its content is released, and
+so are the handlers it held.  Do not keep a dialog to show again.  Create a new one
+each time.
+
+=== Other popups
+
+A menu, a combo box's list, a dialog and a tooltip are all `TPopup`s: a
+widget drawn above its window, not inside the layout.  `Window.ShowPopup(Popup,
+Anchor, Placement)` shows one next to a rectangle in window coordinates:
+`plBelow`, `plAbove` or `plRight` of it, `plCentre` in the window, or `plAt` the
+anchor's corner, as a context menu is.  A popup is moved to stay inside the
+window, and `plBelow` flips above the anchor if there is no room.
+
+A popup has three switches:
+
+`Modal`:: Blocks the rest of the window; off by default, and on for dialogs.
+`DismissOnOutsideClick`:: Closes when the user clicks anywhere else; on by
+default, and so it is for menus.
+`TakesFocus`:: Moves the keyboard focus into it when shown; on by default.
+
+and `Close()` closes it.  Escape closes a popup that does not handle it.  A menu
+and a combo box need no code from you: `TComboBox` takes `AddItem`, shows its
+list as a menu when opened, and emits `SelectionChanged(Index)` when the
+choice changes, whether by the user or by setting `ItemIndex`.
+
+==== Tooltips
+
+Every widget has a `Tooltip` property.  Give it text and the window shows it
+after the pointer has rested on the widget for a moment.  A widget whose
+regions have tooltips of their own, as a tree's icons do, overrides
+`TooltipAt`.  A tooltip is a passive popup: the pointer goes straight through it.
+
+=== Summary
+
+* Make an action a `TCommand`, and bind the menu item, the tool button and
+  the shortcut to it; the window runs shortcuts through `AddCommand`.
+* `TMenuBar.AddMenu`, `TMenu.AddCommand`, `AddSeparator` and `AddSubMenu` build
+  menus; `ShowContextMenu` shows one at a point.
+* There is no `ShowModal`: a dialog is a modal popup that returns at once and
+  calls a closure when answered.  Put what comes after the answer in the
+  closure.
+* Enter answers the default button and Escape cancels.
+* Derive from `TDialog` for your own, override `Accept` to validate, and make a
+  new one each time.
+* `TPopup`, `ShowPopup` and its placements are what menus, lists, tooltips
+  and dialogs are made of.

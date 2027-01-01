@@ -1,0 +1,88 @@
+= The BlaiseUI Programming Guide
+:author: Graeme Geldenhuys
+:doctype: book
+:title-separator: |
+:toc: left
+:toclevels: 2
+:sectnums:
+:sectnumlevels: 2
+:icons: font
+:source-highlighter: rouge
+// Links to the other books; pasbuild docs points them at the published pages.
+:book-getting-started: ../getting-started/book.adoc
+:book-tutorial: ../tutorial/book.adoc
+
+[preface]
+== About this book
+
+This book explains how BlaiseUI works, a concept at a time: what a window
+is, what a widget is, how widgets are placed, how a program hears about what
+the user did.  It is for programmers who have written a graphical program
+before, with the VCL, the LCL, fpGUI or anything else, and who want to know
+why BlaiseUI does things the way it does, and how to do what they did there.
+
+Read link:{book-getting-started}[Getting Started with BlaiseUI] first, to
+install the tools and build the examples.  The
+link:{book-tutorial}[Pocket Ledger tutorial] builds one application from
+start to finish; this book is the one to keep open beside it, and to come
+back to when something does not behave as you expected.  If you know the
+VCL, the LCL or fpGUI, the appendix _Coming from the VCL, the LCL and
+fpGUI_ maps what you know onto BlaiseUI, and is a good place to start.
+
+Every listing in this book is a piece of a program in
+`docs/manual/programming-guide/examples/`.  The examples are one PasBuild
+module, `guide-examples`, with a test for each claim the text makes about
+how the toolkit behaves, so the book is checked against the toolkit each
+time it is built.  To run an example, build the module and give the program
+the example's name:
+
+[source,sh]
+----
+pasbuild compile -m guide-examples
+docs/manual/programming-guide/examples/target/guide-examples slider
+----
+
+Running it with no name lists them.  To run the tests:
+
+[source,sh]
+----
+pasbuild test -m guide-examples
+----
+
+The guide is still growing.  The chapters present are complete for what they
+cover; `docs/manual/README.adoc` lists what is planned next.
+
+The text is licensed under CC BY 4.0, and the code in it under BlaiseUI's
+licence; see `docs/manual/LICENSE.adoc`.
+
+= The Guide
+
+include::chapters/01-how-an-application-fits-together.adoc[]
+
+include::chapters/02-applications-and-windows.adoc[]
+
+include::chapters/03-widgets.adoc[]
+
+include::chapters/04-layout.adoc[]
+
+include::chapters/05-signals-and-events.adoc[]
+
+include::chapters/06-painting-and-custom-widgets.adoc[]
+
+include::chapters/07-themes-and-styling.adoc[]
+
+include::chapters/08-lists-trees-and-tables.adoc[]
+
+include::chapters/09-menus-and-dialogs.adoc[]
+
+include::chapters/10-background-work.adoc[]
+
+include::chapters/11-testing-your-application.adoc[]
+
+include::chapters/12-accessibility.adoc[]
+
+include::chapters/13-platforms.adoc[]
+
+= Appendices
+
+include::chapters/appendix-a-coming-from-vcl-lcl-fpgui.adoc[]

@@ -1,0 +1,343 @@
+[#widgets]
+== Widgets
+
+Everything inside a window is a widget, and every widget is a `TWidget`.
+A label, a button, a box that arranges other widgets and a table of a
+million rows are all widgets, and they all work the same way with respect
+to the window: they are in a tree, they have a size given to them by their
+parent, they paint themselves, and they receive input.  This chapter is
+about the tree, the things every widget has, the ways a few special
+containers differ from the rest, and how to make and unmake widgets while
+the program runs.
+
+=== The widget tree
+
+A window has a root widget, the root has children, and they have children
+of their own.  A widget knows its parent (`Parent`), how many children it
+has (`ChildCount()`) and each of them (`Child(I)`).  Children are kept in
+the order they were added.  That order is the order a box lays them out in,
+the order they are painted in (later children over earlier ones), and the
+order the Tab key visits them in.
+
+You put a widget in the tree by naming its parent when you create it:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.widgets.pas[tag=group]
+----
+
+`TLabel.Create(Root, 'text')` makes a label *and* adds it to `Root`.  There
+is nothing further to call.  A widget created with `nil` as its parent is
+not in any tree yet: that is how you make the root of a window, and how you
+make a page for a tab control, which adds it itself.
+
+Moving a widget is just as direct.  `AddChild` on a new parent takes the widget
+from its old one:
+
+[source,blaise]
+----
+Other.AddChild(Button);    { Button leaves its old parent }
+----
+
+and `RemoveChild` takes one out.
+
+=== Ownership: who frees a widget?
+
+Nobody does, and you never call `Free`.  Blaise counts references to
+objects, and a parent holds a strong reference to each of its children.  So
+a widget lives as long as its parent does, or as long as you keep a
+variable that refers to it, whichever is longer.  Its `Parent` is a weak
+reference, which never keeps the parent alive.
+
+Three consequences are worth having in mind.
+
+* A widget you made with a parent and never stored in a variable is fine.
+  The parent has it.  `TLabel.Create(Root, 'Hello');` as a statement on its
+  own is normal.
+* A widget you remove from its parent, with `RemoveChild` or
+  `ClearChildren`, is freed when the last reference goes, so if you want it
+  back, keep a variable.
+* When a window closes, it lets go of its whole tree.
+
+The one thing that can go wrong is a cycle: a parent that holds a child
+that holds a closure that holds the parent.  Chapter 5 shows where it can
+happen and what to write.  The ordinary way to hold a widget, as a field of
+your window class that is also in the tree, is not a cycle.  The field
+refers to the widget, and the tree refers to the widget, and neither refers
+to the window.
+
+=== What every widget has
+
+[cols="2,5"]
+|===
+| Member | Meaning
+
+| `Parent`, `ChildCount()`, `Child(I)`
+| The place in the tree.
+
+| `Visible`
+| `False` hides the widget and takes it out of the layout: a box does not
+  leave room for it.  Its children go with it.
+
+| `Enabled`
+| `False` greys the widget, and it ignores the pointer and the keyboard.  A
+  disabled widget disables everything inside it, and the Tab key skips them.
+
+| `Focusable`
+| Whether the Tab key stops at the widget.  Edits, buttons and check boxes
+  are focusable already; labels and boxes are not.
+
+| `Layout`
+| How the parent places the widget: margin, alignment, stretch, size limits.
+  The next chapter is about it.
+
+| `Bounds`
+| The widget's rectangle in its *parent's* coordinates.  The layout sets it:
+  see below.
+
+| `Name`
+| Free text, yours to use; the toolkit does not.
+
+| `Tooltip`
+| Text shown when the pointer rests on the widget.
+
+| `StyleClass`
+| A name the theme can draw differently (`'primary'` for a button drawn
+  in the accent colour).
+
+| `Window()`
+| The window that holds the widget, or `nil` when it is in no window.
+
+| `SetFocus()`, `HasFocus()`
+| Give the widget the keyboard focus, and ask whether it has it.
+
+| `Invalidate()`, `RequestLayout()`
+| Ask for a repaint, and ask for a fresh layout.  Widgets do both
+  themselves when a property changes; see below for when you need to.
+|===
+
+==== No Left, Top, Width or Height
+
+If you know the VCL, the LCL or fpGUI, the absence of positions is the
+largest difference.  A widget has no `Left`, `Top`, `Width` or `Height` to
+set.  `Bounds` is read-only: the parent's layout computes it, from the
+widget's `Layout`, the widget's natural size and the space there is.  Write
+what you want (this label to the left, that edit to take the rest of the
+row) and the window works out where the pixels go, again whenever the window
+is resized, the scale changes, or text changes length.  The
+<<layout,next chapter>> is the whole story.
+
+What you can read is useful in tests and custom painting.  `Bounds` is in the
+parent's coordinates, `WindowBounds()` in the window's, and `LocalRect()` is
+the widget's own area, starting at `(0, 0)`.  Bounds are only meaningful once
+the window has been laid out, which happens before the first frame.
+
+==== Enabled and visible
+
+What a handler of the VCL's `OnChange` most often does is switch something on or off:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.widgets.pas[tag=state]
+----
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.widgets.pas[tag=state-handlers]
+----
+
+Setting `Enabled` and `Visible` is enough; the widget repaints, and for
+`Visible` the window lays out again.  A hidden widget takes no room:
+`FDetails` above has a height of zero until the check box is ticked, and then
+the box below it moves down.  To keep the room and only hide the contents,
+put the content in a box and leave the box visible.
+
+==== The focus, and the Tab key
+
+The Tab key moves the focus to the next widget that is focusable, visible
+and enabled, in tree order: depth first, each widget before its children, and
+the children in the order they were added.  Shift+Tab goes back.  So the
+order of the tab stops is the order you create the widgets in, and there is
+no `TabOrder` property to maintain.  To change the order, change the order
+the widgets are created in, or move one with `AddChild`.
+
+=== The standard widgets
+
+[cols="2,3,4"]
+|===
+| Widget (unit) | Purpose | Members you will use
+
+| `TLabel` (`basic`)
+| Text that the user reads.
+| `Text`, `TextStyle`, `ColorRole`, `WordWrap`, `Align`
+
+| `TButton` (`basic`)
+| A push button.
+| `Text`, `Clicked`, `Click()`, `Command`
+
+| `TCheckBox` (`basic`)
+| A box that is on or off.
+| `Text`, `Checked`, `Toggled`
+
+| `TRadioButton` (`controls`)
+| One of a group.  Buttons with the same parent and `GroupName` exclude
+  each other.
+| `Checked`, `Select()`, `Toggled`
+
+| `TToggleButton` (`controls`)
+| A button that stays down.
+| `Checked`, `Toggled`
+
+| `TEdit` (`edit`)
+| One line of text.
+| `Text`, `Placeholder`, `ReadOnly`, `TextChanged`, `Submitted`,
+  `AccessibleName`
+
+| `TMemo` (`edit`)
+| Several lines, with word wrap.
+| The same, and `WordWrap`, `LineCount()`
+
+| `TSpinEdit` (`controls`)
+| A whole number with arrows.
+| `Value`, `Minimum`, `Maximum`, `ValueChanged`
+
+| `TSlider` (`controls`)
+| A value in a range, chosen by dragging.
+| `Value`, `Minimum`, `Maximum`, `Step`, `ValueChanged`
+
+| `TProgressBar` (`controls`)
+| Progress, 0 to 1, or busy with no end.
+| `Value`, `Indeterminate`
+
+| `TComboBox` (`menus`)
+| A drop-down list.
+| `AddItem`, `SelectionChanged`
+
+| `TListView`, `TTableView`, `TTreeView` (`views`)
+| Rows of data from a model.
+| `Model`, `Selection`, `Activated`, and for trees `AddRoot`
+
+| `TGroupBox` (`controls`)
+| A titled frame around one widget.
+| `Title`
+
+| `TSeparator` (`controls`)
+| A dividing line.
+| `Create(Parent, Orientation)`
+
+| `TTabControl` (`containers`)
+| Pages, one showing at a time.
+| `AddTab`, `Current`, `CurrentChanged`
+
+| `TSplitter` (`containers`)
+| Two panes with a draggable divider.
+| `Position`, `Collapsed`, `PositionChanged`
+
+| `TToolBar` (`containers`)
+| A row of tool buttons.
+| `AddCommand`, `AddButton`, `AddSeparator()`
+
+| `TStatusBar` (`controls`)
+| Text fields along the bottom of a window.
+| `SetField`, `Field`
+
+| `TMenuBar` (`menus`)
+| The menu bar.
+| `AddMenu`; the menus' `Add`, `AddCommand`
+
+| `TScrollArea` (`scrollarea`)
+| Scrolls a widget that is larger than it is.
+| `SetContent`, `ScrollTo`, `ScrollBy`
+|===
+
+`TLabel.Text` and the other text properties take a `string`.  Labels do
+not wrap unless you ask (`WordWrap := True`, and the label then wraps to
+whatever width its parent gives it), and a `#10` in the text starts a new
+line.
+
+An edit has no caption of its own: put a `TLabel` beside it, and set the
+edit's `AccessibleName` to the label's text, so that a screen reader and the
+test driver can find the field by name.  The examples in this book do that
+throughout, and it is why a test can say `D.Focus(srTextField, 'Name')`.
+
+Other widgets exist for particular jobs: `TCodeEditor`, `TRichTextView`,
+`TDiffView`, `TIconView`, `TSideBar`, `TCheckList`, `TCardList`,
+`TImageView`, `TLinkButton`, `TVideoView` and `TTimelineView`.  The
+declarations in their units say what they do.
+
+=== Containers that take their children differently
+
+A box takes any number of children, and arranges them.  A few containers
+have a fixed idea of what they hold, and the tree does not complain if you
+give them something else.
+
+==== TGroupBox holds one widget
+
+A group box draws a frame and a title around *one* widget, its first child.
+It does not arrange a row of radio buttons, or anything else, for you: put
+a box inside it, and the widgets that belong together in the box.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.widgets.pas[tag=group]
+----
+
+If you create two widgets directly in the group box, the first is laid out
+inside the frame, and the second is never arranged at all: it has no
+size, and nothing is drawn.  This is the usual reason for a group box that
+seems to lose widgets.  The fix is always a `TVBox` or `THBox` in between.
+
+==== TTabControl, and pages made with no parent
+
+A tab control shows one page at a time, and a page is any widget.  Create
+the page with *no parent* and give it to `AddTab`, which adds it to the
+control:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.widgets.pas[tag=tabs]
+----
+
+`Current` is the index of the visible page, and `CurrentChanged` tells you
+when the user changes it.  `RemoveTab` takes a tab and its page away.
+
+==== TScrollArea scrolls one widget
+
+`TScrollArea` takes one widget, its content, through `SetContent`.  The
+content is measured as tall as it needs to be, and the area shows a part
+of it, with scroll bars.  An area scrolls vertically by default; set
+`ScrollHorizontally` to `True` for content that is wider than the area
+too, and `ScrollVertically` to `False` to stop the vertical scrolling.
+Build the content as a box of the things you want to scroll:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.widgets.pas[tag=scroll]
+----
+
+The list, tree and table views scroll themselves, and need no scroll area.
+
+==== TSplitter holds two panes
+
+The first two children of a splitter are its panes.  `Position` is the size of
+the first, in logical units; the user moves it by dragging.
+
+=== Making and removing widgets while the program runs
+
+Widgets are ordinary objects, and the tree is ordinary data.  To add a
+widget while the program is running, create it with the parent:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.widgets.pas[tag=dynamic]
+----
+
+The window lays out again and paints the new line; there is nothing else to
+call.  `ClearChildren` removes every child of the box, and each widget goes
+when nothing else holds it.  This is what a program does to show a list that
+is different every time: a set of check boxes from a configuration, a
+row of buttons for the files in a folder.
+
+If the list can be long, or changes often, do not make a widget per item.
+Use a `TListView`, `TTableView` or `TTreeView`, which ask a model for the rows
+on screen and nothing else.

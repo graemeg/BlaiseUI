@@ -1,0 +1,303 @@
+[#lists-trees-and-tables]
+== Lists, trees and tables
+
+A list box in the VCL holds its items; you add strings to `Items` and read
+`ItemIndex`.  A grid holds its cells.  BlaiseUI separates what is shown from
+what shows it.  The *model* holds the data, or stands in front of the data
+you already have.  The *view* is a widget that draws as many rows as fit and
+asks the model for the text of each.  The *selection* is a third object,
+which says which rows are chosen.
+
+The split has three consequences, and each explains something that would
+otherwise surprise:
+
+* A view does not create a widget for each row.  A list of a hundred
+  thousand rows costs no more to show than a list of ten.  A view's
+  `ChildCount()` is 0; the rows exist only as drawing.
+* Data you already hold need not be copied into the widget.  You write a
+  small model class over it.
+* A change reaches the view by a signal from the model, so you change the
+  model, never the view.
+
+=== Views and models at a glance
+
+[cols="2,3,3"]
+|===
+| View | Its model | Use
+
+| `TListView`
+| `IListModel`: rows of text.  `TStringListModel` is a ready-made one.
+| One column of text.
+
+| `TTableView`
+| `ITableModel`: rows and columns of text, with column titles.
+  `TStringTableModel` is a ready-made one.
+| Rows of cells, with a header that sorts and resizes.
+
+| `TTreeView`
+| No model interface: a tree of `TTreeItem` objects.
+| Nested items, such as files and folders.
+|===
+
+All three derive from `TRowView` (unit `bui.widgets.views`), which supplies
+what they share: rows of a fixed height, the scroll bars, selection by pointer
+and keyboard, drag and drop out of a row, and the description of the visible
+rows for assistive technology.
+
+=== A list
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.views.pas[tag=list]
+----
+
+The view is given the model with `Model := FModel`.  The window keeps the
+model in a field as well, because a model is what you change when the data
+changes: `FModel.Add(...)` is all it takes for the list to show a new row.
+
+Two signals carry what the user does:
+
+`Selection.Changed`:: Says that the set of selected rows, or the current row,
+changed, whether by the user or by code.  It has no argument: ask the view.
+`Activated`:: Says that a row was opened: a double click, Enter on the current
+row, or a screen reader's "press".  Its argument is the row.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.views.pas[tag=list-handlers]
+----
+
+`CurrentRow()` is the row with the keyboard cursor, and is -1 when there is
+none.  Rows are numbered from 0.  To choose a row from code, call
+`SelectRow(Row)`, which selects it and scrolls it into view.
+
+The keyboard works as in any list: Up, Down, Home, End, Page Up and Page
+Down move the current row, Enter activates it, and the Menu key asks for a
+context menu.  A right click on a row also selects it and emits
+`ContextRequested` with the row, or -1 for a click below the rows; show a menu
+(chapter <<menus-and-dialogs>>) from there.
+
+=== Selection
+
+Selection is a `TSelectionModel`, reached as `View.Selection`:
+
+[cols="2,5"]
+|===
+| Member | Meaning
+
+| `Select(Row)`, `Toggle(Row)`, `SelectRange(From, To)`, `Clear()`
+| Change the set.
+
+| `IsSelected(Row)`, `SelectedCount()`, `Selected(Index)`
+| Read it.  `Selected(I)` gives the I-th selected row, in ascending order.
+
+| `Current`, `SetCurrent(Row)`
+| The keyboard cursor.
+
+| `Changed`
+| A `TNotifySignal`.
+|===
+
+A view starts in single-selection mode.  `View.SelectionMode := smMulti`
+allows Ctrl-click or Cmd-click to toggle a row, Shift-click and
+Shift-arrow to extend a range, and Space to toggle the current row.
+
+Because the selection is a separate object, two views can show the same
+one: `B.Selection := A.Selection`.  Choosing a row in either is then the
+choice in both, which is how a master list and a compact overview stay in
+step.
+
+CAUTION: *A change that inserts, removes or resets rows clears the selection*.  Rows have
+no identity in a list model, only a position, so once rows
+have moved the view cannot tell which is which.  A change to a row's text
+(`mcUpdated`) keeps it.  If the user's choice must survive an insertion, note
+what it was, by key rather than by row number, before the change, and select
+it again after.
+
+=== A model of your own
+
+Copying every record into a `TStringListModel` is fine for a short list.
+For anything else, write a model over your own data.  A list model is three
+functions, and a class can implement the interface directly:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.views.pas[tag=task-model]
+----
+
+`Text(Row)` is called for a row being drawn, and for nothing else.  Make it
+cheap, and remember that it is called again whenever the row is repainted;
+do not compute anything expensive there.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.views.pas[tag=task-text]
+----
+
+The model owns the signal, and returns it from `Changed()`.  The view connects
+to it when you give it the model.  Whenever the data changes, the model says so
+with a `TModelChange`: its `Kind`, the first row it concerns and the number
+of rows.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.views.pas[tag=task-change]
+----
+
+The kinds are `mcInserted`, `mcRemoved`, `mcUpdated` and `mcReset` (anything
+else: reload everything).  A view redraws for every kind, and clears the
+selection for all but `mcUpdated`, so say truthfully what happened.
+
+The two rules for a model: change the data first and emit afterwards, and emit
+on the main thread.  A model fed from a worker thread hands its changes to the main thread first
+(chapter <<background-work>>).
+
+=== A table
+
+A table adds columns.  A model gives the titles and the cells, and a
+`TStringTableModel` keeps them as text:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.views.pas[tag=table]
+----
+
+The header is drawn by the view.  Clicking it sorts by the column, and clicking the same
+column again reverses the order.  Dragging the edge between two headers resizes a column, and
+`SetColumnWidth` does it from code.  `HeaderSort := False` turns sorting off,
+for a list whose order means something.
+
+A cell that is a number, such as `900` or `3.50`, sorts by value, so that 900
+comes before 1200.  Everything else sorts as text, ignoring case.  If a cell
+shows something other than what it should sort by, a size as "2.0 MiB", for
+example, set `SortKey` to a function that returns the text to sort by for a
+model row and column.
+
+==== View rows and model rows
+
+*Sorting changes the order of the rows in the view, and leaves the model alone.*  Row 0 of the view
+is then not row 0 of the model, and everything the view tells you, the
+current row, the selection, the argument of `Activated`, is a *view* row.  To
+get to your data, ask the view to translate:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.views.pas[tag=table-activated]
+----
+
+Forgetting this is the commonest mistake with tables: the program works until
+the user sorts, and then opens the wrong file.  `ModelRow(ViewRow)` is the
+translation.  A list has no sorting, so a list's rows are its model's.
+
+A table also has a column of check boxes (`CheckColumn`, with a cell `'1'` for
+checked and the `Toggled` signal, which carries the model row), and icons
+before the text of a cell (`CellIcon`).  The view does not change the model on a
+click; the handler of `Toggled` does, and emits the change.
+
+=== A tree
+
+A tree's data is a tree of `TTreeItem` objects, and the view keeps it, so
+there is no model to write:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.views.pas[tag=tree]
+----
+
+`AddRoot` adds a top-level item and `Item.Add` a child; both return the new
+item.  An item has a `Text`, a `Data` object for whatever it stands for, an
+`Icon`, a `Detail` shown after the text, and a `TextColor`.  `Expanded` says
+whether its children show.
+
+CAUTION: The view keeps the visible items as a flat list of rows.  `AddRoot` updates
+it for you; adding and removing items, and setting `Expanded`, directly on the
+items do not.  After changing items directly, call `Tree.ItemsChanged()`.  To expand
+or collapse an item and keep the view, and the selection, right, call
+`Tree.SetExpanded(Item, True)` instead of setting the property.
+
+`SelectedItem()` gives the chosen item, `ItemAt(Row)` the item of a row and
+`RowOf(Item)` its row, or -1 when it is hidden in a collapsed parent.  In a tree,
+Right expands an item and then steps into it, and Left collapses it and then
+steps out to its parent.
+
+==== Loading children when they are needed
+
+Reading a directory's contents before anyone opens it is wasteful.  Mark an
+item `MayHaveChildren`, and it shows an expander without having any children.
+The first time the user expands it, the view emits `Expanding` with the item,
+and the handler adds the children:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.views.pas[tag=tree-lazy]
+----
+
+The view shows them as soon as the handler returns.  The signal is emitted
+only once for an item; after that the children are the item's own.
+
+=== Many rows
+
+The views scale because they are virtual.  The test for this chapter shows a
+list of 100,000 rows: the view has no children, and a screen reader is told
+of the rows on screen and no others.  What keeps it that way is the
+model: `Text(Row)` must be quick, and `RowCount()` must be quick.  A model
+that answers from a database should keep a cache of the rows near the
+one asked for.
+
+Rows have a fixed height, the same for every row, so that the view can turn a
+scroll position into a row without measuring any.  If you need rows of
+different heights or rows with pictures and buttons in them, use one of the
+purpose-built widgets instead of trying to make a list do it:
+
+[cols="2,5"]
+|===
+| Widget | What it is
+
+| `TCardList`
+| Rows that are cards: a picture, a title and a line of detail; the catalogue
+  of a project's packs.
+
+| `TCheckList`
+| Rows with a check box, a name and a line of detail.
+
+| `TIconView`
+| A grid of tiles, each an icon above a name, in groups under headers that
+  collapse.
+
+| `TSideBar`
+| A short list of categories with icons, for a settings window; pair it with a
+  `TTabControl` whose tabs are hidden.
+|===
+
+All but `TIconView` are `TRowView`s, so what this chapter says of selection,
+activation and the keyboard holds for them too.
+
+=== What a screen reader hears, and what a test sees
+
+A list has the role `srList`, a table `srTable` and a tree `srTree`; a row is
+`srListItem`, `srRow` or `srTreeItem`, named with its text, and a table's row
+has a cell for each column.  `AccessibleName` names the whole view, so give
+each view one.  Only the visible rows are described, which is why the test
+that finds `'Row 99999'` must first scroll to it.
+
+The test driver finds rows the same way a screen reader does:
+
+[source,blaise]
+----
+D.Click(srListItem, 'Banana');
+AssertEquals(1, List.CurrentRow());
+----
+
+=== Summary
+
+* A view draws and scrolls; a model holds or presents the data; a
+  selection model says what is chosen.  Change the model and the view follows.
+* Views create no widget per row, so a hundred thousand rows are as cheap as ten.
+* `Selection.Changed` and `Activated` are the signals to connect to.
+* Inserting, removing or resetting rows clears the selection.
+* In a table, rows of the view and of the model differ once it is sorted:
+  translate with `ModelRow`.
+* A tree's items are `TTreeItem` objects; call `ItemsChanged()` after editing
+  them directly, and load children lazily with `MayHaveChildren` and
+  `Expanding`.
+* For rows that are not plain text, use `TCardList`, `TCheckList`, `TIconView` or `TSideBar`.

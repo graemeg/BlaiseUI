@@ -1,0 +1,224 @@
+[#applications-and-windows]
+== Applications and windows
+
+A `TApplication` is the program's connection to the platform and the list
+of its windows.  A `TWindow` is one top-level window: it owns a tree of
+widgets, receives input from the platform, lays the tree out and paints it.
+This chapter covers what they are responsible for, and the handful of things
+you do with them.
+
+=== The application
+
+There is one `TApplication` in a program.  It has almost no methods of its
+own, because it has little to do:
+
+[cols="2,5"]
+|===
+| Member | Use
+
+| `Run()`
+| Runs the event loop.  It returns when the last window has closed.
+
+| `Quit()`
+| Ends the loop at once, whatever windows are open.
+
+| `WindowCount()`, `Window(I)`
+| The open windows.
+
+| `Zoom`
+| How large every window draws its content: `1.25` makes text, icons and
+  spacing a quarter larger, and as sharp as at `1`.  It is the
+  application's own zoom, apart from the scale factor of the screen.
+
+| `SettingsChanged`
+| A signal that fires when the system's settings change while the program
+  runs: dark mode, increased contrast, reduced motion.
+|===
+
+The application is also how a window reaches its platform and its siblings:
+inside any `TWindow` method, `Application` is the window's application, and
+`Application.Platform` is the `IPlatform` it runs on.  Use it instead of
+keeping the application in a global variable.
+
+=== The window
+
+A window is made by subclassing `TWindow`.  Its constructor takes the
+application, a title and a size, in logical units, and builds the window's
+contents.  That is the pattern used by every program in this book:
+
+[source,blaise]
+----
+constructor TLedgerWindow.Create(AApp: TApplication);
+begin
+  inherited Create(AApp, 'Pocket Ledger', 820, 560);
+  Root := TVBox.Create(nil);
+  ...
+  SetRoot(Root);
+end;
+----
+
+`SetRoot` gives the window its content: one widget, created with no parent,
+that the window sizes to fill itself.  Usually the root is a box or a grid
+that holds everything else (the next two chapters are about that tree).  A
+window that has not been given a root has an empty one.  Calling `SetRoot` a
+second time replaces the content.
+
+Creating a window adds it to the application, and `Show` makes it visible.
+A window you created but never showed still counts as open, so `Run` does
+not return while it exists.
+
+[cols="2,5"]
+|===
+| Member | Use
+
+| `Title`
+| The text in the title bar.  Changing it updates the bar at once.  It is
+  also the window's accessible name.
+
+| `Show()`
+| Makes the window visible.
+
+| `Close()`
+| Closes the window now, without asking.
+
+| `Closed`
+| A `TNotifySignal` that fires after the window has closed.
+
+| `CloseQuery`
+| A function the window asks when the user closes it from the title bar.  It
+  returns `False` to keep the window open.
+
+| `Size`, `ScaleFactor`
+| The window's size in its own units, and the device pixels in each.
+
+| `Background`
+| The colour role of the window's background; `crWindow` at first.
+
+| `KeyPreview`
+| A function that sees every key press before the widgets do.  Chapter 5
+  has it.
+|===
+
+=== Closing, and asking first
+
+`Close()` closes a window.  The user's close button does not call it
+directly: it calls a method that first asks `CloseQuery`, if you have set
+one, and closes only when the answer is `True`.  So a program that must not
+lose work sets `CloseQuery`, and can still close the window itself with
+`Close()`, which never asks.
+
+The complication is that nothing in BlaiseUI waits.  There is no modal
+dialog that blocks a call until the user answers: a dialog is a widget
+drawn over the window, and it answers through a callback later (the
+chapter on dialogs explains why).  `CloseQuery` must answer now.  So the
+pattern is to answer `False`, show the question, and close from the
+dialog's callback if the user agrees:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.windows.pas[tag=can-close]
+----
+
+and to install it in the constructor:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.windows.pas[tag=close-query]
+----
+
+Both closures capture `Self` weakly, with `[Weak Self]`.  The window owns
+its `CloseQuery`, and the callback is held by the dialog, which the window
+owns, so a strong capture would be a reference cycle.  Chapter 5 says more
+about this.
+
+NOTE: `Close()` lets go of the window's `CloseQuery`, its key preview and
+the handlers of its widgets, so that a closed window does not keep itself
+alive through its own closures.
+
+=== More than one window
+
+Make another window with the same application, and show it:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.windows.pas[tag=second-window]
+----
+
+The application keeps the windows.  You need not hold on to `Doc`: the
+window stays open until it is closed.  When the last one closes, `Run`
+returns and the program ends.  To end it sooner, call `Application.Quit()`.
+
+A window that is closed is finished with.  To show the same content again,
+make a new window.
+
+=== Scale, zoom and the screen
+
+A window's size is in logical units.  The platform tells the window the
+scale factor of the screen it is on, and the window keeps its layout in
+logical units while painting at the device's resolution, so the same window
+is as sharp on a screen with a scale factor of 2 as on one with 1.  If the
+user drags the window to a screen with another scale factor, the window
+notices and lays itself out again.  Nothing in your code changes.
+
+`Application.Zoom` is the program's own setting, for a program that wants to
+offer bigger text and controls the way a browser does.  It multiplies
+every window's scale, and windows lay out again inside the same area of
+the screen.  It is clamped between `MinZoom` and `MaxZoom` (0.25 and 4).
+
+=== Dark mode and the system's settings
+
+The colours of every widget come from the theme (chapter on themes, later
+in this book), and the theme has a light and a dark variant.  The application does not choose one for you.  To start in the system's
+mode, read the settings when the program starts; to follow it while the
+program runs, connect to `SettingsChanged`:
+
+[source,blaise]
+----
+CurrentTheme().Dark := Platform.Settings().DarkMode;
+...
+App.SettingsChanged.Connect(procedure (ASettings: TSystemSettings)
+  var
+    I: Int;
+  begin
+    CurrentTheme().Dark := ASettings.DarkMode;
+    for I := 0 to App.WindowCount() - 1 do
+      App.Window(I).InvalidateAll();
+  end);
+----
+
+`TSystemSettings` also says whether the user asked for high contrast or
+reduced motion, and gives the text scale, the accent colour and the
+double-click time.  Widgets use some of them (the caret blinks at the
+system's rate, and the About dialog holds still for reduced motion); the
+others are yours to honour.
+
+=== The event loop runs on one thread
+
+`Run` is a loop on the program's main thread.  It waits for something to
+happen (a key, a mouse move, a timer, a message from another thread),
+hands it to the right window, lets the window lay out and paint if
+anything changed, and waits again.  Everything that touches a widget runs
+there: your handlers, your timers, the callbacks of dialogs.
+
+It follows that a handler must return quickly.  While a handler runs, the
+window does not repaint and does not answer the mouse.  A handler that has
+to wait, for a file, the network or a long calculation, must not do it
+inline.  BlaiseUI's answer is fibres and background tasks that report back
+through signals; a later chapter is about them.  For now, know that
+`IPlatform.InvokeLater(AProc)` is safe to call from any thread and runs
+a procedure on the UI thread, and that `IPlatform.StartTimer(Ms, Proc)` runs
+one on the UI thread after a delay.
+
+=== Things a window does for you
+
+You do not write code for these, but it is useful to know they exist:
+
+* *Focus and the Tab key.*  Tab and Shift+Tab move the focus through the
+  focusable widgets in tree order.  Chapter 3 has the rules.
+* *Tooltips.*  A widget with a `Tooltip` shows it after the pointer rests on
+  it.
+* *Popups.*  Menus, combo-box lists, tooltips and dialogs are widgets drawn
+  over the window's content, and a window keeps the stack of them.
+* *Layout and painting.*  A window lays its tree out once per frame, if
+  anything asked for it, then repaints what changed and nothing else.
+* *Accessibility.*  A window describes its tree to screen readers.

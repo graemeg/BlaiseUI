@@ -1,0 +1,238 @@
+[#background-work]
+== Background work: threads, tasks and fibres
+
+Sooner or later a program has to do something that takes time: read a large
+file, ask a server, decode a picture, search a tree.  If the code runs in an
+event handler, the window freezes until it returns, because the event loop is
+the only thing that paints, and it is busy.  This chapter shows the three
+ways to keep the window alive, and how to choose.
+
+=== The rule
+
+*Widgets may be touched only from the thread that runs the event loop.*  That
+is the whole rule, and every tool in this chapter is a way of keeping to it.
+Chapter <<applications-and-windows>> introduced the loop; here it matters.  A
+thread that sets `Label.Text` or calls `Invalidate()` corrupts what the loop
+is in the middle of drawing, and it fails in ways that do not repeat.
+
+Three tools, in the order to consider them:
+
+[cols="2,5"]
+|===
+| Tool | Use it for
+
+| A *fibre* (`SpawnFiber`)
+| Work that mostly *waits*: a network request, a timer, a sleep, a channel.
+  It runs on the loop's own thread, so it may touch widgets directly, and
+  where it waits it gives the loop back.
+
+| A *background task* (`TBackgroundTask<T>`)
+| Work that *computes*: decoding, searching, compressing, parsing.  It runs on
+  another thread, and reports back through signals that are delivered on the
+  loop's thread.
+
+| A *timer* (`StartTimer`) or `InvokeLater`
+| A small thing to do later, or to hand to the loop from another thread.
+|===
+
+=== Doing something later
+
+`IPlatform`, reached as `App.Platform`, has the routines for this.
+
+`InvokeLater(Proc)`:: Queues `Proc` to run on the loop's thread, and returns.
+It is the one routine that is safe to call from *any* thread, and so it is the
+way a thread hands a result to the user interface.  Called on the loop's own thread it
+also only queues: `Proc` does not run before the call returns.
+`StartTimer(Ms, Proc, Repeat)`:: Runs `Proc` on the loop's thread after `Ms`
+milliseconds, once or, with `Repeat`, every `Ms`.  It returns a `TTimerId`, and
+`StopTimer(Id)` cancels it.  Use it for a clock, for the blink of a caret, or
+to wait a moment before searching while the user types.
+
+On the headless backend time is virtual: `AdvanceTime(Ms)` moves it on and runs the
+timers that fall due, so a test of a timer waits for nothing:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/guide.tests.pas[tag=timer-test]
+----
+
+=== Background tasks
+
+`TBackgroundTask<T>` (unit `bui.toolkit.tasks`) runs a function on a worker thread and
+delivers what happened as signals on the loop's thread.  The type parameter is the
+type of the result.  It is the counterpart of fpGUI's `TfpgAsyncTask`, and does what a
+Java programmer knows as a `SwingWorker`.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.background.pas[tag=work-start]
+----
+
+`Run` starts the work and returns the task at once.  The function is given a
+`TTaskContext`, which it uses for two things: `Report(Text, Done, Total)` to say how far it has got, and
+`Cancelled()` to ask whether the user has given up.  It returns the result.
+
+The task has four signals, all delivered on the loop's thread, so the handlers may
+touch widgets:
+
+[cols="2,5"]
+|===
+| Signal | When
+
+| `Progress(TTaskProgress)`
+| The work reported.  `Text`, `Done` and `Total` are what it said; `Total` is 0 if
+  it does not know how much there is.
+
+| `Succeeded(T)`
+| The work returned, with its result.
+
+| `Failed(TTaskError)`
+| The work raised an exception.  `ErrorClass` and `Message` are its class name and
+  its message; the exception object itself belongs to the worker's thread and
+  cannot cross.
+
+| `Finished`
+| After one of the last two, whichever it was.  Use it for what must happen either
+  way: enabling the Start button again.
+|===
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.background.pas[tag=work-handlers]
+----
+
+You can connect the handlers after `Run`.  Nothing is delivered before the
+loop runs again, so no report can be missed.
+
+==== What the work may touch
+
+The function runs on another thread.  These rules are what make that safe:
+
+* *Touch no widget*, and no window, and nothing that belongs to them.  This is
+  the rule again.  It includes reading: the width of a widget is being changed by
+  the loop.
+* *Give it its own copies.*  The function captures `Limit`, a copy of the
+  window's field, rather than reading `FLimit`.  Anything it needs it receives as
+  a value, and it sends back a new value rather than changing one the loop is
+  using.
+* Reference counts are atomic, so an object or a string may be handed to
+  the worker and handed back.  What is not safe is *changing* the same object from both
+  sides at once.
+* Do not use a list, a dictionary or a model from the loop while the worker
+  fills it.  Let the worker build its own, and return it as the result.
+
+==== Progress, cancellation and failure
+
+`Report` may be called as often as you like.  Reports that the loop has not
+yet handled are *merged*: the handler sees the latest one and never a backlog, so a fast
+loop does not bury the window in events.  It also means a handler must not count
+the calls; it gets a state, not a stream.
+
+Cancellation is a request.  `Task.Cancel()` sets a flag, and it is the work that
+looks at it, with `Cancelled()`, and stops when it chooses, by returning or by
+raising.  The task still finishes in the normal way, with `Succeeded` (what the
+work returned when it stopped) or `Failed`, and then `Finished`.  So check `Cancelled()`
+often enough, and in the loop rather than only at the start:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/guide.tests.pas[tag=cancel-test]
+----
+
+An exception that escapes the work does not bring the program down; it arrives
+as `Failed`.  Connect a `Failed` handler to every task, as otherwise an error in the
+work is quietly lost, and the window sits at "Working..." for ever.
+
+==== Lifetimes
+
+A task keeps itself alive until `Finished` has been delivered, so you need
+not hold it in a field.  Keep it in one when you want to call `Cancel`, as the
+window does.  After `Finished` the task lets go of its handlers, so the closures
+that captured `Self` do not keep the window alive, and one task per click
+is fine.
+
+Tasks run on a shared pool of worker threads, started when needed and ended
+after a few idle seconds, so starting many small tasks, for a page of thumbnails
+say, does not start a thread for each.  A task that blocks for a long time
+holds its worker for the time; the pool starts another when a task finds none idle.
+
+==== Tasks in tests
+
+On the headless backend nothing is delivered until the loop runs, and the test
+decides when.  `WaitForWork()` blocks until the function has returned, and
+`ProcessPending()` runs what was queued:
+
+[source,blaise]
+----
+D.Click(srButton, 'Start');
+W.Task.WaitForWork();
+FPlatform.ProcessPending();
+AssertEquals('Found 303 primes', W.Status.Text);
+----
+
+`WaitForWork` freezes the thread that calls it, which is why it is for tests and
+for shutdown, and never for a handler.
+
+=== Fibres
+
+A task is the right tool for a calculation, but a poor one for waiting.  A program
+that fetches a page, then parses it, then fetches what it names, wants to be
+written as one routine, top to bottom, not as three handlers that hand
+one another the result.
+
+A *fibre* is a routine that can stop in the middle, let something else run, and
+carry on later from the same place.  Call `EnableFibers(App.Platform)`
+once, from `bui.toolkit.fibers`, and the event loop runs fibres.  `SpawnFiber` starts
+one, and it runs on the *loop's thread*, between events, so it may touch
+widgets directly:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.background.pas[tag=countdown]
+----
+
+`FiberSleep(Ms)` does not sleep the thread; it parks this fibre, returns to the
+loop, and the loop comes back to it after the time.  The window repaints and answers
+the mouse in between, and a test shows it: the "Click me meanwhile" button counts
+a click while the countdown is asleep.  The other things that park a
+fibre are a socket read with `async.io`, a `TFiberEvent` and a `TChannel`
+(unit `async.fibers` in the Blaise standard library).  `FiberYield()` lets the
+loop run and comes straight back, which is how a fibre that works for a while
+lets events in.
+
+Three things to know:
+
+* *An event handler is not a fibre.*  To use `FiberSleep` or a fibre-aware read
+  in a handler, wrap the body in `SpawnFiber` as above.
+* *A fibre that never waits never gives the loop back.*  Fibres are not
+  threads.  A loop that computes for a second inside a fibre freezes the window
+  for a second.  Computation belongs in a task.
+* *A fibre may outlive its window.*  Capture `Self` weakly, as the listing does,
+  and check it after each wait, as the listing does.
+
+An exception that escapes a fibre is raised from the event loop as
+`EFiberFailed`, in the way an exception escaping an event handler is, so catch
+what you expect inside the fibre.
+
+=== Choosing
+
+* *Waiting* for a network, a timer or another fibre: a fibre.
+* *Computing*: a task, with `Report` and `Cancelled`.
+* *A result from a thread of your own that is not a task*: `InvokeLater`.
+* *Something in a moment, or every so often*: a timer.
+* *A task that must wait for a network inside it*: do not.  Make the request
+  from a fibre, and give the computation that follows to a task.
+
+=== Summary
+
+* Touch widgets only on the loop's thread.
+* `InvokeLater` is the one call that is safe from any thread, and the others
+  are built on it.
+* `TBackgroundTask<T>` runs computation on a worker thread and delivers
+  `Progress`, `Succeeded`, `Failed` and `Finished` on the loop's thread.  The
+  work takes copies, touches no widgets, and checks `Cancelled()`.
+* Connect `Failed` and `Finished` every time.
+* A fibre runs on the loop's thread and gives the loop back when it waits: the way to
+  write "fetch, then show" as straight code.
+* In tests the loop is yours: `ProcessPending`, `AdvanceTime` and
+  `WaitForWork` decide when things are delivered.

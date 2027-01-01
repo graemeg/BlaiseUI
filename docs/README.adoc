@@ -15,6 +15,9 @@ design overview; the questions still open are listed there.
 * link:manual/tutorial/book.adoc[BlaiseUI Tutorial: Pocket Ledger]: an expense tracker
   built in nine steps, from a first window to tests with golden images.
   Each step is a project under `manual/tutorial/examples`.
+* link:manual/programming-guide/book.adoc[The BlaiseUI Programming Guide]: how the
+  toolkit works, a concept at a time: applications and windows, widgets,
+  layout, signals, and a map from the VCL, the LCL and fpGUI.  In progress.
 
 == Reading order
 

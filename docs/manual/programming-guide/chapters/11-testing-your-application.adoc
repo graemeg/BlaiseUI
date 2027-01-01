@@ -1,0 +1,305 @@
+[#testing]
+== Testing your application
+
+A program with a graphical interface is usually tested by running it and
+looking.  BlaiseUI can do better, because it draws everything itself: a window
+can be created, shown, clicked, typed into and photographed *without a display*,
+on the *headless* backend, in a test that takes milliseconds.  The examples in
+this book rely on it: each claim the text makes about the toolkit is a test
+in `docs/manual/programming-guide/examples/`, and `pasbuild docs-check`
+runs them.  This chapter shows how to do the same for your own program.
+
+=== A test project
+
+A test is a unit with a class derived from `TTestCase`, whose `published`
+methods are the tests, and a small program that runs them.  The program is the
+same for every project:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/testrunner.pas[tag=runner]
+----
+
+`RunAll()` runs every registered test, prints the outcome and returns a non-zero
+exit code when any failed.  In `project.xml` the module says where the runner is:
+
+[source,xml]
+----
+<test>
+  <framework>blaise</framework>
+  <testSource>testrunner.pas</testSource>
+</test>
+----
+
+and `pasbuild test` compiles and runs it.  The test case registers itself in
+the unit's `initialization` section (`RegisterTest(TMyTests)`), and uses the
+assertions of `blaise.testing`: `AssertEquals`, `AssertTrue`, `AssertFalse`
+and the others.  A test that compares floating-point numbers passes `Float64` values and a
+tolerance as a third argument.
+
+=== A window under test
+
+Every test needs a headless platform, an application and a driver.  The examples
+put that in a base class, so that each test starts clean:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/guide.tests.pas[tag=setup]
+----
+
+`THeadlessPlatform.Create(1)` is a platform with no screen, at a scale of 1, so
+that one logical unit is one pixel and the numbers in a test are easy to read;
+create it with 2 to test a high-DPI display.  `TApplication` is made on it as in
+a real program.  `TTestDriver` wraps a window and the platform, shows the window
+and runs its first frame.
+
+The theme is global state, so `SetUp` gives every test a fresh one; a test that
+changes it, or that turns on dark mode, cannot leak into the next.  Anything else a test
+switches on for the whole program is the same: `EnableFibers` needs a `DisableFibers()`
+in `TearDown`.
+
+=== Finding widgets the way a user does
+
+A test does not hold a reference to each widget and call its methods.  It
+finds widgets by *role and name*, through the same semantic tree a screen reader
+reads (chapter <<custom-widgets>> and the next chapter), and operates them with
+synthetic input:
+
+[source,blaise]
+----
+D.Click(srListItem, 'Banana');
+D.PressKey(kcEnter, []);
+AssertEquals('Banana', W.Opened);
+----
+
+The roles are the `sr...` values: `srButton`, `srCheckBox`, `srTextField`,
+`srLabel`, `srSlider`, `srList`, `srListItem`, `srMenuItem`, `srDialog` and so
+on.  The name is the widget's text or its `AccessibleName`.
+
+This has two good effects.  A test is not tied to how a window is built: move the
+button to another panel and the test passes.  And a widget a test cannot find is a
+widget a screen reader cannot name, so writing the test finds the missing
+accessible name.  Here is a window's whole tree, as a test sees it:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/guide.tests.pas[tag=dump-test]
+----
+
+`D.Semantics().Dump()` gives that text.  When a test cannot find a widget, print
+it: it shows the names that really are there.  The line for the slider has its
+value, and each role is a word rather than a type name.
+
+Finding is by exact role and name, so `D.Exists(srSlider, 'Rating')` is false for
+a slider that has lost its name, and a widget that is not visible is not in the
+tree at all.  The query functions are:
+
+[cols="2,5"]
+|===
+| Call | Gives
+
+| `Find(Role, Name)`
+| The node; raises `ETestDriverError` when it is missing.
+
+| `TryFind(Role, Name)`
+| The node, or `nil`.
+
+| `Exists(Role, Name)`
+| Whether it is there.
+
+| `WidgetOf(Role, Name)`
+| The widget behind the node.
+|===
+
+A `TSemanticNode` has the `Role`, `Name`, `Description`, `Value`, `States` (such as
+`ssSelected` and `ssChecked`), the `Actions` it offers, and its `Bounds` in window
+coordinates.
+
+=== Giving input
+
+[cols="2,5"]
+|===
+| Call | Does
+
+| `Click(Role, Name)`
+| A click at the centre of the node.
+
+| `ClickAt(Point, Clicks)`, `ClickWith(Point, Modifiers)`
+| A click at a window point: a double click, or with Ctrl held.
+
+| `RightClickAt(Point)`
+| A right click, which asks for a context menu.
+
+| `MoveTo(Point)`, `Drag(From, To)`, `Scroll(Point, Delta)`
+| The pointer, a drag and the wheel.
+
+| `Focus(Role, Name)`
+| Moves the keyboard focus to the widget.
+
+| `PressKey(Key, Modifiers)`, `PressChar(Char, Modifiers)`
+| A key press, and a key that types a character (for a shortcut: `PressChar('s', [mdControl])`).
+
+| `TypeText(Text)`
+| Text, as an input method delivers it, to the focused widget.
+
+| `Perform(Role, Name, Action)`
+| A semantic action, as a screen reader does it: `saPress`, `saToggle`,
+  `saIncrement`.
+
+| `Resize(Width, Height)`
+| Gives the window a new size.
+|===
+
+Input goes where it would in a real program.  A click goes to the widget under the
+point, and gives it the focus if it takes focus.  A key goes to the *focused*
+widget, so a test that presses keys without focusing anything types into the
+void:
+
+[source,blaise]
+----
+D.PressKey(kcRight, []);            // no widget has the focus: nothing happens
+D.Focus(srSlider, 'Rating');
+D.PressKey(kcRight, []);            // now it does
+----
+
+Use `Perform` when the test is about the behaviour and not the mouse:
+`Perform(srButton, 'Save', saPress)` presses the button as a screen reader's
+"press" does, with no pointer involved.  Use the pointer calls when the test is
+about the geometry: that the button can be reached, that a drag moves the thumb.
+
+=== Time
+
+Nothing happens in a test unless the test makes it happen.  There is no event loop
+running.  The driver gives you the parts:
+
+`RunFrames(N)`:: Lays out and paints the window `N` times.  After any change
+that the user would see, run a frame or two before you read bounds or pixels.
+`AdvanceTime(Ms)`:: Moves the virtual clock on and runs the timers that fall due, as
+chapter <<background-work>> showed.  Timers, the caret's blink and animation all run on it.
+`FPlatform.ProcessPending()`:: Runs what has been queued with `InvokeLater`,
+which is where a background task's outcome arrives.
+
+A test that starts a task calls `Task.WaitForWork()`, then `ProcessPending()`,
+and reads the result.
+
+=== Looking at what was drawn
+
+A test can look at more than the tree.  `Screenshot()` returns the window as a pixel buffer,
+so a test can ask what colour is at a point, as chapter <<themes>> does to check that
+a style class reached the screen.  `LastDamageBounds()` says what the last frame repainted,
+which tests that a change repaints only what it should.
+
+For a whole window, use a *golden image*:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/guide.tests.pas[tag=golden-test]
+----
+
+`MatchesGolden(Directory, Name, Message)` compares the window's pixels
+*exactly* with `Name.png` in that directory.  The software renderer gives the
+same pixels on every platform and every processor, so an image recorded on a Mac
+matches on Linux and on Windows.  `ModuleTestResource('golden')` is the module's
+`src/test/resources/golden`, found from the test executable, whatever the
+current directory is.  This is the image the test above compares with:
+
+image::examples/src/test/resources/golden/rating-3.png[The rating window with three stars lit, 320 by 140]
+
+How goldens work:
+
+* *The first run writes the golden* and passes.  The directory must exist.
+  Look at the image: a golden nobody looked at records a bug as faithfully as a
+  success.
+* *A failure writes the actual image* next to the golden as `Name.actual.png`,
+  and the message gives the number of pixels that differ and the first one.  The
+  difference is nearly always visible at once.
+* *To accept a deliberate change*, run the tests once with `BUI_UPDATE_GOLDEN=1`,
+  which rewrites the goldens, and review the changed files like code.
+* The comparison is exact, so a one-pixel change in a border fails the test.  That is
+  the intention.
+
+Keep goldens for what is visual: how a window looks, that the dark theme is
+applied, that text wraps.  Test behaviour with the tree and the widgets.  A
+golden changes whenever the toolkit's look does, and a project with a hundred of
+them spends its time on updates.  Use a few, of whole windows, in the states that
+matter.
+
+Two things keep a golden stable.  Text is drawn with the fonts embedded in the
+toolkit, never the system's, so it is the same everywhere.  And the window must not depend on
+the time, on randomness, or on where the mouse happens to be: hover changes a
+button's colour, so do not leave a pointer over one.
+
+=== Testing the things that are easy to get wrong
+
+*Layout.*  After `Show()`, each widget's `Bounds` is its place in its parent's
+coordinates and `WindowBounds()` in the window's.  Assert on relationships (B is
+right of A, C fills the width) rather than on exact numbers, unless the numbers are
+the point, and leave a pixel of tolerance, because layout snaps to whole pixels.
+
+*Dialogs.*  A dialog is a popup that calls back, so a test shows it, finds
+its buttons in the tree, clicks one and checks what the closure did, with no
+nested loop to work around:
+
+[source,blaise]
+----
+W.DeleteCommand.Execute();
+D.RunFrames(2);
+AssertTrue(D.Exists(srDialog, 'Delete'));
+D.Click(srButton, 'Yes');
+AssertEquals(2, W.Model.RowCount());
+----
+
+*Lifetimes.*  Reference counting frees what nothing holds.  A closure that holds
+the window that holds the closure is a cycle that it cannot free, and the
+window lives for ever.  A weak reference shows it:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/guide.tests.pas[tag=freed-test]
+----
+
+If `Watch` is not `nil` afterwards, something still holds the window: look
+for a closure that captured `Self` without `[Weak Self]` and a signal that was never
+disconnected (chapter <<signals-and-events>>).
+
+*Threads.*  Hand a task's work only what it needs, and test it by waiting and
+processing, as above.  A test that sleeps for a fixed time is a test that fails
+on a slow machine.
+
+=== What to test, and at what level
+
+[cols="2,5"]
+|===
+| Level | Example
+
+| The data, with no widgets
+| The ledger's `TotalFor`; a model's `Text(Row)`.  Plain unit tests, no driver.
+
+| The window's behaviour
+| Clicking Save writes the file; Delete asks first; the selection enables the
+  buttons.  The driver, by role and name.
+
+| The look
+| A few goldens of whole windows, in light and dark.
+
+| Real platforms
+| That the window opens on Windows and Linux: a smoke test by hand or in the
+  continuous-integration machines of your project.
+|===
+
+The headless driver is a fast way to find what breaks in everyday use; it is
+not a substitute for looking at the program on the platforms it ships on, now and
+then.  Its strength is that the tests exist, run in seconds, and run on
+every change.
+
+=== Summary
+
+* Tests run on the headless backend: no display, a virtual clock, and exact
+  pixels.
+* A `TTestDriver` finds widgets by role and name, as a screen reader does, and
+  gives them input.
+* Keys go to the focused widget; focus first.
+* Nothing runs by itself: `RunFrames`, `AdvanceTime` and `ProcessPending`.
+* Use a few exact goldens for how a window looks, review every one, and
+  update them on purpose with `BUI_UPDATE_GOLDEN=1`.
+* Test that a closed window is freed, with a weak reference.

@@ -1,0 +1,387 @@
+[#signals-and-events]
+== Signals and events
+
+A button is clicked, a slider moves, a text field changes.  In the VCL and
+the LCL you answer by assigning a method to a property of the widget:
+`Button1.OnClick := Save`, and the widget has room for one.  In BlaiseUI you
+*connect* to a *signal*, and a signal has room for as many handlers as you
+like.  This chapter is about how to connect, what you are connected to,
+what lifetime rules to keep in mind, how to make signals of your own, and
+how keyboard shortcuts fit in.
+
+=== Showing a slider's value
+
+The question that prompted this chapter was how to make a label show the
+value of a slider.  Here it is, and the rest of the chapter explains why
+it is written this way.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.signals.pas[tag=slider]
+----
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.signals.pas[tag=slider-handler]
+----
+
+`ValueChanged` is a signal of the slider.  `ConnectMethod(Self, @SliderChanged)`
+says "when the value changes, call `SliderChanged` of this window".  The
+method takes the new value, because `ValueChanged` is a `TSignal<Float64>`,
+and a handler of a `TSignal<T>` is a method `procedure(AValue: T)`.
+
+That is all that is needed.  Moving the slider with the mouse, with the
+keyboard or with the wheel, or setting `Slider.Value` in code, runs the
+handler, and the label follows.
+
+=== Signals
+
+A signal is an object, a public field of the widget, with a name that says
+what happened: `Clicked`, `Toggled`, `ValueChanged`, `TextChanged`,
+`SelectionChanged`.  There are two kinds:
+
+`TNotifySignal`:: Says that something happened, with nothing more to tell.  A
+handler is `procedure()`.  `TButton.Clicked` is one.
+`TSignal<T>`:: Says that something happened and passes a value.  A handler is
+`procedure(AValue: T)`.  `TSlider.ValueChanged` is a `TSignal<Float64>`,
+`TEdit.TextChanged` a `TSignal<string>` and `TCheckBox.Toggled` a
+`TSignal<Boolean>`.
+
+Both have the same members:
+
+[cols="2,5"]
+|===
+| Member | Use
+
+| `Connect(Handler)`
+| Adds a closure as a handler.  Returns a `TConnection`, a number that names
+  the connection.
+
+| `ConnectMethod(Receiver, @Method)`
+| Adds a method of an object as a handler.  Returns a `TConnection`.
+
+| `Disconnect(Connection)`
+| Removes one handler.
+
+| `DisconnectAll()`
+| Removes all of them.
+
+| `Emit(...)`
+| Calls the handlers.  Widgets call it; a class with signals of its own
+  does too.
+
+| `HandlerCount()`
+| How many handlers are connected.
+
+| `Blocked`
+| While `True`, `Emit` does nothing.  Only `TSignal<T>` has it.
+|===
+
+==== More than one handler
+
+Connect as many handlers as you like.  They run in the order they were
+connected, one after the other, when the signal is emitted.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.signals.pas[tag=two-listeners]
+----
+
+Moving the slider to 5 logs `first 5`, then `second 5`.  This is the
+difference from one-slot events that matters in practice.  Two parts of a
+program that are interested in the same event connect separately and know
+nothing of each other: the window that updates a label and the document
+that marks itself modified, say.  Nothing has to forward an event to the
+other, and neither overwrites the other's handler.
+
+==== Taking a handler away
+
+Keep the `TConnection` that `Connect` returned, and pass it to `Disconnect`:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.signals.pas[tag=disconnect]
+----
+
+A handler may disconnect itself, or others, while the signal is being emitted.
+The signal works from a list taken when the emission began, so the handlers
+still to run are called unless they were disconnected, and a handler
+*added* during an emission is called from the next one.
+
+=== Methods and closures
+
+There are two ways to write a handler, and they differ in what they keep
+alive.
+
+A *method*, connected with `ConnectMethod(Receiver, @Method)`, is the
+plainest form.  It needs the method to have the signal's signature, and
+names the object to call it on.  The signal does not keep the receiver
+alive: it holds it weakly.  If the receiver has been freed by the time the
+signal is emitted, the handler is skipped, not called.  A method handler
+cannot make a cycle, and cannot call a freed object.  Use it whenever the
+handler is a method of your window or your class.
+
+WARNING: A method is passed with `@`, as `@SliderChanged`, and the receiver
+comes first: `ConnectMethod(Self, @Method)`.  `Connect` takes a closure, not a
+method.
+
+A *closure*, connected with `Connect`, is a procedure written in place.  It
+can use the local variables and parameters around it, and the class it
+is written in:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.signals.pas[tag=closure]
+----
+
+Closures are shorter for handlers that are a line or two, and they can use
+a local variable of the constructor.  What they cost is that a closure
+*keeps alive everything it captures*.  That includes `Self`, if the closure
+uses `Self` or any member of the class, even implicitly.
+
+That is how a cycle arises.  The window holds the edit, the edit holds its
+signal, the signal holds the closure, and the closure holds the window.  None
+of them can be freed.  The rule that prevents it:
+
+NOTE: *A closure connected to a signal of a widget that `Self` owns captures
+`Self` weakly:* `procedure [Weak Self] (...)`, and it checks `Self <> nil`
+before using it.
+
+The example above does this.  `[Weak Self]` makes the capture of `Self`
+weak, and Blaise sets it to `nil` if the window is freed, so the closure
+has to allow for that.  A closure that uses no members of `Self`, only local
+variables, such as a counter, needs nothing.
+
+A closure connected to a signal of an object that does *not* belong to
+`Self`, and that outlives `Self`, must be weak for the opposite reason:
+a strong capture keeps `Self` alive for as long as that object lives.  When in
+doubt, use `ConnectMethod`, which is safe in both directions.
+
+=== The signals of the standard widgets
+
+This is the list to look in when you want to know what to connect to.  Every
+signal of a widget is a public field, so the declaration of the class lists
+them.
+
+[cols="2,2,3,4",options="header"]
+|===
+| Widget | Signal | Handler receives | Fires when
+
+| `TButton`, `TToolButton`
+| `Clicked`
+| nothing
+| The button is clicked or activated from the keyboard, or `Click()` is
+  called.  Not when it is disabled.
+
+| `TCheckBox`, `TToggleButton`, `TRadioButton`
+| `Toggled`
+| `Boolean`: the new state
+| The state changes, whether the user or your code changed it.
+
+| `TEdit`, `TMemo`
+| `TextChanged`
+| `string`: the new text
+| The text changes, whether by typing, pasting, undo or `Text :=`.
+
+| `TEdit`, `TMemo`
+| `Submitted`
+| nothing
+| Enter is pressed in a single-line field.
+
+| `TSlider`
+| `ValueChanged`
+| `Float64`
+| The value changes.
+
+| `TSpinEdit`
+| `ValueChanged`
+| `Int64`
+| The value changes.
+
+| `TComboBox`
+| `SelectionChanged`
+| `Int`: the index
+| The chosen item changes.
+
+| `TTabControl`
+| `CurrentChanged`
+| `Int`: the index of the page
+| Another page is shown.
+
+| `TTabControl`
+| `CloseRequested`
+| `Int`: the index of the tab
+| The user presses a tab's close button.  The handler decides, and calls
+  `RemoveTab`.
+
+| `TSplitter`
+| `PositionChanged`
+| `Float32`
+| The divider moves.
+
+| `TListView`, `TTableView`, `TTreeView`
+| `Activated`
+| `Int`: the row
+| A row is double-clicked or Enter is pressed on it.
+
+| `TListView`, `TTableView`, `TTreeView`
+| `ContextRequested`
+| `Int`: the row
+| The user asks for a context menu.
+
+| `TTableView`, `TCheckList`
+| `Toggled`
+| `Int`: the row
+| A check box in a row changes.
+
+| `TTreeView`
+| `Expanding`
+| `TTreeItem`
+| An item marked `MayHaveChildren` is about to expand for the first time,
+  so that its children can be filled in when they are wanted.
+
+| `TSelectionModel`
+| `Changed`
+| nothing
+| The selection of a view changes.  Reach it through `View.Selection`.
+
+| `IListModel`, `ITableModel`
+| `Changed()`
+| `TModelChange`
+| Rows are inserted, removed or updated.  Views connect to it themselves.
+
+| `TCommand`
+| `Triggered`, `Changed`
+| nothing
+| The command is run; or its text, enabled or checked state changes.
+
+| `TWindow`
+| `Closed`
+| nothing
+| After the window has closed.
+
+| `TWindow`
+| `ActiveChanged`
+| `Boolean`
+| The window becomes the active window, or stops being it.
+
+| `TDialog`
+| `Finished`
+| `TDialogResult`
+| The user answered.
+
+| `TApplication`
+| `SettingsChanged`
+| `TSystemSettings`
+| The system's settings change.
+|===
+
+NOTE: These signals run when the value changes, *whoever changed it*: the
+user, or your code setting `Checked`, `Text` or `Value`.  A handler that
+changes the state it listens to, for example by setting the slider it is
+connected to, runs itself again.  Setting a property to the value it already
+has emits nothing, which stops most loops, and where it does not, wrap the
+assignment in `Blocked`, see below.
+
+=== Changing a value without telling anyone
+
+Occasionally your code sets a value and does not want its own handlers run:
+filling a form from a record, say, when the handlers would mark the record
+as edited.  Block the signal for the assignment:
+
+[source,blaise]
+----
+Slider.ValueChanged.Blocked := True;
+try
+  Slider.Value := 9;
+finally
+  Slider.ValueChanged.Blocked := False;
+end;
+----
+
+The slider's value changes and it repaints, and nobody is told, *including
+the other handlers*, and including anything else connected to the
+signal.  `Blocked` suits a form that fills in a record; it does not suit a
+value that other parts of the program listen to.  Only `TSignal<T>` has it, so it
+does not help with a `TNotifySignal`.
+
+=== Signals of your own
+
+A class of yours can have signals.  Declare them as public fields, create
+them in the constructor, and emit them when the state changes:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.signals.pas[tag=own-signal]
+----
+
+Emit only when something really changed (`Target` above returns early when
+it is given the value it has), and emit after the state is updated, so that a
+handler that reads the object sees the new state.  The class is given a
+`Changed: TSignal<Float64>` and a `Reached: TNotifySignal`, and anything
+that is interested connects.
+
+A signal carries one value.  To pass more than one, make the type a record,
+as the toolkit's `TModelChange` does, or a small class.
+
+If a widget of your own has signals, override `ReleaseHandlers` to call
+`DisconnectAll` on each of them.  A window calls it when it closes, to
+break the cycles that closures can make.
+
+=== Commands and shortcuts
+
+When the same action can be reached in several ways (a menu item, a toolbar
+button, a keyboard shortcut) a `TCommand` keeps it in one place.  The command
+holds the text, the shortcut and whether it is enabled, and has a
+`Triggered` signal.  Widgets that are given the command follow it.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.signals.pas[tag=command]
+----
+
+`TShortcut.Char('s')` is Ctrl+S on Windows, Linux and FreeBSD, and Cmd+S on
+macOS: its `Primary` modifier is whichever the platform uses.  `AddCommand`
+gives the command to the window, which runs it when the shortcut is pressed,
+unless the focused widget claims the key for itself, as an edit does for
+Ctrl+A.  `FButton.Command := FSave` makes the button show the command's text
+and run it, and keeps its enabled state and tooltip the same as the
+command's.  Setting `FSave.Enabled := False` disables the button and the
+shortcut together, and so the menu item and the tool button too, if they
+were made from the same command with `AddCommand`.
+
+Use a command for anything that has a menu item or a shortcut.  A handler
+of `Clicked` is right for a button that is the only way to do its thing.
+
+=== Keys and the pointer
+
+Keyboard and pointer input is not delivered through signals to you, but to
+widgets, which turn it into signals.  The path of a key press is:
+
+. The window's `KeyPreview`, if you set one, sees every key event first,
+  including those of modifier keys.  Returning `True` consumes the key.  It
+  is for an application's own keymap, with chords or double-tapped modifiers.
+. The window's commands, for those whose shortcut the key matches.
+. The focused widget, and then its parent, and its parent's parent, up the
+  tree, until one handles it.
+
+Pointer events go to the widget under the pointer (or the widget that has
+captured the pointer, while the button is down), and bubble up the tree the
+same way until one handles them.
+
+A widget handles input by overriding protected methods such as `KeyDown`,
+`PointerDown` and `Wheel`, and returning `True` when it has used the event.  A
+program that uses the widgets that are there does not do this; it
+connects to their signals.  A widget of your own, drawn by itself, does, and
+a later chapter, on painting, shows how.
+
+=== Summary
+
+* Connect to a signal, do not assign to it.  It can have many handlers.
+* `ConnectMethod(Self, @Method)` for a method of your class, and `Connect` for a
+  closure.  Use `[Weak Self]` in a closure that uses `Self`, and check for `nil`.
+* Look at the widget's public fields of type `TSignal` and `TNotifySignal` to
+  find what it tells you.
+* Signals run synchronously, in the order they were connected, on the UI
+  thread.  Handlers should be quick.
+* A value set in code emits the signal, as a value set by the user does.
