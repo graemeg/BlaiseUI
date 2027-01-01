@@ -137,6 +137,14 @@ begin
   if AOr = orHorizontal then Result := L.Margin.Vertical() else Result := L.Margin.Horizontal();
 end;
 
+function MaxMain(const L: TLayoutParams; AOr: TOrientation): Float32;
+begin
+  if AOr = orHorizontal then
+    Result := L.CapWidth(Unbounded)
+  else
+    Result := L.CapHeight(Unbounded);
+end;
+
 function TBox.MeasureContent(const AConstraints: TSizeConstraints): TSizeF;
 var
   I, Count: Int;
@@ -179,6 +187,10 @@ var
   C: TWidget;
   S: TSizeF;
   Total, Extra, StretchSum, Pos, Len, CrossLen, CrossPos, CrossAvail: Float32;
+  Spare, Weight, Limit: Float32;
+  Lens: array of Float32;
+  Frozen: array of Boolean;
+  Capped: Boolean;
   Cross0: TSizeConstraints;
   L: TLayoutParams;
 begin
@@ -205,6 +217,36 @@ begin
   if Count > 1 then
     Total := Total + FSpacing * (Count - 1);
   Extra := Main(Inner.Size(), FOrientation) - Total;
+  { The spare room is shared by weight, but a child never grows past its
+    MaxSize: it stops there, and the others share what it could not take. }
+  SetLength(Lens, ChildCount());
+  SetLength(Frozen, ChildCount());
+  for I := 0 to ChildCount() - 1 do
+    Frozen[I] := False;
+  Spare := Extra;
+  Weight := StretchSum;
+  if Extra > 0 then
+  begin
+    repeat
+      Capped := False;
+      for I := 0 to ChildCount() - 1 do
+      begin
+        C := Child(I);
+        if (not C.Visible) or Frozen[I] or (C.Layout.Stretch <= 0) then
+          Continue;
+        Limit := MaxF(Sizes[I], MaxMain(C.Layout, FOrientation));
+        if Sizes[I] + Spare * C.Layout.Stretch / Weight > Limit then
+        begin
+          Frozen[I] := True;
+          Lens[I] := Limit;
+          Spare := Spare - (Limit - Sizes[I]);
+          Weight := Weight - C.Layout.Stretch;
+          Capped := True;
+          Break;
+        end;
+      end;
+    until not Capped;
+  end;
   Pos := 0;
   for I := 0 to ChildCount() - 1 do
   begin
@@ -213,8 +255,10 @@ begin
       Continue;
     L := C.Layout;
     Len := Sizes[I];
-    if (StretchSum > 0) and (L.Stretch > 0) then
-      Len := MaxF(0, Len + Extra * L.Stretch / StretchSum)
+    if Frozen[I] then
+      Len := Lens[I]
+    else if (Weight > 0) and (L.Stretch > 0) then
+      Len := MaxF(0, Len + Spare * L.Stretch / Weight)
     else if (StretchSum = 0) and (Extra < 0) then
       { Not enough room and nothing stretches: shrink proportionally. }
       Len := MaxF(0, Len + Extra * Len / MaxF(1, Total));
@@ -225,6 +269,7 @@ begin
       S := C.Measure(TSizeConstraints.Create(0, Len, 0, MaxF(0, CrossAvail)));
       CrossLen := S.Height;
       if L.VAlign = alStretch then CrossLen := CrossAvail;
+      CrossLen := L.CapHeight(CrossLen);
       case L.VAlign of
         alCentre: CrossPos := (CrossAvail - CrossLen) / 2;
         alEnd: CrossPos := CrossAvail - CrossLen;
@@ -238,6 +283,7 @@ begin
       S := C.Measure(TSizeConstraints.Create(0, MaxF(0, CrossAvail), 0, Len));
       CrossLen := S.Width;
       if L.HAlign = alStretch then CrossLen := CrossAvail;
+      CrossLen := L.CapWidth(CrossLen);
       case L.HAlign of
         alCentre: CrossPos := (CrossAvail - CrossLen) / 2;
         alEnd: CrossPos := CrossAvail - CrossLen;
@@ -415,6 +461,8 @@ begin
     H := S.Height;
     if L.HAlign = alStretch then W := Cell.Width;
     if L.VAlign = alStretch then H := Cell.Height;
+    W := L.CapWidth(W);
+    H := L.CapHeight(H);
     case L.HAlign of
       alCentre: CX := Cell.Left + (Cell.Width - W) / 2;
       alEnd: CX := Cell.Left + Cell.Width - W;

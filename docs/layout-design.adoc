@@ -87,7 +87,7 @@ Each widget carries `TLayoutParams`, read by its parent's layout:
 | Field | Meaning
 
 | `Margin` | Space outside the widget's bounds.
-| `MinSize`, `MaxSize` | Overrides of the measured size.
+| `MinSize`, `MaxSize` | Limits on the widget's size.  `MinSize` raises the measured size; `MaxSize` lowers it and also caps what a stretching widget is given (box, grid and stack), and a box shares the room a capped child cannot use among the others by weight.
 | `HAlign`, `VAlign` | `Start`, `Centre`, `End`, `Stretch`, plus `Baseline` for `VAlign`.
 | `Stretch` | Share of extra space along the main axis (box layouts).
 | `Row`, `Column`, `RowSpan`, `ColumnSpan` | Grid placement.

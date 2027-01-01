@@ -93,6 +93,10 @@ type
     procedure TestFocusRingFullyErasedOnTab;
     procedure TestBoxLayoutStretch;
     procedure TestGridLayout;
+    procedure TestMaxSizeCapsAStretchingBoxChild;
+    procedure TestMaxSizeCapsTheBoxCrossAxis;
+    procedure TestMaxSizeCapsAGridCell;
+    procedure TestMaxSizeCapsAStackChild;
     { A closed window, its widgets and its commands are freed once nothing
       else holds the window: the platform window held the window (its sink)
       strongly, so the two kept each other alive. }
@@ -889,6 +893,104 @@ begin
   AssertTrue('column one fits the widest label', E1.Bounds.Left >= L2.Bounds.Right());
   AssertEquals('star column takes the rest', Float64(390), Float64(E1.Bounds.Right()), 0.01);
   AssertTrue('second row below the first', E2.Bounds.Top >= E1.Bounds.Bottom());
+end;
+
+{ Layout.MaxSize caps the size a widget is given, not only its natural size:
+  a widget that stretches stops growing at its maximum. }
+procedure TWidgetTests.TestMaxSizeCapsAStretchingBoxChild;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  Row: THBox;
+  A, B, C: TWidget;
+  D: TTestDriver;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Cap', 300, 50);
+  Row := THBox.Create(nil);
+  Row.Spacing := 0;
+  A := TWidget.Create(Row);
+  A.Layout.Stretch := 1;
+  A.Layout.MaxSize := SizeF(60, Unbounded);
+  B := TWidget.Create(Row);
+  B.Layout.Stretch := 1;
+  C := TWidget.Create(Row);
+  C.Layout.Stretch := 1;
+  W.SetRoot(Row);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  AssertEquals('A stops at its maximum', Float64(60), Float64(A.Bounds.Width), 0);
+  { The 40 A could not use goes to the other two: (300 - 60) / 2 each. }
+  AssertEquals('B takes its share and the surplus', Float64(120), Float64(B.Bounds.Width), 0.01);
+  AssertEquals('C takes the same', Float64(120), Float64(C.Bounds.Width), 0.01);
+  AssertEquals('C ends at the edge', Float64(300), Float64(C.Bounds.Right()), 0.01);
+end;
+
+procedure TWidgetTests.TestMaxSizeCapsTheBoxCrossAxis;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  Col: TVBox;
+  A, B: TWidget;
+  D: TTestDriver;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Cap', 300, 200);
+  Col := TVBox.Create(nil);
+  A := TWidget.Create(Col);
+  A.Layout.MinSize := SizeF(10, 20);
+  A.Layout.MaxSize := SizeF(100, Unbounded);
+  B := TWidget.Create(Col);
+  B.Layout.MinSize := SizeF(10, 20);
+  W.SetRoot(Col);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  AssertEquals('A is no wider than its maximum', Float64(100), Float64(A.Bounds.Width), 0);
+  AssertEquals('A sits at the start', Float64(0), Float64(A.Bounds.Left), 0);
+  AssertEquals('B still fills the width', Float64(300), Float64(B.Bounds.Width), 0);
+end;
+
+procedure TWidgetTests.TestMaxSizeCapsAGridCell;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  G: TGrid;
+  E: TWidget;
+  D: TTestDriver;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Cap', 300, 100);
+  G := TGrid.Create(nil);
+  G.AddColumn(tkStar, 1);
+  G.AddRow(tkStar, 1);
+  E := TWidget.Create(G);
+  E.Layout.MaxSize := SizeF(80, 30);
+  G.Place(E, 0, 0);
+  W.SetRoot(G);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  AssertEquals('width', Float64(80), Float64(E.Bounds.Width), 0);
+  AssertEquals('height', Float64(30), Float64(E.Bounds.Height), 0);
+end;
+
+procedure TWidgetTests.TestMaxSizeCapsAStackChild;
+var
+  P: THeadlessPlatform;
+  W: TWindow;
+  Root: TWidget;
+  E: TWidget;
+  D: TTestDriver;
+begin
+  P := THeadlessPlatform.Create(1);
+  W := TWindow.Create(TApplication.Create(P), 'Cap', 300, 100);
+  Root := TWidget.Create(nil);
+  E := TWidget.Create(Root);
+  E.Layout.MaxSize := SizeF(50, 30);
+  W.SetRoot(Root);
+  D := TTestDriver.Create(W, P);
+  D.Show();
+  AssertEquals('width', Float64(50), Float64(E.Bounds.Width), 0);
+  AssertEquals('height', Float64(30), Float64(E.Bounds.Height), 0);
 end;
 
 { A label's new text lays the window out again, but repaints only the

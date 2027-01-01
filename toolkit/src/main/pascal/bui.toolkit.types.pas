@@ -45,6 +45,11 @@ type
     Stretch: Float32;              { box layouts: share of extra space }
     Row, Column, RowSpan, ColumnSpan: Int32;
     static function Default(): TLayoutParams;
+    { The widget's own width or height after MaxSize: what a layout gives a
+      widget that stretches is never more than this.  MinSize wins when it
+      is the larger, as it does for the natural size. }
+    function CapWidth(AWidth: Float32): Float32;
+    function CapHeight(AHeight: Float32): Float32;
   end;
 
   TSemanticRole = (srNone, srWindow, srDialog, srGroup, srButton, srCheckBox, srRadioButton,
@@ -139,6 +144,16 @@ function TSizeConstraints.Equals(const C: TSizeConstraints): Boolean;
 begin
   Result := (MinWidth = C.MinWidth) and (MaxWidth = C.MaxWidth) and (MinHeight = C.MinHeight)
     and (MaxHeight = C.MaxHeight);
+end;
+
+function TLayoutParams.CapWidth(AWidth: Float32): Float32;
+begin
+  Result := MinF(AWidth, MaxF(MaxSize.Width, MinSize.Width));
+end;
+
+function TLayoutParams.CapHeight(AHeight: Float32): Float32;
+begin
+  Result := MinF(AHeight, MaxF(MaxSize.Height, MinSize.Height));
 end;
 
 static function TLayoutParams.Default(): TLayoutParams;

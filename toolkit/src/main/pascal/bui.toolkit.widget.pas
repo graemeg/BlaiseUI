@@ -883,6 +883,9 @@ begin
   H := MinF(S.Height, Inner.Height);
   if L.HAlign = alStretch then W := Inner.Width;
   if L.VAlign = alStretch then H := Inner.Height;
+  { A widget that stretches stops at its MaxSize, and then sits at the start. }
+  W := L.CapWidth(W);
+  H := L.CapHeight(H);
   case L.HAlign of
     alCentre: X := Inner.Left + (Inner.Width - W) / 2;
     alEnd: X := Inner.Left + Inner.Width - W;
