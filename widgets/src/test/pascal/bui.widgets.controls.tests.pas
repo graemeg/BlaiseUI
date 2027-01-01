@@ -65,6 +65,9 @@ type
     procedure TestModalPopupBlocksInput;
     procedure TestContextMenu;
     procedure TestGoldenControls;
+    procedure TestGroupBoxStacksItsChildren;
+    procedure TestGroupBoxChildrenKeepTheirAlignment;
+    procedure TestGroupBoxRemoveAndClear;
   end;
 
 implementation
@@ -523,6 +526,91 @@ begin
   AssertEquals(1, FWin.PopupCount());
   D.Perform(srMenuItem, 'Copy', saPress);
   AssertEquals('copy', FWin.Log);
+end;
+
+procedure TControlsTests.TestGroupBoxStacksItsChildren;
+var
+  W: TWindow;
+  Root: TVBox;
+  Group: TGroupBox;
+  A, B, C: TLabel;
+  D: TTestDriver;
+  G: TRectF;
+begin
+  FPlatform := THeadlessPlatform.Create(1);
+  FApp := TApplication.Create(FPlatform);
+  W := TWindow.Create(FApp, 'Group', 300, 240);
+  Root := TVBox.Create(nil);
+  Group := TGroupBox.Create(Root, 'Three');
+  A := TLabel.Create(Group, 'one');
+  B := TLabel.Create(Group, 'two');
+  C := TLabel.Create(Group, 'three');
+  W.SetRoot(Root);
+  D := TTestDriver.Create(W, FPlatform);
+  D.Show();
+  G := Group.WindowBounds();
+  AssertTrue('the first child is placed', A.WindowBounds().Width > 0);
+  AssertTrue('the second child is placed', B.WindowBounds().Width > 0);
+  AssertTrue('the third child is placed', C.WindowBounds().Width > 0);
+  AssertTrue('the first is below the title', A.WindowBounds().Top > G.Top + 10);
+  AssertTrue('the second is below the first', B.WindowBounds().Top >= A.WindowBounds().Bottom());
+  AssertTrue('the third is below the second', C.WindowBounds().Top >= B.WindowBounds().Bottom());
+  AssertTrue('the frame encloses the last child', C.WindowBounds().Bottom() <= G.Bottom());
+  AssertTrue('the children are inside the frame', (A.WindowBounds().Left >= G.Left)
+    and (C.WindowBounds().Right() <= G.Right()));
+end;
+
+procedure TControlsTests.TestGroupBoxChildrenKeepTheirAlignment;
+var
+  W: TWindow;
+  Root: TVBox;
+  Group: TGroupBox;
+  A, B: TLabel;
+  D: TTestDriver;
+begin
+  FPlatform := THeadlessPlatform.Create(1);
+  FApp := TApplication.Create(FPlatform);
+  W := TWindow.Create(FApp, 'Group', 300, 240);
+  Root := TVBox.Create(nil);
+  Group := TGroupBox.Create(Root, 'Alignment');
+  A := TLabel.Create(Group, 'natural');
+  A.Layout.HAlign := alStart;
+  B := TLabel.Create(Group, 'stretched');
+  W.SetRoot(Root);
+  D := TTestDriver.Create(W, FPlatform);
+  D.Show();
+  AssertTrue('a start-aligned child takes its natural width',
+    A.WindowBounds().Width < B.WindowBounds().Width);
+end;
+
+procedure TControlsTests.TestGroupBoxRemoveAndClear;
+var
+  W: TWindow;
+  Root: TVBox;
+  Group: TGroupBox;
+  A, B, Fresh: TLabel;
+  D: TTestDriver;
+begin
+  FPlatform := THeadlessPlatform.Create(1);
+  FApp := TApplication.Create(FPlatform);
+  W := TWindow.Create(FApp, 'Group', 300, 240);
+  Root := TVBox.Create(nil);
+  Group := TGroupBox.Create(Root, 'Changing');
+  A := TLabel.Create(Group, 'one');
+  B := TLabel.Create(Group, 'two');
+  W.SetRoot(Root);
+  D := TTestDriver.Create(W, FPlatform);
+  D.Show();
+  Group.RemoveChild(B);
+  AssertTrue('a removed child has no parent', B.Parent = nil);
+  D.RunFrames(1);
+  AssertTrue('the other child stays placed', A.WindowBounds().Width > 0);
+  Group.ClearChildren();
+  AssertTrue('a cleared child has no parent', A.Parent = nil);
+  Fresh := TLabel.Create(Group, 'fresh');
+  D.RunFrames(1);
+  AssertTrue('a new child is placed after clearing', Fresh.WindowBounds().Width > 0);
+  AssertTrue('the cleared child does not come back', A.Parent = nil);
 end;
 
 procedure TControlsTests.TestGoldenControls;

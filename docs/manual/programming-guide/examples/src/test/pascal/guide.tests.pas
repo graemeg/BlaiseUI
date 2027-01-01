@@ -50,8 +50,8 @@ type
 
   TWidgetTests = class(TGuideTestCase)
   published
-    procedure TestGroupBoxHoldsOneWidget;
-    procedure TestGroupBoxSecondChildIsNotLaidOut;
+    procedure TestGroupBoxStacksItsChildren;
+    procedure TestGroupBoxRowNeedsABox;
     procedure TestEnabledFollowsText;
     procedure TestVisibleHidesFromLayout;
     procedure TestClearChildren;
@@ -297,41 +297,34 @@ end;
 
 { TWidgetTests }
 
-procedure TWidgetTests.TestGroupBoxHoldsOneWidget;
+procedure TWidgetTests.TestGroupBoxStacksItsChildren;
 var
   W: TGroupWindow;
   D: TTestDriver;
 begin
   W := TGroupWindow.Create(FApp);
   D := Show(W);
-  AssertEquals(1, W.Group.ChildCount());
-  AssertTrue('the options fill the group', W.Options.Bounds.Width > 100);
   AssertTrue('Large is below Medium', W.Large.WindowBounds().Top > W.Medium.WindowBounds().Top);
   AssertTrue('Medium is below Small', W.Medium.WindowBounds().Top > W.Small.WindowBounds().Top);
   AssertTrue('inside the group', W.Large.WindowBounds().Bottom() <= W.Group.WindowBounds().Bottom());
+  AssertEquals('the group keeps one box of its own', 1, W.Group.ChildCount());
+  AssertTrue('the radios are in that box', W.Small.Parent = W.Group.Content);
   AssertTrue('one radio of the group is on', W.Medium.Checked);
   W.Large.Select();
   AssertTrue(W.Large.Checked);
   AssertFalse('radio buttons of a group exclude each other', W.Medium.Checked);
 end;
 
-procedure TWidgetTests.TestGroupBoxSecondChildIsNotLaidOut;
+procedure TWidgetTests.TestGroupBoxRowNeedsABox;
 var
-  W: TWindow;
-  Root: TVBox;
-  Group: TGroupBox;
-  First, Second: TLabel;
+  W: TGroupWindow;
   D: TTestDriver;
 begin
-  W := TWindow.Create(FApp, 'Mistake', 300, 200);
-  Root := TVBox.Create(nil);
-  Group := TGroupBox.Create(Root, 'Two children');
-  First := TLabel.Create(Group, 'first');
-  Second := TLabel.Create(Group, 'second');
-  W.SetRoot(Root);
+  W := TGroupWindow.Create(FApp);
   D := Show(W);
-  AssertTrue('the first child is placed', First.Bounds.Width > 0);
-  AssertNear('the second never is', 0, Second.Bounds.Width, 0);
+  AssertTrue('Right is to the right of Left', W.Right.WindowBounds().Left >= W.Left.WindowBounds().Right());
+  AssertNear('on the same line', W.Left.WindowBounds().Top, W.Right.WindowBounds().Top, 1);
+  AssertTrue('inside the group', W.Right.WindowBounds().Right() <= W.Align.WindowBounds().Right());
 end;
 
 procedure TWidgetTests.TestEnabledFollowsText;

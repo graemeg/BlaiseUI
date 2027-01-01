@@ -21,16 +21,17 @@ uses
   bui.widgets.scrollarea;
 
 type
-  { A group box holds one widget: a box that holds the rest. }
+  { A group box stacks its children; a box inside it makes a row. }
   TGroupWindow = class(TWindow)
   private
-    FGroup: TGroupBox;
-    FOptions: TVBox;
-    FSmall, FMedium, FLarge: TRadioButton;
+    FGroup, FAlign: TGroupBox;
+    FSmall, FMedium, FLarge, FLeft, FRight: TRadioButton;
   public
     constructor Create(AApp: TApplication);
     property Group: TGroupBox read FGroup;
-    property Options: TVBox read FOptions;
+    property Align: TGroupBox read FAlign;
+    property Left: TRadioButton read FLeft;
+    property Right: TRadioButton read FRight;
     property Small: TRadioButton read FSmall;
     property Medium: TRadioButton read FMedium;
     property Large: TRadioButton read FLarge;
@@ -95,19 +96,25 @@ implementation
 constructor TGroupWindow.Create(AApp: TApplication);
 var
   Root: TVBox;
+  Row: THBox;
 begin
-  inherited Create(AApp, 'Group box', 320, 220);
+  inherited Create(AApp, 'Group box', 320, 300);
   Root := TVBox.Create(nil);
   Root.Padding := TInsets.Uniform(16);
 
   // tag::group[]
   FGroup := TGroupBox.Create(Root, 'Size');
-  FOptions := TVBox.Create(FGroup);
-  FOptions.Padding := TInsets.Uniform(8);
-  FSmall := TRadioButton.Create(FOptions, 'Small', 'size');
-  FMedium := TRadioButton.Create(FOptions, 'Medium', 'size');
-  FLarge := TRadioButton.Create(FOptions, 'Large', 'size');
+  FSmall := TRadioButton.Create(FGroup, 'Small', 'size');
+  FMedium := TRadioButton.Create(FGroup, 'Medium', 'size');
+  FLarge := TRadioButton.Create(FGroup, 'Large', 'size');
   // end::group[]
+
+  // tag::row[]
+  FAlign := TGroupBox.Create(Root, 'Alignment');
+  Row := THBox.Create(FAlign);
+  FLeft := TRadioButton.Create(Row, 'Left', 'align');
+  FRight := TRadioButton.Create(Row, 'Right', 'align');
+  // end::row[]
 
   FMedium.Checked := True;
   SetRoot(Root);

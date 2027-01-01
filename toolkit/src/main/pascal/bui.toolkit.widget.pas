@@ -115,11 +115,13 @@ type
       field and call RequestLayout. }
     Layout: TLayoutParams;
     constructor Create(AParent: TWidget);
-    procedure AddChild(AChild: TWidget);
-    procedure RemoveChild(AChild: TWidget);
+    { A container that keeps its children in a box of its own (a group box)
+      overrides these three to route them there. }
+    procedure AddChild(AChild: TWidget); virtual;
+    procedure RemoveChild(AChild: TWidget); virtual;
     { True when AWidget is this widget or inside it. }
     function IsSelfOrAncestorOf(AWidget: TWidget): Boolean;
-    procedure ClearChildren();
+    procedure ClearChildren(); virtual;
     { Called on each ancestor of AWidget, nearest first, when AWidget gets
       the focus; a scroll area brings it into view.  Does nothing here. }
     procedure RevealDescendant(AWidget: TWidget); virtual;

@@ -148,11 +148,15 @@ type
     property Increment: Int64 read FIncrement write FIncrement;
   end;
 
-  { A titled frame around one content widget (its first child). }
+  { A titled frame around its children, which are stacked top to bottom as in
+    a TVBox: the group box owns one, Content, and a widget created in the group
+    box goes into it.  Put a THBox in the group box for a row; set
+    Content.Spacing or Content.Padding to change the gaps. }
   TGroupBox = class(TWidget)
   private
     FTitle: string;
     FLine: TTextLine;
+    FContent: TVBox;
     function TitleHeight(): Float32;
     function Inner(): TInsets;
   protected
@@ -162,7 +166,11 @@ type
     procedure Describe(ANode: TSemanticNode); override;
   public
     constructor Create(AParent: TWidget; const ATitle: string);
+    procedure AddChild(AChild: TWidget); override;
+    procedure RemoveChild(AChild: TWidget); override;
+    procedure ClearChildren(); override;
     property Title: string read FTitle;
+    property Content: TVBox read FContent;
   end;
 
   TSeparator = class(TWidget)
@@ -791,6 +799,34 @@ constructor TGroupBox.Create(AParent: TWidget; const ATitle: string);
 begin
   inherited Create(AParent);
   FTitle := ATitle;
+  FContent := TVBox.Create(Self);
+end;
+
+procedure TGroupBox.AddChild(AChild: TWidget);
+begin
+  { The content box itself is the group box's only child; everything else goes
+    into it.  ClearChildren keeps the box, but a caller may have removed it. }
+  if (FContent = nil) or (AChild = FContent) then
+  begin
+    inherited AddChild(AChild);
+    Exit;
+  end;
+  if FContent.Parent <> Self then
+    inherited AddChild(FContent);
+  FContent.AddChild(AChild);
+end;
+
+procedure TGroupBox.RemoveChild(AChild: TWidget);
+begin
+  if (FContent <> nil) and (AChild <> FContent) and (AChild.Parent = FContent) then
+    FContent.RemoveChild(AChild)
+  else
+    inherited RemoveChild(AChild);
+end;
+
+procedure TGroupBox.ClearChildren();
+begin
+  FContent.ClearChildren();
 end;
 
 function TGroupBox.TitleHeight(): Float32;
@@ -815,8 +851,8 @@ var
 begin
   I := Inner();
   S := SizeF(0, 0);
-  if (ChildCount() > 0) and Child(0).Visible then
-    S := Child(0).Measure(AConstraints.Loosen().Deflate(I.Horizontal(), I.Vertical()));
+  if FContent.Visible then
+    S := FContent.Measure(AConstraints.Loosen().Deflate(I.Horizontal(), I.Vertical()));
   if FLine = nil then
     TitleHeight();
   Result := SizeF(MaxF(S.Width, FLine.Width()) + I.Horizontal(), S.Height + I.Vertical());
@@ -827,8 +863,8 @@ var
   I: TInsets;
 begin
   I := Inner();
-  if (ChildCount() > 0) and Child(0).Visible then
-    Child(0).Arrange(ABounds.Deflate(I));
+  if FContent.Visible then
+    FContent.Arrange(ABounds.Deflate(I));
 end;
 
 procedure TGroupBox.Paint(ACanvas: ICanvas);
