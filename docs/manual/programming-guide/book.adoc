@@ -57,6 +57,8 @@ licence; see `docs/manual/LICENSE.adoc`.
 
 = The Guide
 
+include::chapters/00-why-blaiseui.adoc[]
+
 include::chapters/01-how-an-application-fits-together.adoc[]
 
 include::chapters/02-applications-and-windows.adoc[]

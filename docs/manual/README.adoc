@@ -25,12 +25,11 @@ in Blaise's `docs/manual/README.adoc`.  The design documents directly under
 | `programming-guide/`
 | _The BlaiseUI Programming Guide_.  Its examples are one module,
   `examples`, with tests that check what the text says about the toolkit.
-| In progress: chapters 1-13 and the appendix _Coming from the VCL, the LCL
-  and fpGUI_
+| In progress: chapters 0-13 (chapter 0 is a draft for the author to review)
+  and the appendix _Coming from the VCL, the LCL and fpGUI_
 |===
 
-The Programming Guide's chapters still to write: why BlaiseUI exists (which
-goes first, and is written in the author's voice), and packaging and
+The Programming Guide's remaining chapter to write is packaging and
 releasing a BlaiseUI application.
 
 == Building

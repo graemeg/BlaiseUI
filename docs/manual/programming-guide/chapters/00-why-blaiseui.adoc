@@ -1,0 +1,127 @@
+// DRAFT, written from the announcement in graemeg/blaise discussion 255 and
+// the repository's design documents.  It is in the author's voice: for the
+// author to correct and make their own.  Figures from the announcement (lines
+// of code, frame times) are left out because they age.
+[#why-blaiseui]
+== Why BlaiseUI
+
+Twenty years ago I started fpGUI with one goal: a GUI toolkit with as few
+third-party dependencies as possible, with no GTK and no Qt, and the same look
+on every platform.  It worked, and it is still maintained.  But some of its
+design choices show their age, and when Blaise arrived I asked myself a
+question: if I started from scratch with this compiler, how would I design a
+cross-platform GUI toolkit?  Would it look like fpGUI, or would I take a
+different approach?
+
+BlaiseUI is the answer.  It is a new project and not a port.  It keeps what
+fpGUI got right and rethinks the rest.  This chapter says what those two
+halves are, so that you know what to expect from the toolkit, and what not to.
+
+=== What it keeps from fpGUI
+
+*Custom-drawn widgets and one look everywhere.*  BlaiseUI does not wrap the
+operating system's buttons and menus.  It draws every widget itself, with one
+theme that has a light and a dark variant.  A window looks the same on macOS,
+Linux and Windows, and a screenshot in the documentation is a screenshot of what
+you will see.
+
+*Two layers.*  A core layer (windows, events, the canvas, fonts) sits under a
+widget layer, and the widget layer knows nothing about any operating system.
+
+*Layouts as objects.*  Boxes, grids and stacks are widgets you put in the tree,
+and a layout is a measure pass followed by an arrange pass (chapter <<layout>>).
+
+*As few dependencies as possible.*  This is the strictest rule of all.  The
+toolkit uses the operating system's own interfaces and nothing else at run
+time: no GTK, no Qt, no FreeType, no Xlib, no libwayland.  A third-party
+library may appear as an optional plug-in, never as a requirement.
+
+=== What it does differently
+
+*Pixels are the same on every platform.*  The renderer is deterministic.  The
+widget tests draw a window on a headless backend and compare the result with a
+stored image, byte for byte, and the same images pass on macOS and on Linux.
+That is what makes it possible to test a graphical interface at all
+(chapter <<testing>>).
+
+*It owns its text.*  BlaiseUI parses fonts, draws glyphs, breaks lines and
+handles right-to-left text itself, with Noto Sans built in.  Text looks and
+measures the same everywhere because no platform's text engine is involved.
+Shaping sits behind an interface, so that a platform's own shaper can be
+plugged in for complex scripts as an optional extra.
+
+*Coordinates are floating point.*  Nothing in the toolkit assumes a whole number
+of pixels to a logical unit, so a display scaled to 125 % or 150 % is drawn
+sharply, with edges snapped to device pixels.  How well each platform reports
+such a scale is another matter (chapter <<platforms>>).
+
+*Widgets record, renderers draw.*  A widget paints into a display list, and a
+renderer executes it.  The software renderer is the reference, and a GPU
+renderer (Metal is the first) can take its place without a change to any
+widget.
+
+*The display protocols are spoken directly.*  The X11 and Wayland backends
+implement the wire protocols in Blaise.  The Cocoa backend binds to the
+Objective-C runtime when the program starts, so building needs no Apple SDK.
+
+*There are no nested event loops.*  Menus, combo boxes and tooltips are drawn
+inside the window, and a dialog finishes by calling you back, so there is no
+`ShowModal` that blocks while it runs a loop of its own (chapter
+<<menus-and-dialogs>>).  The popup problems that a toolkit with nested loops
+has, I meant to leave behind.
+
+*Accessibility is part of every widget.*  A widget describes itself in a
+semantic tree, as its role, name, value, states and actions, and bridges pass
+that to the platform's screen-reader service (chapter <<accessibility>>).  The
+same tree is what the test driver reads.
+
+*Ownership is automatic.*  Blaise counts references to everything, so parents
+own their children, a back reference is `[Weak]`, and a typed signal replaces
+the single event slot of a Delphi-style component (chapter
+<<signals-and-events>>).
+
+=== What you give up
+
+A toolkit that draws itself makes trade-offs, and it is better that you know
+them before you start.
+
+* *It does not look native.*  A BlaiseUI button is a BlaiseUI button, not a
+  Windows or a macOS one.  The toolkit does not read the system's accent colour,
+  for instance, and at present only the macOS backend reads its dark-mode
+  setting.  If a program must look like the platform's own, use the platform's
+  own toolkit.
+* *It is young.*  The backends are at different stages, and some of the
+  platform services, screen readers and input methods among them, have been
+  tried on one platform more than another.  Chapter <<platforms>> lists what is
+  missing.
+* *It is written in Blaise, for Blaise.*  There is no other language binding.
+* *The widget set is still growing.*  Lists, trees, tables, menus, dialogs, a
+  code editor and a media view are in; you will find things that are not, and
+  you can write them with the tools of chapter <<custom-widgets>>.
+
+=== How it was built
+
+BlaiseUI is AI-assisted coding with human guidance, from the design to the
+implementation.  I set the goals and made the design decisions; Claude Code
+wrote most of the code under my review; and every decision is recorded in the
+design documents in the repository, with the alternatives that were rejected
+and why.  When a chapter of this book says that something is a choice, those
+documents are where the reasoning is.
+
+It has also been a demanding test for Blaise itself.  A large amount of real
+GUI code, built for several operating systems and two processor architectures,
+found compiler bugs that were fixed in the compiler; the ones still open are
+recorded in `docs/blaise-patches/README.adoc`.
+
+=== What about fpGUI?
+
+fpGUI is not going anywhere.  I will keep maintaining it for the long term.
+BlaiseUI is a fresh start alongside it, not a replacement.  If you know fpGUI,
+the appendix maps its names and ideas onto BlaiseUI.
+
+=== Where to go next
+
+If you have not yet built something, start with the Getting Started guide and
+the Pocket Ledger tutorial.  Chapter <<how-an-application-fits-together>>
+shows the skeleton of every program, and the chapters after it take the
+concepts one at a time.
