@@ -26,8 +26,8 @@ You put a widget in the tree by naming its parent when you create it:
 include::../examples/src/main/pascal/guide.widgets.pas[tag=group]
 ----
 
-`TLabel.Create(Root, 'text')` makes a label *and* adds it to `Root`.  There
-is nothing further to call.  A widget created with `nil` as its parent is
+`TRadioButton.Create(FGroup, 'Small', 'size')` makes a radio button *and* adds it
+to the group box.  There is nothing further to call.  A widget created with `nil` as its parent is
 not in any tree yet: that is how you make the root of a window, and how you
 make a page for a tab control, which adds it itself.
 
@@ -218,8 +218,8 @@ the widgets are created in, or move one with `AddChild`.
 | `Model`, `Selection`, `Activated`, and for trees `AddRoot`
 
 | `TGroupBox` (`controls`)
-| A titled frame around one widget.
-| `Title`
+| A titled frame around its children, stacked top to bottom.
+| `Title`, `Content`
 
 | `TSeparator` (`controls`)
 | A dividing line.
@@ -267,25 +267,35 @@ declarations in their units say what they do.
 
 === Containers that take their children differently
 
-A box takes any number of children, and arranges them.  A few containers
-have a fixed idea of what they hold, and the tree does not complain if you
-give them something else.
+A box takes any number of children, and arranges them; a group box does the
+same inside a frame.  A few other containers have a fixed idea of what they
+hold, and the tree does not complain if you give them something else.
 
-==== TGroupBox holds one widget
+==== TGroupBox stacks its children
 
-A group box draws a frame and a title around *one* widget, its first child.
-It does not arrange a row of radio buttons, or anything else, for you: put
-a box inside it, and the widgets that belong together in the box.
+A group box draws a frame and a title around its children, and stacks them
+top to bottom, as a `TVBox` does.  Create the widgets with the group box as
+their parent:
 
 [source,blaise,indent=0]
 ----
 include::../examples/src/main/pascal/guide.widgets.pas[tag=group]
 ----
 
-If you create two widgets directly in the group box, the first is laid out
-inside the frame, and the second is never arranged at all: it has no
-size, and nothing is drawn.  This is the usual reason for a group box that
-seems to lose widgets.  The fix is always a `TVBox` or `THBox` in between.
+The group box keeps a `TVBox` of its own, `Content`, and puts the widgets you
+create in it, so everything you know about a vertical box applies: the spacing
+is `FGroup.Content.Spacing`, and a child can set `Layout.HAlign` or
+`Layout.Stretch`.  It also means that `Child(0)` of a group box is that box,
+not your first widget; the radio buttons above have `FGroup.Content` as their
+`Parent`.
+
+For a row, or any other arrangement, put a box in the group box and the
+widgets in that box:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.widgets.pas[tag=row]
+----
 
 ==== TTabControl, and pages made with no parent
 

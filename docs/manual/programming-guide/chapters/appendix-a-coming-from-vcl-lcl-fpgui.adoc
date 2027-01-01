@@ -168,8 +168,8 @@ Every call has parentheses::
 
 | `TRadioButton`, `TRadioGroup`
 | `TfpgRadioButton`
-| `TRadioButton`, with the same parent and `GroupName`; in a `TGroupBox` with a
-  box for the frame and the layout.
+| `TRadioButton`, with the same parent and `GroupName`; in a `TGroupBox`, which
+  stacks them top to bottom.
 
 | `TComboBox`
 | `TfpgComboBox`
@@ -199,7 +199,8 @@ Every call has parentheses::
 
 | `TGroupBox`
 | `TfpgGroupBox`
-| `TGroupBox`: holds one widget, a box.
+| `TGroupBox`: a titled frame that stacks its children; for a row, put a
+  `THBox` in it.
 
 | `TScrollBox`
 | `TfpgScrollFrame`
