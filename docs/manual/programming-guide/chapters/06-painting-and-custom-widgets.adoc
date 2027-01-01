@@ -137,7 +137,7 @@ The canvas draws shapes, paths, text, images and effects:
 | `DrawImage(Image, Source, Destination, Sampling)`
 |===
 
-A fill or a stroke takes a `TPaint`, made with `PaintSolid(Colour)` or one
+A fill or a stroke takes a `TPaint`, made with `PaintSolid(Color)` or one
 of the gradient constructors in `bui.graphics.paint`, and a stroke also
 takes a `TStrokeStyle`.  A `TPath` (`bui.graphics.path`) has `MoveTo`,
 `LineTo`, `QuadTo`, `CubicTo`, `Close`, and shortcuts such as `AddRect`,

@@ -70,7 +70,7 @@ include::../examples/src/main/pascal/guide.background.pas[tag=work-start]
 
 `Run` starts the work and returns the task at once.  The function is given a
 `TTaskContext`, which it uses for two things: `Report(Text, Done, Total)` to say how far it has got, and
-`Cancelled()` to ask whether the user has given up.  It returns the result.
+`Canceled()` to ask whether the user has given up.  It returns the result.
 
 The task has four signals, all delivered on the loop's thread, so the handlers may
 touch widgets:
@@ -129,9 +129,9 @@ loop does not bury the window in events.  It also means a handler must not count
 the calls; it gets a state, not a stream.
 
 Cancellation is a request.  `Task.Cancel()` sets a flag, and it is the work that
-looks at it, with `Cancelled()`, and stops when it chooses, by returning or by
+looks at it, with `Canceled()`, and stops when it chooses, by returning or by
 raising.  The task still finishes in the normal way, with `Succeeded` (what the
-work returned when it stopped) or `Failed`, and then `Finished`.  So check `Cancelled()`
+work returned when it stopped) or `Failed`, and then `Finished`.  So check `Canceled()`
 often enough, and in the loop rather than only at the start:
 
 [source,blaise,indent=0]
@@ -217,7 +217,7 @@ what you expect inside the fibre.
 === Choosing
 
 * *Waiting* for a network, a timer or another fibre: a fibre.
-* *Computing*: a task, with `Report` and `Cancelled`.
+* *Computing*: a task, with `Report` and `Canceled`.
 * *A result from a thread of your own that is not a task*: `InvokeLater`.
 * *Something in a moment, or every so often*: a timer.
 * *A task that must wait for a network inside it*: do not.  Make the request
@@ -230,7 +230,7 @@ what you expect inside the fibre.
   are built on it.
 * `TBackgroundTask<T>` runs computation on a worker thread and delivers
   `Progress`, `Succeeded`, `Failed` and `Finished` on the loop's thread.  The
-  work takes copies, touches no widgets, and checks `Cancelled()`.
+  work takes copies, touches no widgets, and checks `Canceled()`.
 * Connect `Failed` and `Finished` every time.
 * A fibre runs on the loop's thread and gives the loop back when it waits: the way to
   write "fetch, then show" as straight code.

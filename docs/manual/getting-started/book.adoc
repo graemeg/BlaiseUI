@@ -446,7 +446,7 @@ Information button puts those on the clipboard for a bug report.
 ----
 Info := AboutInfo('Expenses', '1.0');
 Info.Description := 'Keeps track of what you spend.';
-Info.Licence := 'Licensed under the Apache-2.0 licence.';
+Info.License := 'Licensed under the Apache-2.0 licence.';
 Info.Website := 'https://example.org/expenses';
 ShowAboutDialog(Self, Info);
 ----

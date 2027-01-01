@@ -169,8 +169,8 @@ This has consequences worth getting used to:
 | `ShowFileDialog(Window, Mode, Title, Directory, Filter, OnDone)`
 | A file or folder (`fdOpen`, `fdSave`, `fdFolder`); the closure gets `(Ok, Path)`.
 
-| `ShowColourDialog(Window, Initial, OnDone)`
-| A colour; the closure gets `(Ok, Colour)`.
+| `ShowColorDialog(Window, Initial, OnDone)`
+| A colour; the closure gets `(Ok, Color)`.
 
 | `ShowFontDialog(Window, OnDone)`
 | A font; the closure gets `(Ok, Font)`.
@@ -241,7 +241,7 @@ each time.
 A menu, a combo box's list, a dialog and a tooltip are all `TPopup`s: a
 widget drawn above its window, not inside the layout.  `Window.ShowPopup(Popup,
 Anchor, Placement)` shows one next to a rectangle in window coordinates:
-`plBelow`, `plAbove` or `plRight` of it, `plCentre` in the window, or `plAt` the
+`plBelow`, `plAbove` or `plRight` of it, `plCenter` in the window, or `plAt` the
 anchor's corner, as a context menu is.  A popup is moved to stay inside the
 window, and `plBelow` flips above the anchor if there is no room.
 

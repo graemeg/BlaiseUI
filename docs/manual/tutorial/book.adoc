@@ -963,7 +963,7 @@ which have a colour per category:
         is the one place an amount becomes a floating-point number. }
       W := Float32(BarSpace * Amount.Amount().ToDouble() / Largest.Amount().ToDouble());
       ACanvas.FillRoundRect(RectF(BarLeft, Y + 4, MaxF(W, 8), 24), TCornerRadii.Uniform(4),
-        PaintSolid(TColor.FromHex(BarColours[I])));
+        PaintSolid(TColor.FromHex(BarColors[I])));
     end;
     Text := TTextLine.Create(T.Font(tsCaption), Amount.AmountString());
     Text.DrawAt(ACanvas, PointF(BarLeft + 8, Y + 8), PaintSolid(T.Color(crText)));

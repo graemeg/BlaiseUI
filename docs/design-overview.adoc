@@ -246,6 +246,30 @@ The figures below are estimates, intended to show where the effort goes.
 That is roughly 80–110k lines in total, against fpGUI's 212k (of which about
 101k is AggPas).
 
+[[spelling]]
+=== Spelling
+
+*Decision.*  Identifiers and file names use American spelling:
+`TColor`, `alCenter`, `wsMaximized`, `bui.core.color`.  Documentation,
+comments, commit messages and user-visible text use British spelling.  A
+comment that names an identifier uses the identifier's spelling; the words
+around it stay British.
+
+*Alternatives rejected.*  British spelling throughout (`TColour`,
+`alCentre`): it reads consistently, but it breaks the names every
+Pascal programmer already types.  A mixture, decided name by name: that is
+what the code had before 0.3.0, with `TColor` beside `TColourDialog` and
+`TRectF.Center` beside `alCentre`.
+
+*Rationale.*  The VCL, the LCL, fpGUI, Qt, Cocoa and the Blaise RTL all
+spell their identifiers the American way (`TColor`, `taCenter`,
+`wsMaximized`), so code that is ported, remembered or searched for uses those
+spellings.  A single rule, applied to every identifier, means nobody has to
+remember which way a particular name goes.  `scripts/check-spelling.py`
+enforces the rule: it reads every tracked `.pas` file, skips comments and
+string literals, and fails on a British spelling in an identifier or a file
+name.
+
 == What carries over from fpGUI
 
 [cols="2,3", options="header"]
@@ -345,6 +369,7 @@ Each decision is detailed in the subsystem document named.
 | D26 | Fibre-based `ExecModal` stays experimental; asynchronous modal dialogs are the supported API. | link:platform-design.adoc[Platform Backends]
 | D27 | Noto Sans is embedded as static Regular, Italic, Bold and Bold Italic instances until variable-font support exists. | link:text-design.adoc[Text]
 | D28 | Popups (menus, drop-down lists, tooltips, dialogs) are drawn inside their window first; native popup windows come later where they add something. | link:widget-model-design.adoc[Widget Model]
+| D29 | Code uses American spelling; prose uses British spelling. | <<spelling>>
 |===
 
 [[blaise-requirements]]

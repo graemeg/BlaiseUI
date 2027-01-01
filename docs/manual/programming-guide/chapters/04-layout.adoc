@@ -42,7 +42,7 @@ parent reads.
 
 | `HAlign`, `VAlign`
 | Where the widget sits in the space it is given, across that space: `alStart`,
-  `alCentre`, `alEnd` or `alStretch`.  The default is `alStretch`, in both
+  `alCenter`, `alEnd` or `alStretch`.  The default is `alStretch`, in both
   directions.
 
 | `Stretch`
@@ -66,8 +66,8 @@ Table.Layout.Stretch := 1;
 Button.Layout.Margin := TInsets.Uniform(8);
 ----
 
-The names are British: `alCentre`.  A misspelling is a compile-time error,
-not a silent default.
+The names use American spelling, as everywhere in the code: `alCenter`.  A
+misspelling is a compile-time error, not a silent default.
 
 `TInsets` says how much room on each side.  `TInsets.Uniform(8)` is 8 on all
 four, `TInsets.Symmetric(16, 8)` is 16 to the left and right and 8 above
@@ -218,7 +218,7 @@ include::../examples/src/main/pascal/guide.layout.pas[tag=proportions]
 `Place(Child, Row, Column)` puts a child in a cell, and
 `Place(Child, Row, Column, RowSpan, ColumnSpan)` lets it cover several.  A
 child is aligned inside its cell by its own `HAlign` and `VAlign`, which
-default to filling it.  In the form the labels have `VAlign := alCentre`,
+default to filling it.  In the form the labels have `VAlign := alCenter`,
 so that a label sits against the middle of an edit, and not at the top of
 its row.
 
@@ -305,7 +305,7 @@ A `TSplitter`, when the user should move the divider; a grid with star
 columns when they should not.
 Something centred in the window::
 A `TStack` or the plain root, with the child's `HAlign` and `VAlign` both
-`alCentre`.
+`alCenter`.
 Rows that line up like a table, with different content::
 A `TGrid` with `tkAuto` columns.  The widest cell of each column decides.
 

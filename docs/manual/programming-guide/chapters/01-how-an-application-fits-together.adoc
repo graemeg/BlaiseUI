@@ -99,7 +99,7 @@ it.  You will mostly meet the top two.
 A widget is a `TWidget` (`bui.toolkit.widget`).  You seldom need the
 units below `toolkit`, with three exceptions: `bui.core.geometry` for
 `TInsets`, `SizeF` and friends, `bui.core.signals` when you declare signals
-of your own, and `bui.core.colour` when you name a colour.
+of your own, and `bui.core.color` when you name a colour.
 
 === Which unit is that in?
 
@@ -172,8 +172,10 @@ right.
 Names::
 Classes start with `T`, interfaces with `I`, fields with `F`, parameters
 with `A`.  Units are lower-case and dotted, with the prefix `bui`.  Spelling
-is British, in code as in text: the alignment is `alCentre`, not
-`alCenter`, and the colour types are `TColor` and `bui.core.colour`.
+in code is American, as in the VCL, the LCL and Qt, so that the names are the
+ones you already type: the alignment is `alCenter`, the colour type is
+`TColor`, and the unit is `bui.core.color`.  This book's prose is British, so
+you will read "colour" in the text and write `Color` in the code.
 
 Constructors take the parent first::
 `TLabel.Create(Parent, 'text')`.  Creating a widget with a parent puts it in
@@ -193,7 +195,7 @@ clear where it is used.  The prefixes you will meet:
 
 | `al`
 | `TAlign`
-| `alStart`, `alCentre`, `alEnd`, `alStretch`
+| `alStart`, `alCenter`, `alEnd`, `alStretch`
 
 | `or`
 | `TOrientation`
