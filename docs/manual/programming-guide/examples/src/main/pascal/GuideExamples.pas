@@ -19,7 +19,7 @@ uses
   SysUtils,
   bui.platform, bui.platform.native,
   bui.toolkit.widget,
-  guide.windows, guide.widgets, guide.layout, guide.signals, guide.custom, guide.themes, guide.views, guide.dialogs, guide.background;
+  guide.windows, guide.widgets, guide.layout, guide.signals, guide.custom, guide.composite, guide.themes, guide.views, guide.dialogs, guide.background;
 
 function MakeWindow(const AName: string; AApp: TApplication): TWindow;
 begin
@@ -43,6 +43,7 @@ begin
   else if AName = 'command' then Result := TCommandWindow.Create(AApp)
   else if AName = 'closure' then Result := TClosureWindow.Create(AApp)
   else if AName = 'rating' then Result := TRatingWindow.Create(AApp)
+  else if AName = 'mixer' then Result := TMixerWindow.Create(AApp)
   else if AName = 'themes' then Result := TThemeWindow.Create(AApp)
   else if AName = 'list' then Result := TListWindow.Create(AApp)
   else if AName = 'table' then Result := TTableWindow.Create(AApp)
@@ -63,7 +64,7 @@ begin
     WriteLn('usage: guide-examples <name>');
     WriteLn('names: main document group state dynamic tabs scroll stretch align');
     WriteLn('       form badge spacer proportions limits slider listeners closure command');
-    WriteLn('       rating themes list table tree shell work countdown');
+    WriteLn('       rating mixer themes list table tree shell work countdown');
     Halt(2);
   end;
   // tag::start[]

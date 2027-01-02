@@ -7,7 +7,7 @@
 }
 
 { The examples of the Programming Guide's chapter on themes and styling
-  (docs/manual/programming-guide/chapters/07-themes-and-styling.adoc). }
+  (docs/manual/programming-guide/chapters/08-themes-and-styling.adoc). }
 
 unit guide.themes;
 

@@ -7,7 +7,7 @@
 }
 
 { The examples of the Programming Guide's chapter on lists, trees and tables
-  (docs/manual/programming-guide/chapters/08-lists-trees-and-tables.adoc). }
+  (docs/manual/programming-guide/chapters/09-lists-trees-and-tables.adoc). }
 
 unit guide.views;
 

@@ -7,7 +7,7 @@
 }
 
 { The examples of the Programming Guide's chapter on background work
-  (docs/manual/programming-guide/chapters/10-background-work.adoc). }
+  (docs/manual/programming-guide/chapters/11-background-work.adoc). }
 
 unit guide.background;
 

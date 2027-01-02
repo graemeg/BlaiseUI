@@ -7,7 +7,7 @@
 }
 
 { The examples of the Programming Guide's chapter on menus, toolbars and
-  dialogs (docs/manual/programming-guide/chapters/09-menus-and-dialogs.adoc). }
+  dialogs (docs/manual/programming-guide/chapters/10-menus-and-dialogs.adoc). }
 
 unit guide.dialogs;
 

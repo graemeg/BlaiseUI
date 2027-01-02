@@ -73,19 +73,21 @@ include::chapters/05-signals-and-events.adoc[]
 
 include::chapters/06-painting-and-custom-widgets.adoc[]
 
-include::chapters/07-themes-and-styling.adoc[]
+include::chapters/07-composite-widgets.adoc[]
 
-include::chapters/08-lists-trees-and-tables.adoc[]
+include::chapters/08-themes-and-styling.adoc[]
 
-include::chapters/09-menus-and-dialogs.adoc[]
+include::chapters/09-lists-trees-and-tables.adoc[]
 
-include::chapters/10-background-work.adoc[]
+include::chapters/10-menus-and-dialogs.adoc[]
 
-include::chapters/11-testing-your-application.adoc[]
+include::chapters/11-background-work.adoc[]
 
-include::chapters/12-accessibility.adoc[]
+include::chapters/12-testing-your-application.adoc[]
 
-include::chapters/13-platforms.adoc[]
+include::chapters/13-accessibility.adoc[]
+
+include::chapters/14-platforms.adoc[]
 
 = Appendices
 

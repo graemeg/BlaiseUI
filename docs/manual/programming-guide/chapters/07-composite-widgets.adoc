@@ -1,0 +1,310 @@
+[#composite-widgets]
+== Composite widgets
+
+Most of the widgets a program needs already exist, and what it lacks is
+usually a _combination_ of them: a caption, a slider and a read-out that
+always appear together; a text field with a search button; a form row.  You
+need not draw anything to get these.  You make a class that derives from a
+box, creates its parts in its constructor, and is then used as one widget,
+as many times as the window wants.
+
+Chapter <<custom-widgets>> built a widget that paints itself, and the
+link:{book-tutorial}[Pocket Ledger tutorial] draws a chart in its step 8.
+This chapter is about the other kind, a *composite*, which has no `Paint`,
+no input handling and no `Describe`, because each of its parts brings its
+own.  The example is a labelled slider, used three times:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.composite.pas[tag=labelled-use]
+----
+
+Run it with `guide-examples mixer`.  Each line is a `TLabelledSlider`: the
+caption `Volume`, a slider from 0 to 100, and a read-out that shows the
+slider's value.
+
+=== When to compose, and when to paint
+
+Compose when every part of what you want already exists as a widget.  A
+composite is a few dozen lines, it is themed by its parts, it is described
+to a screen reader by its parts, and it can be tested the way any widget is.
+Paint (chapter <<custom-widgets>>) when what you want is drawn in a way no
+existing widget draws: a chart, a rating bar, a colour wheel.
+
+The two combine freely.  A composite may contain a painted widget of your
+own, and a painted widget may be given to a composite as one of its parts.
+
+=== The shape of a composite
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.composite.pas[tag=labelled-class]
+----
+
+Four rules make a composite behave like every other widget.
+
+It derives from a container.:: `THBox`, `TVBox` or `TGrid`, whichever
+arranges the parts the way you want.  The composite is then laid out, sized
+and aligned by its own parent exactly as a box is, and you can set its
+`Layout`, its `Padding` and its `Spacing` like any box's.  A plain `TWidget`
+is the wrong base: its default layout stacks every child on top of the
+others, over the whole area.
+Its constructor takes the parent, and passes it on.:: `inherited
+Create(AParent)` is what adds the composite to its parent, and what gives it
+a list for its own children.  Without it the widget is not in the tree, and
+making a child of it fails.  The compiler does not ask for the call; you must
+remember it.
+Its parts are created with `Self` as the parent.:: `TLabel.Create(Self,
+...)`, not `TLabel.Create(AParent, ...)`.  The next section shows what goes
+wrong otherwise.
+Its parts are fields, and the outside world sees only what it needs.:: The
+composite keeps its caption and its read-out to itself, and offers the
+slider as a read-only property (so a caller can set `Step`, or add a
+tooltip) and the value as a property of its own.  A part is a _private
+detail_ until you decide that it is not.
+
+The constructor creates the parts, gives each its place in the layout, and
+connects them:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.composite.pas[tag=labelled-create]
+----
+
+==== Parts belong to `Self`
+
+The composite is a box, and a box lays out its children.  A part created
+with the composite's _parent_ is a child of the parent instead: a sibling
+of the composite, which is an empty box beside it.
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.composite.pas[tag=misplaced-create]
+----
+
+Here the label is in the same column as the box, and the box, with nothing
+in it, is zero high.  Nothing is reported, the parts are on the screen, and
+the result looks _almost_ right, which is why the mistake is so easy to
+make and so hard to see.  When a composite does not lay out as you expect,
+the first check is that every part was created with `Self`.
+
+=== Configure in the constructor
+
+The constructor above takes the slider's range, `AMinimum` and `AMaximum`,
+and passes it to `TSlider.Create`.  A slider reads its range when it is
+created, so the range has to arrive in the constructor's arguments.  It
+cannot arrive afterwards, as a field the caller sets once `Create` has
+returned, because the constructor has finished by then, with whatever the
+fields held at the time.  For two integer fields that is zero.
+
+Here is a slider made from such a range, beside one made with a real one:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/test/pascal/guide.tests.pas[tag=range-trap]
+----
+
+The first slider goes from 0 to 0.  Every pointer position maps to the one
+value it can have, so the slider draws and shows its tooltip, and a drag
+does nothing.  Nothing is wrong with the slider; it was told that there was
+nowhere to go.
+
+The rule generalises.  Whatever a part needs in order to be created, pass it
+through the composite's constructor.  What can change later, make a property
+with a setter that updates the part, as `Value` does here.
+
+=== Offering a value and a signal
+
+A composite is used through what it offers, not through its parts.
+`TLabelledSlider` offers a `Value` and a `Changed` signal, as `TSlider` does,
+so a caller never needs to know that a slider is inside:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.composite.pas[tag=labelled-changed]
+----
+
+The composite listens to its slider, updates its read-out, and emits its own
+signal.  That is the pattern chapter <<signals-and-events>> describes: a
+signal per thing the outside cares about, emitted after the state is up to
+date.  The handler is a method, connected with `ConnectMethod(Self, ...)`,
+and the slider holds its receiver weakly, so it does not keep the composite
+alive.
+
+NOTE: A part's signal is a public field, and it is made by the part's own
+constructor.  Connect to it; never assign to it.  Replacing
+`FSlider.ValueChanged` with another signal throws away the handler that
+keeps the read-out up to date, and the read-out stops following the
+slider.  If you assign a signal that was never made, a field that is still `nil`,
+the next change of the value crashes the program.
+
+The composite's own signal is a handler list like any other, so it takes part
+in letting go:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.composite.pas[tag=labelled-release]
+----
+
+It is the same override as on the rating bar (chapter <<custom-widgets>>).  A
+signal the composite owns is cleared, and the parts clear their own.
+
+==== Several parts, one signal
+
+A composite often turns more than one part's event into a single event of its
+own.  A search bar is a text field and a button; the caller wants to hear "search
+for this", whichever was used:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=search-class]
+----
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.custom.pas[tag=search-create]
+----
+
+Enter in the field and a click on the button both call `Submit`, which emits
+`Search` with the text.  The caller connects to `Search` alone, and does not
+care that there are two ways to ask.  The parts are public read-only
+properties (`Edit`, `Go`) here because a caller is likely to want to set the
+field's text or disable the button.
+
+=== Sizing the parts
+
+A box gives each child its natural size, and shares what is left among the
+children that stretch (chapter <<layout>>).  In a labelled slider the
+caption and the read-out are sized by their text, so unless you say
+otherwise:
+
+* the caption `Volume` is a different width from `Balance`, so the sliders in
+  two rows start at different places; and
+* the read-out is three digits wide at `100`, two at `50` and one at `0`, so
+  the slider, which takes what is left, grows and shrinks as the value
+  changes.
+
+Both are fixed by giving the text parts a *column width*:
+
+[source,blaise,indent=0]
+----
+include::../examples/src/main/pascal/guide.composite.pas[tag=labelled-widths]
+----
+
+`Layout.MinSize` raises a widget's natural size, so a caption that is
+narrower than 64 units still takes 64, and a read-out takes 40.  With the
+text parts fixed, the slider is the only part that varies, and it gets the
+same width for any value.  `FReadout.Align := htRight` draws the digits
+against the right edge of their column, so the last digit stays where it is
+as the number gains and loses digits.
+
+Choose a column width that holds the longest text the part will show.  `40`
+holds `-100` at the theme's body size; a wider range needs a wider column.  A
+fixed number is the simple choice.  If the text can vary a great deal, or the
+widths must follow the theme's font size, measure the longest string instead
+of writing a constant.
+
+The slider itself is given `Layout.Stretch := 1`.  `Stretch` is a relative
+weight, not a size.  It decides how the spare width is divided among
+_several_ stretching children, so when only one child stretches any positive
+number gives it everything, and `1` and `44` are the same.  The weights only
+matter when two parts stretch: one with `Stretch` 1 and another with 2 share
+the spare width a third and two thirds.  Use `1` for "take the rest".
+
+If the window is too small for the parts, a box shrinks its children in
+proportion to their sizes, as chapter <<layout>> describes.  A composite in a
+window that is too short looks squeezed for that reason, not because of
+anything in the composite.  Give the window the room, or put the column in a
+`TScrollArea`.
+
+=== Accessibility and testing come with the parts
+
+Because the parts are ordinary widgets, the screen reader and the test driver
+see them.  What they do not see is what the composite means: that the caption
+_names_ the slider.  Say so:
+
+[source,blaise,indent=0]
+----
+FSlider.AccessibleName := ACaption;
+----
+
+Without that line the three sliders are unnamed, and a screen reader can
+only announce "slider" for each.  With it they are `Volume`, `Balance` and
+`Treble`, and a test finds each by name:
+
+[source,blaise,indent=0]
+----
+D.Find(srSlider, 'Volume').Value
+D.Perform(srSlider, 'Volume', saIncrement)
+----
+
+A composite is tested like any widget, on the headless backend.  The tests
+behind this chapter check that a drag moves one instance and not its
+neighbours, that the read-out follows the value, that the slider keeps its
+width whether the read-out says `0` or `100`, and that the captions line up.
+
+=== Reusing the composite
+
+Three instances share nothing but a class.  Each has its own slider, its
+own value and its own signal, so a window with a volume, a balance and a
+treble control is three lines, as the first listing shows.  Read a value
+with `Volume.Value`; react to a change with `Volume.Changed`.
+
+Put a composite in its own unit, with the window code elsewhere, as soon as
+a second window wants it.  A composite needs nothing but the parent it is
+given, so it moves between programs unchanged.
+
+=== Common mistakes
+
+[cols="3,3,3",options="header"]
+|===
+| What you see | Why | What to do
+
+| A slider is drawn and shows its tooltip, but will not move
+| The range was zero when the slider was created: the composite's fields
+  were set after the constructor ran
+| Pass the range in the constructor's arguments
+
+| The composite is an empty box, and its parts sit in the parent's layout
+| The parts were created with the composite's parent
+| Create every part with `Self`
+
+| The widget does not appear at all, or the first part crashes
+| The constructor did not call `inherited Create(AParent)`
+| Call it first
+
+| The slider's width changes as the read-out changes
+| The text parts are sized by their text
+| Give them `Layout.MinSize`, and the slider `Stretch`
+
+| A part stops reporting changes
+| A part's public signal field was assigned
+| Connect to the signal; do not replace it
+
+| A screen reader or a test cannot tell the parts apart
+| The parts have no names
+| Set `AccessibleName` on the parts that take input
+
+| "`FValue` is not accessible from here"
+| A part's private member.  The compiler is right
+| Use the public property: `Value`, `Step`, `Text`
+
+| A part in the middle of the composite is cut off
+| The window (or the box above) is too small, and a box shrinks its children
+| Give it room, or scroll
+|===
+
+=== Summary
+
+* A composite derives from a box, calls `inherited Create(AParent)`, and
+  creates its parts with `Self` as their parent.
+* Everything a part needs to exist goes in the composite's constructor; what
+  can change later is a property that updates the part.
+* Offer what the outside world cares about, a `Value` and a `Changed`
+  signal, and keep the parts private unless the caller needs them.
+* Connect to a part's signals; never assign to them.  Clear a signal the
+  composite owns in `ReleaseHandlers`.
+* Fix the width of text parts with `Layout.MinSize` so that the part that
+  stretches keeps one width; `Stretch` is a weight, not a size.
+* Name the parts that take input, and the composite can be read by a screen
+  reader and found by a test.

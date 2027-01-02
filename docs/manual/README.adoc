@@ -25,7 +25,7 @@ in Blaise's `docs/manual/README.adoc`.  The design documents directly under
 | `programming-guide/`
 | _The BlaiseUI Programming Guide_.  Its examples are one module,
   `examples`, with tests that check what the text says about the toolkit.
-| In progress: chapters 0-13 (chapter 0 is a draft for the author to review)
+| In progress: chapters 0-14 (chapter 0 is a draft for the author to review)
   and the appendix _Coming from the VCL, the LCL and fpGUI_
 |===
 

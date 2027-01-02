@@ -22,7 +22,7 @@ uses
   bui.toolkit.fibers, bui.toolkit.widget, bui.toolkit.layouts, bui.toolkit.testing,
   bui.widgets.basic, bui.widgets.controls, bui.widgets.containers, bui.widgets.edit,
   bui.widgets.scrollarea, bui.widgets.views,
-  guide.windows, guide.widgets, guide.layout, guide.signals, guide.custom, guide.themes, guide.views, guide.dialogs, guide.background;
+  guide.windows, guide.widgets, guide.layout, guide.signals, guide.custom, guide.composite, guide.themes, guide.views, guide.dialogs, guide.background;
 
 type
   TGuideTestCase = class(TTestCase)
@@ -92,6 +92,20 @@ type
     procedure TestReleaseHandlersDisconnects;
     procedure TestCompositeForwardsItsPartsSignals;
     procedure TestTheRatingWindowMatchesItsGolden;
+  end;
+
+  TCompositeTests = class(TGuideTestCase)
+  published
+    procedure TestTheRangeIsFixedWhenTheSliderIsCreated;
+    procedure TestThePartsBelongToTheComposite;
+    procedure TestPartsCreatedOnTheParentAreNotInTheComposite;
+    procedure TestEachInstanceKeepsItsOwnValue;
+    procedure TestTheReadoutFollowsTheSlider;
+    procedure TestChangedIsForwarded;
+    procedure TestTheSliderKeepsItsWidthWhateverTheReadoutSays;
+    procedure TestThePartsAreNamedForAssistiveTechnology;
+    procedure TestReplacingAPartsSignalSilencesTheComposite;
+    procedure TestReleaseHandlersDisconnects;
   end;
 
   TThemeTests = class(TGuideTestCase)
@@ -976,6 +990,183 @@ begin
   Bar.Edit.SetFocus();
   D.PressKey(kcEnter, []);
   AssertEquals('Enter in the field searches too', 2, Heard.Count);
+end;
+
+{ TCompositeTests }
+
+procedure TCompositeTests.TestTheRangeIsFixedWhenTheSliderIsCreated;
+var
+  W: TWindow;
+  Root: TVBox;
+  Empty, Ranged: TSlider;
+  D: TTestDriver;
+  B: TRectF;
+begin
+  W := TWindow.Create(FApp, 'Range', 320, 100);
+  Root := TVBox.Create(nil);
+  Root.Padding := TInsets.Uniform(16);
+  Root.Spacing := 8;
+  // tag::range-trap[]
+  Empty := TSlider.Create(Root, 0, 0);
+  Ranged := TSlider.Create(Root, 0, 100);
+  // end::range-trap[]
+  W.SetRoot(Root);
+  D := Show(W);
+  B := Empty.WindowBounds();
+  D.Drag(PointF(B.Left + 9, B.Center().Y), PointF(B.Right() - 9, B.Center().Y));
+  AssertEquals('a slider from 0 to 0 has nowhere to go', Float64(0), Empty.Value, 0);
+  B := Ranged.WindowBounds();
+  D.Drag(PointF(B.Left + 9, B.Center().Y), PointF(B.Right() - 9, B.Center().Y));
+  AssertEquals(Float64(100), Ranged.Value, 0);
+end;
+
+procedure TCompositeTests.TestThePartsBelongToTheComposite;
+var
+  W: TMixerWindow;
+  D: TTestDriver;
+begin
+  W := TMixerWindow.Create(FApp);
+  D := Show(W);
+  AssertEquals('caption, slider and read-out', 3, W.Volume.ChildCount());
+  AssertTrue('the slider is a child of the composite', W.Volume.Slider.Parent = W.Volume);
+  AssertTrue('the composite is a child of the column', W.Volume.Parent <> nil);
+  AssertTrue('the composite is a box, so the window lays it out',
+    W.Volume.Bounds.Width > 300);
+end;
+
+procedure TCompositeTests.TestPartsCreatedOnTheParentAreNotInTheComposite;
+var
+  W: TWindow;
+  Root: TVBox;
+  Box: TMisplacedBox;
+  D: TTestDriver;
+begin
+  W := TWindow.Create(FApp, 'Misplaced', 320, 100);
+  Root := TVBox.Create(nil);
+  Root.Spacing := 8;
+  Box := TMisplacedBox.Create(Root);
+  W.SetRoot(Root);
+  D := Show(W);
+  AssertEquals('the box holds nothing', 0, Box.ChildCount());
+  AssertTrue('the label is its sibling', Box.PartLabel.Parent = Root);
+  AssertEquals('so the box has no height', 0, Box.Bounds.Height, 0);
+end;
+
+procedure TCompositeTests.TestEachInstanceKeepsItsOwnValue;
+var
+  W: TMixerWindow;
+  D: TTestDriver;
+  B: TRectF;
+begin
+  W := TMixerWindow.Create(FApp);
+  D := Show(W);
+  AssertEquals('starts in the middle', Float64(50), W.Volume.Value, 0);
+  AssertEquals('starts in the middle', Float64(0), W.Balance.Value, 0);
+  B := W.Balance.Slider.WindowBounds();
+  D.Drag(PointF(B.Left + 9, B.Center().Y), PointF(B.Right() - 9, B.Center().Y));
+  AssertEquals(Float64(50), W.Balance.Value, 0);
+  AssertEquals('the others did not move', Float64(50), W.Volume.Value, 0);
+  AssertEquals(Float64(0), W.Treble.Value, 0);
+end;
+
+procedure TCompositeTests.TestTheReadoutFollowsTheSlider;
+var
+  W: TMixerWindow;
+  D: TTestDriver;
+begin
+  W := TMixerWindow.Create(FApp);
+  D := Show(W);
+  AssertTrue(D.Exists(srLabel, '50'));
+  W.Volume.Value := 100;
+  AssertTrue(D.Exists(srLabel, '100'));
+  AssertFalse(D.Exists(srLabel, '50'));
+  W.Volume.Value := 500;
+  AssertEquals('the slider clamps it', Float64(100), W.Volume.Value, 0);
+end;
+
+procedure TCompositeTests.TestChangedIsForwarded;
+var
+  W: TMixerWindow;
+  D: TTestDriver;
+  B: TRectF;
+  Heard: TList<Float64>;
+begin
+  W := TMixerWindow.Create(FApp);
+  Heard := TList<Float64>.Create();
+  W.Volume.Changed.Connect(procedure (AValue: Float64) begin Heard.Add(AValue); end);
+  D := Show(W);
+  B := W.Volume.Slider.WindowBounds();
+  D.Drag(PointF(B.Left + 9, B.Center().Y), PointF(B.Right() - 9, B.Center().Y));
+  AssertTrue(Heard.Count > 0);
+  AssertEquals(Float64(100), Heard[Heard.Count - 1], 0);
+end;
+
+procedure TCompositeTests.TestTheSliderKeepsItsWidthWhateverTheReadoutSays;
+var
+  W: TMixerWindow;
+  D: TTestDriver;
+  Width0, Width50, Width100, Left: Float32;
+begin
+  W := TMixerWindow.Create(FApp);
+  D := Show(W);
+  W.Volume.Value := 0;
+  Relayout(D);
+  Width0 := W.Volume.Slider.Bounds.Width;
+  W.Volume.Value := 50;
+  Relayout(D);
+  Width50 := W.Volume.Slider.Bounds.Width;
+  W.Volume.Value := 100;
+  Relayout(D);
+  Width100 := W.Volume.Slider.Bounds.Width;
+  AssertNear('0 and 50', Width0, Width50, 0);
+  AssertNear('50 and 100', Width50, Width100, 0);
+  { "Volume" and "Balance" are different widths of text, and the sliders
+    still start at the same place. }
+  Left := W.Volume.Slider.WindowBounds().Left;
+  AssertNear('Balance lines up with Volume', Left, W.Balance.Slider.WindowBounds().Left, 0);
+  AssertNear('so does Treble', Left, W.Treble.Slider.WindowBounds().Left, 0);
+  AssertNear('and the widths agree', W.Volume.Slider.Bounds.Width, W.Balance.Slider.Bounds.Width, 0);
+end;
+
+procedure TCompositeTests.TestThePartsAreNamedForAssistiveTechnology;
+var
+  W: TMixerWindow;
+  D: TTestDriver;
+begin
+  W := TMixerWindow.Create(FApp);
+  D := Show(W);
+  AssertEquals('50', D.Find(srSlider, 'Volume').Value);
+  AssertTrue(D.Perform(srSlider, 'Volume', saIncrement));
+  AssertEquals(Float64(51), W.Volume.Value, 0);
+  AssertEquals('Balance is another slider', '0', D.Find(srSlider, 'Balance').Value);
+end;
+
+procedure TCompositeTests.TestReplacingAPartsSignalSilencesTheComposite;
+var
+  W: TMixerWindow;
+  D: TTestDriver;
+begin
+  W := TMixerWindow.Create(FApp);
+  D := Show(W);
+  { The slider's signal is a public field: assigning to it throws away the
+    handlers the composite connected. }
+  W.Volume.Slider.ValueChanged := TSignal<Float64>.Create();
+  W.Volume.Slider.Value := 80;
+  AssertTrue('the read-out was not told', D.Exists(srLabel, '50'));
+  AssertFalse(D.Exists(srLabel, '80'));
+end;
+
+procedure TCompositeTests.TestReleaseHandlersDisconnects;
+var
+  W: TMixerWindow;
+  D: TTestDriver;
+begin
+  W := TMixerWindow.Create(FApp);
+  D := Show(W);
+  W.Volume.Changed.Connect(procedure (AValue: Float64) begin end);
+  AssertEquals(1, W.Volume.Changed.HandlerCount());
+  W.Volume.ReleaseHandlers();
+  AssertEquals(0, W.Volume.Changed.HandlerCount());
 end;
 
 { TThemeTests }
@@ -1905,6 +2096,7 @@ initialization
   RegisterTest(TLayoutTests);
   RegisterTest(TSignalTests);
   RegisterTest(TCustomWidgetTests);
+  RegisterTest(TCompositeTests);
   RegisterTest(TThemeTests);
   RegisterTest(TViewTests);
   RegisterTest(TDialogTests);

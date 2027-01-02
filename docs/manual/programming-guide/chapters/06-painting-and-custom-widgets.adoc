@@ -312,25 +312,11 @@ which would leave the stars at the left of a wide empty rectangle.
 
 === Building a widget out of other widgets
 
-Not every custom widget draws.  A *composite* widget derives from a
-container, usually `TVBox`, `THBox` or `TGrid`, and creates its parts in its
-constructor:
-
-[source,blaise,indent=0]
-----
-include::../examples/src/main/pascal/guide.custom.pas[tag=search-class]
-----
-
-[source,blaise,indent=0]
-----
-include::../examples/src/main/pascal/guide.custom.pas[tag=search-create]
-----
-
-The parts are its children, created with the composite as their parent; it
-lays them out as a box does, and ownership follows the tree.  A composite
-forwards what the outside world cares about, here through its own `Search`
-signal, which the constructor connects to the parts.  Prefer a composite whenever the parts already exist: it takes
-no painting, no input and no `Describe`, because each part brings its own.
+Not every custom widget draws.  When every part of what you want already
+exists as a widget, derive from a box and create the parts in the
+constructor: it takes no painting, no input and no `Describe`, because each
+part brings its own.  Chapter <<composite-widgets>> is about these
+*composite* widgets.
 
 === Testing a custom widget
 
@@ -359,4 +345,5 @@ than repeating hex codes.  Chapter <<testing>> covers the driver.
 * Input bubbles up the tree until someone returns `True`; a press gives the
   widget under it capture until release.
 * Describe the widget, and release its handlers.
-* Prefer a composite of existing widgets to a new painted one.
+* Prefer a composite of existing widgets (chapter <<composite-widgets>>) to a
+  new painted one.
